@@ -12,7 +12,8 @@
  * **The steps are the settings themselves**, one group at a time
  * (`<Settings only="…">`), never a copy — AGENTS.md's first invariant. What is
  * here and nowhere else is what a newcomer needs before anything works: is
- * Claude Code installed, and — for a gated voice model, which the
+ * a CLI installed — Antigravity is chosen at start when it is there and
+ * Claude Code is not, `engines::first_engine` — and — for a gated voice model, which the
  * French one no longer is — a Hugging Face token.
  *
  * Finishing writes `welcomed = true`. Nothing in the settings plays it again:
@@ -170,17 +171,18 @@ async function finish() {
             arrière-plan.
           </p>
           <div class="check" :data-ok="cliReady ? '1' : '0'">
-            <template v-if="checking && !provider">Recherche de Claude Code…</template>
+            <template v-if="checking && !provider">Recherche d'une CLI…</template>
             <template v-else-if="cliReady">
-              ✓ Claude Code est installé
-              <span class="muted">({{ provider?.display_name }})</span>
+              ✓ {{ provider?.display_name }} est installé : c'est lui qui fera
+              réfléchir ARIA.
             </template>
             <template v-else>
-              <b>Claude Code est introuvable.</b> C'est lui qui fait réfléchir
-              ARIA. Installe-le en suivant
+              <b>Aucune CLI trouvée.</b> C'est elle qui fait réfléchir ARIA.
+              Installe Claude Code en suivant
               <a href="https://claude.com/claude-code" @click.prevent="openLink('https://claude.com/claude-code')">claude.com/claude-code</a>,
               puis connecte-toi en lançant <code>claude</code> une fois dans un
-              terminal.
+              terminal. Antigravity CLI (<code>agy</code>) convient aussi :
+              relance alors ARIA pour qu'elle le choisisse.
               <button class="hudbtn" :disabled="checking" @click="checkCli">
                 {{ checking ? "…" : "vérifier à nouveau" }}
               </button>
@@ -192,7 +194,7 @@ async function finish() {
         <section v-else-if="step === 1">
           <p>
             Qui te répond. Le mode recommandé transcrit ta voix et la confie à
-            Claude Code ; un modèle local tourne entièrement sur cet ordinateur.
+            une CLI ; un modèle local tourne entièrement sur cet ordinateur.
           </p>
           <Settings only="agent" />
         </section>

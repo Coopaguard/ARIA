@@ -206,8 +206,12 @@ pub fn set_config(
             moteur = %config.delegation.engine,
             "moteur des tâches déléguées remplacé"
         );
-        ipc.core
-            .attach_provider(crate::engines::delegation(&config.delegation));
+        use tauri::Manager;
+        crate::engines::attach(
+            &ipc.core,
+            &config.delegation,
+            app.path().home_dir().ok().as_deref(),
+        );
     }
 
     // The main agent's engine takes effect **now** too, since epic 10. It used

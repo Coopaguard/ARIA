@@ -84,6 +84,8 @@ pub fn needs_login(error: &str) -> bool {
 enum Mouth {
     Cli(Speaker),
     Local(local::Input),
+    /// An ACP engine — Antigravity CLI. See [`super::acp`].
+    Acp(super::acp::Voice),
 }
 
 impl Mouth {
@@ -102,6 +104,7 @@ impl Mouth {
             // The local engine stamps the message itself, because a heard
             // turn carries its stamp beside the audio rather than in a string.
             Mouth::Local(input) => input.say(told).await,
+            Mouth::Acp(voice) => voice.say(&told.for_agent()).await,
         }
     }
 
@@ -112,6 +115,7 @@ impl Mouth {
         match self {
             Mouth::Cli(speaker) => speaker.interrupt().await,
             Mouth::Local(_) => Ok(()),
+            Mouth::Acp(voice) => voice.interrupt().await,
         }
     }
 
@@ -119,6 +123,7 @@ impl Mouth {
         match self {
             Mouth::Cli(speaker) => speaker.stderr().await,
             Mouth::Local(input) => input.stderr().await,
+            Mouth::Acp(voice) => voice.stderr(),
         }
     }
 
@@ -129,6 +134,7 @@ impl Mouth {
             }
             // Dropping the input kills `llama-server`; nothing to wait for.
             Mouth::Local(_) => {}
+            Mouth::Acp(voice) => voice.stop().await,
         }
     }
 }
@@ -176,6 +182,13 @@ impl Pilot {
         tracing::info!("agent principal prêt (modèle local {model})");
         let (input, speech, task) = agent.split();
         Ok(Self::wire(core, Mouth::Local(input), speech, Some(task)))
+    }
+
+    /// The same post on Antigravity CLI, over ACP. See [`super::acp`].
+    pub async fn start_acp(core: Arc<Core>, config: super::acp::Config) -> Result<Self> {
+        let (voice, speech) = super::acp::start(config).await?;
+        tracing::info!("agent principal prêt (Antigravity)");
+        Ok(Self::wire(core, Mouth::Acp(voice), speech, None))
     }
 
     fn wire(
@@ -273,6 +286,11 @@ struct Turn {
     tool_in: AtomicU64,
     /// The last turn whose `result` came back.
     done_in: AtomicU64,
+    /// The turn that called `delegate_task`. Only such a turn is ended for a
+    /// result waiting on it — see [`Conversation::release`].
+    delegated_in: AtomicU64,
+    /// The turn ended that way: it finishes as an answer, not as a cut.
+    released_in: AtomicU64,
     /// When the current turn was handed to the agent — the zero of the one
     /// figure epic 10 compares between engines: the first text.
     started: Mutex<std::time::Instant>,
@@ -288,6 +306,8 @@ impl Turn {
             cut_in: AtomicU64::new(0),
             tool_in: AtomicU64::new(0),
             done_in: AtomicU64::new(0),
+            delegated_in: AtomicU64::new(0),
+            released_in: AtomicU64::new(0),
             started: Mutex::new(std::time::Instant::now()),
         }
     }
@@ -322,6 +342,34 @@ impl Turn {
 
     fn called_tool(&self) {
         self.tool_in.store(self.current(), Ordering::SeqCst);
+    }
+
+    fn delegated(&self) {
+        self.delegated_in.store(self.current(), Ordering::SeqCst);
+    }
+
+    /// A result is waiting on the current turn: whether it may be ended.
+    ///
+    /// Only a turn still running that has delegated, and not one the user cut
+    /// off. Its `delegate_task` was answered long ago — the result is back —
+    /// so the case [`Self::may_stop`] guards against cannot happen, and what
+    /// it writes after the delegation is muted anyway. Marks it, so its end
+    /// reads as an answer rather than an interruption.
+    fn release(&self) -> bool {
+        let id = self.current();
+        if id == 0
+            || self.done_in.load(Ordering::SeqCst) >= id
+            || self.delegated_in.load(Ordering::SeqCst) != id
+            || self.is_cut()
+        {
+            return false;
+        }
+        self.released_in.store(id, Ordering::SeqCst);
+        true
+    }
+
+    fn was_released(&self, id: u64) -> bool {
+        id != 0 && self.released_in.load(Ordering::SeqCst) == id
     }
 
     /// A `result` came back for turn `id` — or for the current one with `None`.
@@ -507,6 +555,7 @@ async fn read(
                 let id = turn.current();
                 if name.ends_with(crate::agent::tools::DELEGATE_TASK) {
                     delegated = true;
+                    turn.delegated();
                     // The work has left. Whatever the model writes from here
                     // is a second announcement of a departure already
                     // announced — heard on 2026-10-30 as « Je regarde. » then
@@ -598,6 +647,27 @@ async fn read(
                 }
             }
 
+            // Ended by us for a result waiting on it: finished as an answer.
+            // Everything after its delegation was muted, so nothing is said.
+            Speech::Interrupted(text) if turn.was_released(turn.current()) => {
+                tracing::info!("tour terminé après sa délégation : le résultat peut être dit");
+                let text = text.trim().to_string();
+                core.mark(Mark::TurnFinished {
+                    aloud: turn.is_aloud(),
+                    text: text.clone(),
+                });
+                if turn.is_aloud() {
+                    core.answer_spoken();
+                }
+                if !text.is_empty() && !sentences::is_silence(&text) {
+                    conversation.answered(&text);
+                }
+                aloud.reset();
+                delegated = false;
+                turn.finished(None);
+                core.set_voice_state(VoiceState::Idle);
+            }
+
             Speech::Interrupted(text) => {
                 tracing::info!("tour interrompu à la CLI");
                 core.mark(Mark::TurnFinished {
@@ -685,6 +755,10 @@ async fn write(
                 stop_turn(&turn, &mut speaker).await;
                 continue;
             }
+            () = conversation.released() => {
+                release_turn(&turn, &mut speaker).await;
+                continue;
+            }
         };
         let aloud = told.answer_is_spoken();
         let id = turn.begin(aloud);
@@ -727,6 +801,10 @@ async fn write(
                 stop_turn(&turn, &mut speaker).await;
                 continue;
             }
+            () = conversation.released() => {
+                release_turn(&turn, &mut speaker).await;
+                continue;
+            }
         }
         if turn.claim_cover(id) {
             let phrase = {
@@ -761,6 +839,20 @@ async fn stop_turn(turn: &Turn, speaker: &mut Mouth) {
     match speaker.interrupt().await {
         Ok(()) => tracing::info!("coupure : le tour en cours est arrêté"),
         Err(e) => tracing::warn!("l'arrêt du tour n'a pas pu être envoyé : {e}"),
+    }
+}
+
+/// A returned result waits on the current turn: end it, if it delegated.
+///
+/// A local engine has no such request: its turn runs out and
+/// [`super::conversation::MAX_HOLD`] still bounds the wait.
+async fn release_turn(turn: &Turn, speaker: &mut Mouth) {
+    if matches!(speaker, Mouth::Local(_)) || !turn.release() {
+        return;
+    }
+    match speaker.interrupt().await {
+        Ok(()) => tracing::info!("un résultat attend : le tour qui a délégué est terminé"),
+        Err(e) => tracing::warn!("la fin du tour n'a pas pu être envoyée : {e}"),
     }
 }
 
@@ -937,6 +1029,35 @@ mod tests {
         let id = turn.begin(true);
         assert!(turn.cut());
         assert!(!turn.claim_cover(id));
+    }
+
+    /// Option B, 2026-11-28: a result waiting ends the turn that delegated,
+    /// and only that one.
+    #[test]
+    fn only_a_turn_that_delegated_is_ended_for_a_result() {
+        let turn = Turn::new();
+        let id = turn.begin(true);
+        assert!(!turn.release(), "it has not delegated: it is answering");
+
+        turn.called_tool();
+        turn.delegated();
+        assert!(turn.release());
+        assert!(turn.was_released(id));
+
+        // Over, or cut by the user: nothing to end, or not ours to.
+        let over = turn.begin(true);
+        turn.delegated();
+        turn.finished(Some(over));
+        assert!(!turn.release());
+        turn.begin(true);
+        turn.delegated();
+        assert!(turn.cut());
+        assert!(!turn.release());
+
+        // A later turn that did not delegate is left alone.
+        let next = turn.begin(true);
+        assert!(!turn.release());
+        assert!(!turn.was_released(next));
     }
 
     /// A late timer must not speak into the turn after the one it was timing.

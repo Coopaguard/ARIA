@@ -79,8 +79,18 @@ impl Supervisor {
             )
         };
 
+        // Beside the relay, for an engine that asks its client rather than our
+        // MCP tool. Weak: the process must not keep the core alive.
+        let asker = relay.as_ref().map(|_| {
+            crate::providers::Asker(Arc::new(CoreAsker {
+                core: Arc::downgrade(core),
+                session: id,
+            }))
+        });
+
         let spec = LaunchSpec {
             relay,
+            asker,
             policy,
             // An engine that cannot take MCP servers for one session gets
             // none: writing ARIA's own servers into the user's global
@@ -207,6 +217,24 @@ impl Supervisor {
     }
 }
 
+/// Hands a provider's permission question to [`Core::decide_permission`], the
+/// same door the relay's tool call goes through.
+struct CoreAsker {
+    core: std::sync::Weak<Core>,
+    session: SessionId,
+}
+
+#[async_trait::async_trait]
+impl crate::providers::PermissionAsker for CoreAsker {
+    async fn ask(&self, tool: &str, command: Option<String>) -> crate::permissions::Decision {
+        match self.core.upgrade() {
+            Some(core) => core.decide_permission(self.session, tool, command).await,
+            // The application is going: nobody is left to say yes.
+            None => crate::permissions::Decision::Deny,
+        }
+    }
+}
+
 /// Fold one provider event into the core.
 ///
 /// Every arm goes through a `Core` method, so every one of them publishes.
@@ -274,6 +302,9 @@ fn apply(
         }
 
         ProviderEvent::Failed { message } => core.fail_session(id, message),
+
+        // Only `stop` cancels a delegated turn, and the session is ending.
+        ProviderEvent::Interrupted { .. } => core.fail_session(id, "tour interrompu"),
 
         // Decision 36's instrument, and the plan's return condition for the
         // local tier is written against this number. Loud when it is a warning,

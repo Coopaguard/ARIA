@@ -201,7 +201,7 @@ export type AriaEvent =
   | { type: "fault"; part: Part; message?: string };
 
 /** What can stop working on its own: the ear, or the agent that answers. */
-export type Part = "hearing" | "agent";
+export type Part = "hearing" | "agent" | "main" | "delegation";
 
 /** An event with its position in the stream. `serde` flattens it, so the event's
  *  own fields sit alongside `seq` and `at`. */

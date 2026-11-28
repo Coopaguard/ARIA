@@ -102,6 +102,7 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   8 dB, measured. The veto comes **before** the name, enforced by the type `voice::Allowed`. Whatever the coupling, a
   turn that **opens** with ARIA's last minute of speech has that opening cut (`SpokenLog::strip`), never the rest.
 - An interruption stops the CLI's turn, not a turn that called a tool, and not delegated sessions. STOP cuts everything.
+  Apart from that: a turn that delegated is ended when a returned result has waited on it a second.
 - A breath is not a voice: cutting needs voiced frames, and a turn needs words.
 - End-of-turn patience slows down, and never waits forever.
 - Phonon is the only voice offered. The French model offers the 15 French voices, the multilingual one the 87 others.

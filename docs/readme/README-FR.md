@@ -8,7 +8,7 @@ Un assistant vocal qui tourne sur votre machine. Vous parlez, il répond à voix
 | | Aujourd'hui | Prévu |
 |---|---|---|
 | **Langue** | français | [anglais, puis d'autres](../todos/other-languages.md) |
-| **Agent** | Claude Code | [la CLI d'agent de votre choix](../todos/other-engines.md) : opencode, Gemini, Mistral Vibe, Codex |
+| **Agent** | Claude Code, Antigravity CLI | [la CLI d'agent de votre choix](../todos/other-engines.md) : opencode, Gemini, Mistral Vibe, Codex |
 | **Système** | Windows | [Linux](../todos/linux.md) |
 
 ![ARIA répond à voix haute, un tableau météo à côté](../images/conversation.webp)

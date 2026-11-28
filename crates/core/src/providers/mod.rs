@@ -19,12 +19,15 @@
 //! than a list of modes: a profile the provider cannot honour has to be
 //! *sayable*, not silently absent.
 
+pub mod acp;
+pub mod antigravity;
 pub mod claude_code;
 #[cfg(debug_assertions)]
 pub mod echo;
 pub mod engine;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -173,6 +176,31 @@ pub struct LaunchSpec {
     /// `None` while `app/` has not resolved it, which costs the file and not
     /// the session.
     pub instructions_file: Option<PathBuf>,
+    /// Where a provider that **receives** permission requests itself sends them.
+    ///
+    /// The other half of [`Self::relay`]. Claude Code asks through our MCP
+    /// tool; an ACP engine asks its client, `session/request_permission`, so the
+    /// provider is the one holding the question. `Some` exactly when `relay` is:
+    /// each provider uses the one its engine speaks.
+    pub asker: Option<Asker>,
+}
+
+/// Puts a question of permission to the core and waits for the answer.
+///
+/// No deadline, like the relay: a request never expires.
+#[async_trait::async_trait]
+pub trait PermissionAsker: Send + Sync {
+    async fn ask(&self, tool: &str, command: Option<String>) -> crate::permissions::Decision;
+}
+
+/// A [`PermissionAsker`] that a [`LaunchSpec`] can carry.
+#[derive(Clone)]
+pub struct Asker(pub Arc<dyn PermissionAsker>);
+
+impl std::fmt::Debug for Asker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Asker")
+    }
 }
 
 /// What a session reports, normalised away from any provider's wire format.
@@ -209,6 +237,10 @@ pub enum ProviderEvent {
     /// The session failed.
     Failed {
         message: String,
+    },
+    /// The turn was cut short at our request, with what it had said by then.
+    Interrupted {
+        said: String,
     },
     /// Where the account's quota stands, volunteered by the provider.
     ///
@@ -335,6 +367,12 @@ pub trait AgentProvider: Send + Sync {
     /// May take seconds: an engine may health-check each server before
     /// answering. Callers bound it.
     async fn connectors(&self) -> Vec<Connector> {
+        Vec::new()
+    }
+
+    /// What the user should know about this engine before relying on it, in
+    /// French. Shown once at start, never blocking. Empty by default.
+    fn warnings(&self) -> Vec<String> {
         Vec::new()
     }
 

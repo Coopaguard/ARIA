@@ -73,8 +73,17 @@ pub fn run() {
 
                 // The settings file, before anything reads a setting from it.
                 let path = config::Config::path(&handle)?;
-                let settings = config::Config::load(&path);
+                let mut settings = config::Config::load(&path);
                 tracing::info!("settings from {}", path.display());
+                // First start only: the CLI this computer has, before the
+                // engines are attached and the pilot reads the file.
+                if !settings.welcomed
+                    && tauri::async_runtime::block_on(engines::first_engine(&mut settings))
+                {
+                    if let Err(e) = settings.save(&path) {
+                        tracing::warn!("choix du moteur non enregistré : {e:#}");
+                    }
+                }
                 core.set_default_profile(settings.profile);
 
                 // ONNX Runtime, before anything touches it — the memory's
@@ -110,7 +119,11 @@ pub fn run() {
                 // availability is checked at every launch rather than cached
                 // here: a CLI updates itself, and this process outlives several
                 // of its updates.
-                core.attach_provider(engines::delegation(&settings.delegation));
+                engines::attach(
+                    &core,
+                    &settings.delegation,
+                    app.path().home_dir().ok().as_deref(),
+                );
                 // The memory, before anything can be asked of it. Opened here
                 // because decision 94 makes the root `app/`'s to resolve: the
                 // core receives it and never looks for a home directory

@@ -1,7 +1,8 @@
 //! Epic 10's comparison, end to end: a question that needs a delegation, a
 //! **real** Claude Code session doing the work, and the answer coming back.
 //!
-//! For each main-agent engine — the CLI, Gemma 4 E4B, Voxtral Mini 3B — it
+//! For each main-agent engine — the CLI, Gemma 4 E4B, Voxtral Mini 3B, and
+//! `antigravity` when named in `ARIA_BENCH_ENGINES` — it
 //! measures, from the moment the question is handed over:
 //!
 //! - the first text the main agent writes;
@@ -35,6 +36,7 @@ use aria_core::agent::marks::Mark;
 use aria_core::agent::pilot::{self, Pilot};
 use aria_core::events::Event;
 use aria_core::permissions::{Channel, Decision};
+use aria_core::providers::antigravity;
 use aria_core::providers::claude_code::{self, ClaudeCode};
 use aria_core::transport::{self, SessionToken};
 
@@ -119,6 +121,15 @@ fn weight(model: &LocalModel, file: &str) -> Option<PathBuf> {
 }
 
 async fn start(core: &Arc<Core>, engine: &str) -> anyhow::Result<Pilot> {
+    if engine == antigravity::ID {
+        let agy = std::env::var_os("LOCALAPPDATA")
+            .map(|local| PathBuf::from(local).join("agy").join("bin").join("agy.exe"))
+            .filter(|path| path.is_file())
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| antigravity::DEFAULT_COMMAND.into());
+        let config = aria_core::agent::acp::config(core, &agy, "gemini-3.8-flash-low", "");
+        return Pilot::start_acp(Arc::clone(core), config).await;
+    }
     match local::find(engine) {
         None => Pilot::start(Arc::clone(core), pilot::config(core)).await,
         Some(model) => {

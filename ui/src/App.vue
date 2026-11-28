@@ -285,13 +285,14 @@ const status = computed(() => {
 });
 
 /**
- * What does not work, under the orb: the ear first, then the agent.
+ * What does not work, under the orb: the ear first, then the agent, then what
+ * the main and delegation engines warn about at start.
  *
  * Its own line rather than the status: the status is a short word in capitals,
  * and these are sentences that say what to do. Nothing truncates them.
  */
 const faults = computed(() =>
-  (["hearing", "agent"] as const).flatMap((part) => {
+  (["hearing", "agent", "main", "delegation"] as const).flatMap((part) => {
     const text = store.faults[part];
     return text ? [{ part, text }] : [];
   }),

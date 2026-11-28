@@ -275,6 +275,12 @@ pub enum Part {
     Hearing,
     /// The main agent, which answers.
     Agent,
+    /// The engine of delegated sessions: a warning said at start, which
+    /// blocks nothing (`AgentProvider::warnings`).
+    Delegation,
+    /// The engine of the main agent: a warning said at start, which blocks
+    /// nothing. Antigravity's own tools, see `agent::acp`.
+    Main,
 }
 
 /// An event with its position in the stream, and when it happened.

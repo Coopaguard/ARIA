@@ -216,9 +216,27 @@ pub struct Conversation {
     /// the next message, and a permit kept while it is busy writing one is
     /// exactly right — the cut then lands on the newest turn.
     interrupt: tokio::sync::Notify,
+    /// A returned result waits for a turn that only has delegating left to
+    /// do. Read by the pilot, which ends that turn. See [`Self::release`].
+    release: tokio::sync::Notify,
 }
 
 impl Conversation {
+    /// Ask the pilot to end the turn a returned result is waiting for.
+    ///
+    /// Asked for on 2026-11-28 (option B): after `delegate_task`, Antigravity
+    /// went on thinking 12 s, once over a minute, and the result waited for
+    /// it. What a turn writes after a delegation is never said, so ending it
+    /// loses nothing. The pilot only does it for a turn that delegated.
+    pub fn release(&self) {
+        self.release.notify_one();
+    }
+
+    /// Resolves when [`Self::release`] has been called.
+    pub async fn released(&self) {
+        self.release.notified().await;
+    }
+
     /// Ask the pilot to stop the answer in progress. See [`Core::interrupt_agent`].
     pub fn interrupt(&self) {
         self.interrupt.notify_one();
@@ -254,6 +272,7 @@ impl Conversation {
             said_while_waiting: Mutex::new(None),
             next_task: AtomicU64::new(1),
             interrupt: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
         });
         (
             conversation,
@@ -443,6 +462,7 @@ impl Conversation {
                     max_budget_usd: None,
                     model,
                     relay: None,
+                    asker: None,
                     mcp_servers: Vec::new(),
                     policy: None,
                     // Both filled by the supervisor, which is the one place
@@ -617,6 +637,10 @@ impl Conversation {
 /// result unsaid, and silence after « je regarde » is the worst outcome.
 pub const MAX_HOLD: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// How long a result waits for a silent turn before that turn is asked to
+/// end. Long enough for a turn that was about to finish to do so by itself.
+pub const RELEASE_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Whether a returned result may be said now.
 ///
 /// Not while the main agent is writing an answer, not while anyone is
@@ -640,6 +664,7 @@ async fn hold_returns(
     let mut marks = conversation.core.marks();
     let mut watch = crate::hooks::live::Watch::default();
     let mut waiting: VecDeque<(Instant, delegation::Returned)> = VecDeque::new();
+    let mut release_asked = false;
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(100));
     loop {
         tokio::select! {
@@ -660,9 +685,17 @@ async fn hold_returns(
                     continue;
                 }
                 let oldest = now.duration_since(waiting[0].0);
-                if !may_return(watch.answering(now), watch.quiet(voice, now), oldest) {
+                let (answering, quiet) = (watch.answering(now), watch.quiet(voice, now));
+                if !may_return(answering, quiet, oldest) {
+                    // Held by a turn nobody hears: ask once for it to end.
+                    // The pilot ends it only if it delegated.
+                    if answering && quiet && oldest >= RELEASE_AFTER && !release_asked {
+                        release_asked = true;
+                        conversation.release();
+                    }
                     continue;
                 }
+                release_asked = false;
                 if oldest >= MAX_HOLD {
                     tracing::warn!("un résultat attendait depuis {} s : dit quand même", oldest.as_secs());
                 }
@@ -833,6 +866,35 @@ mod tests {
                 "Il fera vingt-trois degrés.",
             ]
         );
+    }
+
+    /// Option B, 2026-11-28: a result held by a turn that goes on in silence
+    /// asks for that turn to end, after [`RELEASE_AFTER`] and not before.
+    #[tokio::test]
+    async fn a_result_held_by_a_silent_turn_asks_for_it_to_end() {
+        use crate::agent::marks::Mark;
+        use std::time::Duration;
+
+        let core = Core::new();
+        let (conversation, _channels) = Conversation::new(Arc::clone(&core));
+        conversation.watch();
+        let session = core.open_session("cargo", None);
+        conversation
+            .journal
+            .lock()
+            .unwrap()
+            .delegated(clock::now(), "t1", "les membres");
+        conversation.delegations.record("t1", session);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        // The turn delegated and goes on thinking; the result comes back.
+        core.mark(Mark::TurnBegan { aloud: true });
+        core.finish_session(session, "À DIRE : Quatre membres.");
+        let early = tokio::time::timeout(RELEASE_AFTER / 2, conversation.released()).await;
+        assert!(early.is_err(), "asked before the turn had a chance to end");
+        tokio::time::timeout(Duration::from_secs(2), conversation.released())
+            .await
+            .expect("the silent turn is asked to end");
     }
 
     /// Only a turn the **user** opened is answered out loud. A session's result
