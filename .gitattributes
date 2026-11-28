@@ -1,2 +1,5 @@
 # Shipped as their authors published them: no line-ending conversion.
 /app/resources/** -text
+
+# Embedded and written out as is: the skill's front matter is read with LF.
+/crates/core/src/hooks/skill.md text eol=lf
