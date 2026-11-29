@@ -8,7 +8,7 @@ sessions that you can see and authorise.
 | | Today | Planned |
 |---|---|---|
 | **Language** | French | [English, then others](docs/todos/other-languages.md) |
-| **Agent** | Claude Code | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini, Mistral Vibe, Codex |
+| **Agent** | Claude Code, Antigravity CLI | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini, Mistral Vibe, Codex |
 | **System** | Windows | [Linux](docs/todos/linux.md) |
 
 ![ARIA answering aloud, with a weather table beside it](docs/images/conversation.webp)

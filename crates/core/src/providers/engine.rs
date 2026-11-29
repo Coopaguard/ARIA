@@ -113,6 +113,9 @@ pub enum McpToolNaming {
     /// `mcp__server__tool` — Claude Code, verified on 2.1.312.
     #[default]
     DoubleUnderscore,
+    /// `mcp_server_tool` — Antigravity CLI, measured on 1.5.19 on 2026-11-28
+    /// (`docs/cli/antigravity-cli.md`): our `ping` came back as `mcp_aria_ping`.
+    SingleUnderscore,
 }
 
 impl McpToolNaming {
@@ -120,6 +123,7 @@ impl McpToolNaming {
     pub fn render(&self, server: &str, tool: &str) -> String {
         match self {
             McpToolNaming::DoubleUnderscore => format!("mcp__{server}__{tool}"),
+            McpToolNaming::SingleUnderscore => format!("mcp_{server}_{tool}"),
         }
     }
 
@@ -331,6 +335,17 @@ mod tests {
         assert!(!naming.matches("Bash", "aria", "delegate_task"));
     }
 
+    /// Antigravity's spelling, as measured, and the server whose own name holds
+    /// an underscore: the rendered name is still unambiguous for one server.
+    #[test]
+    fn antigravity_names_a_tool_with_one_underscore() {
+        let naming = McpToolNaming::SingleUnderscore;
+        assert_eq!(naming.render("aria", "ping"), "mcp_aria_ping");
+        assert!(naming.matches("mcp_aria_memory_recall", "aria_memory", "recall"));
+        assert!(!naming.matches("mcp_aria_memory_recall", "aria", "recall"));
+        assert!(!naming.matches("mcp__aria__ping", "aria", "ping"));
+    }
+
     /// Off by default, and the comment on `Default` says why in one line: a
     /// relay wrongly assumed present is a session that asked with nobody
     /// listening.
@@ -429,11 +444,17 @@ pub fn choices(post: Post) -> Vec<EngineChoice> {
         display_name: "Claude Code".to_string(),
         kind: EngineKind::Cli,
     };
+    let antigravity = EngineChoice {
+        id: crate::providers::antigravity::ID.to_string(),
+        display_name: "Antigravity CLI".to_string(),
+        kind: EngineKind::Cli,
+    };
     match post {
         // Claude Code first: the default again since 2026-11-19 (decision
-        // 127), and an unknown id falls back to the first entry. The local
-        // models that hear (epic 10) follow, chosen by hand.
-        Post::Voice => std::iter::once(claude)
+        // 127), and an unknown id falls back to the first entry. Antigravity
+        // over ACP (`agent::acp`), then the local models that hear (epic 10).
+        Post::Voice => [claude, antigravity]
+            .into_iter()
             .chain(
                 crate::agent::local::models()
                     .into_iter()
@@ -445,7 +466,7 @@ pub fn choices(post: Post) -> Vec<EngineChoice> {
             )
             .collect(),
         Post::Delegation => {
-            let mut all = vec![claude];
+            let mut all = vec![claude, antigravity];
             // Epic 03's exit condition, selectable rather than merely
             // compiled — and debug-only, because an engine that repeats your
             // words is a proof and not a feature. See `super::echo`.
@@ -474,29 +495,34 @@ mod catalogue_tests {
     use super::*;
 
     /// Claude Code first — the default again since 2026-11-19 (decision 127),
-    /// and an unknown id falls back to the first entry — then the local models.
+    /// and an unknown id falls back to the first entry — then Antigravity, then
+    /// the local models.
     #[test]
-    fn the_voice_post_offers_the_cli_then_the_local_models() {
+    fn the_voice_post_offers_the_clis_then_the_local_models() {
         let voice = choices(Post::Voice);
-        assert_eq!(voice.len(), 3);
+        assert_eq!(voice.len(), 4);
         assert_eq!(voice[0].id, crate::providers::claude_code::ID);
-        assert_eq!(voice[0].kind, EngineKind::Cli);
-        for choice in &voice[1..] {
+        assert_eq!(voice[1].id, crate::providers::antigravity::ID);
+        assert_eq!(voice[1].kind, EngineKind::Cli);
+        for choice in &voice[2..] {
             assert_eq!(choice.kind, EngineKind::Local);
             assert!(crate::agent::local::find(&choice.id).is_some());
         }
     }
 
-    /// Epic 03 again: a second engine appears in the **interface** without the
-    /// interface being touched. In a release build there is one.
+    /// Claude Code first, then Antigravity; the echo only in a debug build.
     #[test]
-    fn delegation_offers_the_second_engine_in_a_debug_build() {
+    fn delegation_offers_claude_then_antigravity() {
         let delegation = choices(Post::Delegation);
+        assert_eq!(delegation[0].id, crate::providers::claude_code::ID);
+        assert_eq!(delegation[1].id, crate::providers::antigravity::ID);
+        assert!(is_known(Post::Delegation, crate::providers::antigravity::ID));
+        assert!(is_known(Post::Voice, crate::providers::antigravity::ID));
         if cfg!(debug_assertions) {
-            assert_eq!(delegation.len(), 2, "{delegation:?}");
+            assert_eq!(delegation.len(), 3, "{delegation:?}");
             assert!(is_known(Post::Delegation, "echo"));
         } else {
-            assert_eq!(delegation.len(), 1, "{delegation:?}");
+            assert_eq!(delegation.len(), 2, "{delegation:?}");
             assert!(!is_known(Post::Delegation, "echo"));
         }
     }

@@ -23,6 +23,8 @@ use aria_core::agent::local::{LocalConfig, LocalModel};
 use aria_core::agent::pilot::{Pilot, agent_fault};
 use aria_core::audio::{Ear, Load};
 use aria_core::events::Part;
+use aria_core::providers::AgentProvider;
+use aria_core::providers::antigravity::{self, Antigravity};
 use tauri::{AppHandle, Manager};
 
 /// The main agent, when there is one.
@@ -115,18 +117,61 @@ pub async fn start(app: AppHandle, core: Arc<Core>) {
     // Said to the voice thread first, so it starts swapping Parakeet in or out
     // while the agent loads — the two waits overlap instead of adding up.
     core.set_ear(ear_for(&agent.engine));
+    // Antigravity's warning is its own; any other engine clears it.
+    core.set_fault(Part::Main, None);
     let skills = skills_line(&app, &core).await;
 
     if let Some(local) = aria_core::agent::local::find(&agent.engine) {
         start_local(app, core, local, agent, skills).await;
         return;
     }
+    if agent.engine == antigravity::ID {
+        start_antigravity(app, core, agent, model, skills).await;
+        return;
+    }
 
-    let mut config =
-        aria_core::agent::pilot::config_with(&core, &agent.command, &model, &agent.persona);
+    let command = crate::engines::claude_command(&agent.command);
+    let mut config = aria_core::agent::pilot::config_with(&core, &command, &model, &agent.persona);
     config.skills = skills;
     let started = Pilot::start(Arc::clone(&core), config).await;
     installed(&app, &core, started, "agent principal indisponible");
+}
+
+/// The main agent on Antigravity CLI, over ACP.
+///
+/// Its warning goes under the orb once it is up, and blocks nothing: the
+/// user's choice on 2026-11-28. See `aria_core::agent::acp` for what `agy`
+/// keeps and what ARIA refuses.
+async fn start_antigravity(
+    app: AppHandle,
+    core: Arc<Core>,
+    agent: crate::config::Agent,
+    model: String,
+    skills: Option<String>,
+) {
+    // Claude Haiku is the shipped default of this field, and `agy` would fall
+    // back to its slowest model on it. A model chosen by hand stays.
+    let model = if model == aria_core::agent::session::MODEL {
+        Antigravity::new().models().first().map(|m| m.id.clone()).unwrap_or_default()
+    } else {
+        model
+    };
+    let command = crate::engines::agy_command(&agent.command);
+    let mut config = aria_core::agent::acp::config(&core, &command, &model, &agent.persona);
+    config.skills = skills;
+    let trusted = app.path().home_dir().ok().and_then(|home| {
+        antigravity::trusted_in(
+            &home.join(".gemini").join("antigravity-cli").join("settings.json"),
+            &config.cwd,
+        )
+    });
+    let started = Pilot::start_acp(Arc::clone(&core), config).await;
+    if started.is_ok() {
+        let said = antigravity::voice_warning(trusted.as_deref());
+        tracing::warn!("{said}");
+        core.set_fault(Part::Main, Some(said));
+    }
+    installed(&app, &core, started, "agent principal Antigravity indisponible");
 }
 
 /// Hand a started agent to [`Running`], or say on screen why there is none.
@@ -238,8 +283,9 @@ async fn fall_back_to_cli(
     } else {
         agent.model.clone()
     };
+    let command = crate::engines::claude_command(&agent.command);
     let mut config =
-        aria_core::agent::pilot::config_with(&core, &agent.command, &model_id, &agent.persona);
+        aria_core::agent::pilot::config_with(&core, &command, &model_id, &agent.persona);
     config.skills = skills_line(&app, &core).await;
     let started = Pilot::start(Arc::clone(&core), config).await;
     installed(&app, &core, started, "secours Claude Code indisponible lui aussi");

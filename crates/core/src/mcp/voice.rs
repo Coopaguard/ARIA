@@ -98,6 +98,17 @@ pub fn approve(tool: &str) -> bool {
         .any(|spec| !unbacked(spec.name) && tool_name(spec.name) == tool)
 }
 
+/// [`approve`], for an engine that spells our tools its own way.
+///
+/// For a voice post that asks its client rather than our relay tool (ACP).
+/// The same rule: the published tools of this server, and nothing else — not
+/// the relay `approve` either, which such an engine also sees as a tool.
+pub fn approve_as(naming: crate::providers::McpToolNaming, tool: &str) -> bool {
+    published()
+        .iter()
+        .any(|spec| naming.render(super::SERVER_NAME, spec.name) == tool)
+}
+
 /// The tools the catalogue declares but nothing in the core stands behind yet.
 ///
 /// `run_action` is the short path, and the short path is
@@ -709,6 +720,19 @@ mod tests {
             "delegate_task",
         ] {
             assert!(!approve(tool), "{tool}");
+        }
+    }
+
+    /// The same rule in Antigravity's spelling, and its own tools refused.
+    #[test]
+    fn an_acp_voice_post_may_run_our_tools_and_nothing_else() {
+        let naming = crate::providers::McpToolNaming::SingleUnderscore;
+        assert!(approve_as(naming, "mcp_aria_delegate_task"));
+        assert!(!approve_as(naming, "mcp_aria_run_action"));
+        // The relay is a tool such an engine sees; calling it is refused.
+        assert!(!approve_as(naming, "mcp_aria_approve"));
+        for tool in ["run_command", "write_file", "mcp__aria__delegate_task", "delegate_task"] {
+            assert!(!approve_as(naming, tool), "{tool}");
         }
     }
 

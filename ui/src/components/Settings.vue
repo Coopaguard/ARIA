@@ -215,8 +215,11 @@ function pickEngine(post: "voice" | "delegation", event: Event | string) {
   if (!draft.value) return;
   const id =
     typeof event === "string" ? event : (event.target as HTMLSelectElement).value;
-  if (post === "voice") draft.value.agent.engine = id;
-  else draft.value.delegation.engine = id;
+  // Emptied: each CLI then finds its own program, and `claude` never stays
+  // under Antigravity.
+  const target = post === "voice" ? draft.value.agent : draft.value.delegation;
+  target.engine = id;
+  target.command = "";
   void save().then(() => {
     void providerInfo().then((info) => (provider.value = info));
     void engines().then((list) => (engineList.value = list));
@@ -847,24 +850,8 @@ async function save() {
         </div>
 
         <template v-if="agentKind === 'cli' && full">
-        <!-- The CLI. First of the agent rows because it is the one that
-             decides whether any of the others matter: no binary, no post. -->
-        <div class="srow">
-          <div class="lbl">
-            <div class="n">Commande</div>
-            <div class="d">
-              Le programme à lancer. Laisse vide pour utiliser
-              <code>claude</code>.
-            </div>
-          </div>
-          <input
-            v-model="draft.agent.command"
-            @blur="save"
-            class="txt"
-            spellcheck="false"
-            aria-label="Commande de l'agent principal"
-          />
-        </div>
+        <!-- No command row since 2026-11-28: each CLI finds its own program,
+             and `agent.command` in `aria.toml` still points elsewhere. -->
 
         <!-- A list rather than a free field, and the models are asked of the
              engine. The fastest is the default and that is not a compromise:
@@ -1240,22 +1227,6 @@ async function save() {
               {{ choice.display_name }} — {{ ENGINE_KIND[choice.kind] }}
             </option>
           </select>
-        </div>
-
-        <!-- Per engine, and no longer global: `2.1.165` means something to
-             Claude Code and nothing at all to anything else. -->
-        <div class="srow">
-          <div class="lbl">
-            <div class="n">Commande</div>
-            <div class="d">Le programme à lancer pour ces tâches.</div>
-          </div>
-          <input
-            v-model="draft.delegation.command"
-            @blur="save"
-            class="txt"
-            spellcheck="false"
-            aria-label="Commande des tâches déléguées"
-          />
         </div>
 
         <h3 class="grp">Application</h3>

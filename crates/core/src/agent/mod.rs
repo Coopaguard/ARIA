@@ -54,6 +54,7 @@
 //! is the whole of it, and it is one line because that is the point: anything
 //! longer would be a chance to rephrase something.
 
+pub mod acp;
 pub mod clock;
 pub mod conversation;
 pub mod delegation;

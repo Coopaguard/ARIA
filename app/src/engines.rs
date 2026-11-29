@@ -25,8 +25,10 @@
 //! Claude Code; its second engine was always going to be tier B, a local model
 //! behind a sidecar, and that is an `EngineKind::Local` rather than another CLI.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use aria_core::providers::antigravity::{self, Antigravity};
 use aria_core::providers::claude_code::ClaudeCode;
 use aria_core::providers::{
     AgentProvider, EngineChoice, ModelChoice, ModelTier, Post, engine, model_for,
@@ -34,19 +36,105 @@ use aria_core::providers::{
 
 use crate::config::Delegation;
 
+/// Attach the delegation engine, and say at start what it warns about.
+///
+/// A warning goes under the orb and blocks nothing: the user's choice on
+/// 2026-11-28, for Antigravity's trusted workspaces. Changing engine clears it.
+pub fn attach(core: &aria_core::Core, settings: &Delegation, home: Option<&Path>) {
+    let provider = delegation(settings, home);
+    let warning = provider.warnings().into_iter().next();
+    if let Some(said) = &warning {
+        tracing::warn!(moteur = provider.id(), "{said}");
+    }
+    core.set_fault(aria_core::events::Part::Delegation, warning);
+    core.attach_provider(provider);
+}
+
 /// The provider for delegated sessions.
-pub fn delegation(settings: &Delegation) -> Arc<dyn AgentProvider> {
+///
+/// `home` is `~`, resolved by Tauri: Antigravity reads its own settings there
+/// to see whether `~/.aria/subagents` is a trusted workspace.
+pub fn delegation(settings: &Delegation, home: Option<&Path>) -> Arc<dyn AgentProvider> {
     let id = resolve(Post::Delegation, &settings.engine);
     match id.as_str() {
         #[cfg(debug_assertions)]
         aria_core::providers::echo::ID => Arc::new(aria_core::providers::echo::Echo),
+        antigravity::ID => {
+            let mut provider = Antigravity::new().with_command(agy_command(&settings.command));
+            if let Some(home) = home {
+                provider = provider.with_trust_check(
+                    home.join(".gemini").join("antigravity-cli").join("settings.json"),
+                    home.join(aria_core::agent::instructions::DIR)
+                        .join(aria_core::agent::instructions::SUBAGENTS_DIR),
+                );
+            }
+            Arc::new(provider)
+        }
         // Claude Code, and the arm every unknown id has already been folded
         // into by `resolve`.
-        _ => Arc::new(
-            ClaudeCode::new()
-                .with_command(settings.command.clone()),
-        ),
+        _ => Arc::new(ClaudeCode::new().with_command(claude_command(&settings.command))),
     }
+}
+
+/// At first start, the CLI this computer has.
+///
+/// Claude Code stays the default when it is there. Without it and with `agy`,
+/// both posts go to Antigravity, on its fastest model for the voice: asked for
+/// by the user on 2026-11-28. Returns whether anything changed.
+pub async fn first_engine(config: &mut crate::config::Config) -> bool {
+    let claude = ClaudeCode::new().with_command(claude_command(&config.agent.command));
+    if claude.availability().await.can_launch() {
+        return false;
+    }
+    let agy = Antigravity::new().with_command(agy_command(""));
+    if !agy.availability().await.can_launch() {
+        return false;
+    }
+    tracing::info!("Claude Code absent, Antigravity présent : choisi pour les deux postes");
+    config.agent.engine = antigravity::ID.into();
+    config.agent.command.clear();
+    config.agent.model = aria_core::providers::fastest(&agy.models())
+        .map(|model| model.id.clone())
+        .unwrap_or_default();
+    config.delegation.engine = antigravity::ID.into();
+    config.delegation.command.clear();
+    true
+}
+
+/// The `claude` binary: the command as set, unless it is empty or an `agy`
+/// left over from Antigravity.
+pub fn claude_command(command: &str) -> String {
+    let named_agy = Path::new(command.trim())
+        .file_stem()
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("agy"));
+    if command.trim().is_empty() || named_agy {
+        return aria_core::providers::claude_code::DEFAULT_COMMAND.to_string();
+    }
+    command.trim().to_string()
+}
+
+/// The `agy` binary.
+///
+/// `delegation.command` is one field for whichever engine is chosen, and it
+/// says `claude` in every file written before Antigravity existed: anything
+/// that is not an `agy` is ignored here. Then the installed binary, because
+/// the installer adds its folder to `PATH` for the shells started after it,
+/// and ARIA may have started before.
+pub fn agy_command(command: &str) -> String {
+    let path = Path::new(command.trim());
+    let named_agy = path
+        .file_stem()
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("agy"));
+    // A path is the user's; a bare `agy` is a `PATH` lookup that fails in an
+    // ARIA started before the installer, measured on 2026-11-28.
+    if named_agy && path.parent().is_some_and(|dir| !dir.as_os_str().is_empty()) {
+        return command.trim().to_string();
+    }
+    std::env::var_os("LOCALAPPDATA")
+        .map(|local| PathBuf::from(local).join("agy").join("bin").join("agy.exe"))
+        .filter(|path| path.is_file())
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| antigravity::DEFAULT_COMMAND.to_string())
 }
 
 /// An id this build can honour, falling back to the first choice.
@@ -123,6 +211,7 @@ fn ask(post: Post, id: &str, command: &str) -> Vec<ModelChoice> {
     match id {
         #[cfg(debug_assertions)]
         aria_core::providers::echo::ID => aria_core::providers::echo::Echo.models(),
+        antigravity::ID => Antigravity::new().models(),
         _ => ClaudeCode::new()
             .with_command(command.to_string())
             .models(),
@@ -221,11 +310,12 @@ mod tests {
     #[test]
     fn the_second_engine_is_selectable_for_delegation_in_debug() {
         let listing = listing(&crate::config::Config::default());
-        // Claude Code and the two local models of epic 10.
-        assert_eq!(listing.voice.choices.len(), 3);
+        // Claude Code, Antigravity, and the two local models of epic 10.
+        assert_eq!(listing.voice.choices.len(), 4);
+        // Claude Code, Antigravity, and the echo in debug.
         assert_eq!(
             listing.delegation.choices.len(),
-            if cfg!(debug_assertions) { 2 } else { 1 }
+            if cfg!(debug_assertions) { 3 } else { 2 }
         );
         // And what is selected is a real choice in both lists.
         for post in [&listing.voice, &listing.delegation] {
@@ -234,6 +324,27 @@ mod tests {
                 "{post:?}"
             );
         }
+    }
+
+    /// A file written for Claude Code still says `claude`: Antigravity does not
+    /// try to run it.
+    #[test]
+    fn antigravity_never_runs_the_claude_binary() {
+        assert!(agy_command("claude").to_lowercase().contains("agy"));
+        assert!(agy_command("").to_lowercase().contains("agy"));
+        // A bare name finds the installed program when there is one.
+        let bare = agy_command("agy");
+        assert!(bare == "agy" || bare.to_lowercase().ends_with("agy.exe"), "{bare}");
+        assert_eq!(agy_command("D:\\outils\\agy.exe"), "D:\\outils\\agy.exe");
+    }
+
+    /// And back: an `agy` left in the field never runs as Claude Code.
+    #[test]
+    fn claude_code_never_runs_the_agy_binary() {
+        assert_eq!(claude_command("agy"), "claude");
+        assert_eq!(claude_command("C:\\bin\\agy.exe"), "claude");
+        assert_eq!(claude_command(""), "claude");
+        assert_eq!(claude_command("D:\\outils\\claude.exe"), "D:\\outils\\claude.exe");
     }
 
     /// The two posts keep their own binary. One field for both would make

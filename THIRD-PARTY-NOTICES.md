@@ -41,6 +41,7 @@ licence. Licences read at their source on 2026-11-24.
 | [Gemma 4 E4B](https://huggingface.co/google/gemma-4-E4B-it) | Google | Apache-2.0 | downloaded when chosen |
 | [Voxtral Mini 3B](https://huggingface.co/mistralai/Voxtral-Mini-3B-2507) | Mistral AI | Apache-2.0 | downloaded when chosen |
 | Claude Code | Anthropic | Anthropic terms | not included, installed by the user |
+| Antigravity CLI | Google | Google terms | not included, installed by the user |
 
 The other Rust and JavaScript dependencies are named, with their versions, in `Cargo.lock` and the
 two `package-lock.json`. All are under permissive licences, or MPL-2.0 and unmodified (Symphonia,
