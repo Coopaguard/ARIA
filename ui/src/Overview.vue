@@ -19,7 +19,15 @@
 import { computed, onMounted } from "vue";
 
 import Orb from "./orb/Orb.vue";
-import { answerPermission, connect, showMain, sleep, toggleAudio } from "./lib/bridge";
+import {
+  answerPermission,
+  connect,
+  screenAnswer,
+  screenAsk,
+  showMain,
+  sleep,
+  toggleAudio,
+} from "./lib/bridge";
 import { MODE_LABEL, TRIGGER_LABEL } from "./lib/contract";
 import { store } from "./lib/store";
 
@@ -30,6 +38,11 @@ const TRI =
   "M 9,2 L 43,2 Q 50,2 45.05,6.95 L 6.95,45.05 Q 2,50 2,43 L 2,9 Q 2,2 9,2 Z";
 
 onMounted(connect);
+/** A screen ask already open: asleep, this window is the only one left to answer it. */
+onMounted(async () => {
+  const id = await screenAsk();
+  if (id) store.screenAsk = id;
+});
 
 /**
  * The one request the overview is showing.
@@ -71,7 +84,7 @@ const status = computed(() => {
 });
 
 const pillHasContent = computed(
-  () => !!status.value || !!saying.value || !!request.value,
+  () => !!status.value || !!saying.value || !!request.value || !!store.screenAsk,
 );
 </script>
 
@@ -106,11 +119,11 @@ const pillHasContent = computed(
       @toggle="toggleAudio"
     />
 
-    <div v-if="pillHasContent" class="ov-pill" :class="{ alert: !!request }">
+    <div v-if="pillHasContent" class="ov-pill" :class="{ alert: !!request || !!store.screenAsk }">
       <div v-if="status" class="ov-status" aria-live="polite">{{ status }}</div>
 
       <!-- Clamped to three lines, and only this is. -->
-      <div v-if="saying && !request" class="ov-say" aria-live="polite">
+      <div v-if="saying && !request && !store.screenAsk" class="ov-say" aria-live="polite">
         {{ saying }}
       </div>
 
@@ -137,6 +150,19 @@ const pillHasContent = computed(
             >
               autoriser
             </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- The screen, asked by ARIA itself: no session behind it. After a
+           session's request, which was asked first. -->
+      <div v-else-if="store.screenAsk" class="ov-perm-slot">
+        <div class="ov-perm">
+          <div class="t">ARIA demande à voir ton écran</div>
+          <div class="a">Une capture, cette fois seulement.</div>
+          <div class="r">
+            <button class="no" @click="screenAnswer(store.screenAsk, false)">refuser</button>
+            <button class="yes" @click="screenAnswer(store.screenAsk, true)">autoriser</button>
           </div>
         </div>
       </div>

@@ -17,6 +17,7 @@ import { reactive } from "vue";
 
 import type {
   ActivityStep,
+  Attachment,
   AudioMode,
   Download,
   HookNews,
@@ -124,10 +125,18 @@ export interface Store {
   faults: Partial<Record<Part, string>>;
   /** Bumped by `hooks.changed`: the hooks tab reads its list again. */
   hooksVersion: number;
+  /** Bumped by `webhook.handed`: a key waits for the hooks tab. */
+  webhookHanded: number;
   /** The hooks' last news, newest last. Shown, said or not. */
   hookNews: HookNews[];
   /** Secrets sessions are waiting for. Drawn by ARIA's own form, never a tile. */
   secretAsks: SecretAsk[];
+  /** Files waiting above the input, for the next turn, typed or spoken. */
+  attachments: Attachment[];
+  /** Files that left with the last turn, or the screen ARIA saw since. */
+  sentAttachments: Attachment[];
+  /** The screen ask on screen: ARIA waits for a yes, every time. */
+  screenAsk: string | null;
 }
 
 export const store = reactive<Store>({
@@ -156,8 +165,12 @@ export const store = reactive<Store>({
   notice: null,
   faults: {},
   hooksVersion: 0,
+  webhookHanded: 0,
   hookNews: [],
   secretAsks: [],
+  attachments: [],
+  sentAttachments: [],
+  screenAsk: null,
 });
 
 /** Replace everything with a snapshot. Used at start-up, and after a gap. */
@@ -194,6 +207,8 @@ export function applySecretAsks(asks: SecretAsk[]): void {
 
 export function markAsked() {
   store.askedAt = store.spokenTotal;
+  // The files of the last exchange go with it.
+  store.sentAttachments = [];
 }
 
 /**
@@ -324,8 +339,35 @@ export function applyEvent(envelope: Envelope): void {
       }
       break;
 
+    case "webhook.handed":
+      // The key is not on the stream: the hooks tab takes it over the IPC.
+      store.webhookHanded += 1;
+      break;
+
     case "secret.closed":
       store.secretAsks = store.secretAsks.filter((ask) => ask.id !== envelope.id);
+      break;
+
+    case "attachments.pending":
+      store.attachments = [...envelope.attachments];
+      break;
+
+    case "attachments.sent":
+      // Added to the exchange: the screen comes after the files of the turn
+      // that asked for it. A new turn clears them, in `markAsked`.
+      for (const file of envelope.attachments) {
+        if (!store.sentAttachments.some((f) => f.id === file.id)) {
+          store.sentAttachments.push(file);
+        }
+      }
+      break;
+
+    case "screen.asked":
+      store.screenAsk = envelope.id;
+      break;
+
+    case "screen.closed":
+      if (store.screenAsk === envelope.id) store.screenAsk = null;
       break;
 
     case "transcript.partial":

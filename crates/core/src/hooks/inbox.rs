@@ -201,7 +201,7 @@ impl Inbox {
 ///
 /// The sentences are said one after the other only if every event has one;
 /// otherwise the main agent words them all from `data`, which holds each.
-fn merge(mut events: Vec<Event>) -> Event {
+pub(crate) fn merge(mut events: Vec<Event>) -> Event {
     if events.len() == 1 {
         return events.pop().expect("one");
     }

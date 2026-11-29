@@ -190,7 +190,12 @@ impl SessionRegistry {
 
     /// Open a session under a profile. Returns its id.
     pub fn open(&mut self, title: impl Into<String>, profile: Profile) -> SessionId {
-        let id = SessionId::new();
+        self.open_as(SessionId::new(), title, profile)
+    }
+
+    /// Open a session under an id minted earlier: a session kept ready gets
+    /// its id, and its token, before it has a task.
+    pub fn open_as(&mut self, id: SessionId, title: impl Into<String>, profile: Profile) -> SessionId {
         let session = Session {
             id,
             title: title.into(),

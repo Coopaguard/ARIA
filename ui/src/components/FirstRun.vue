@@ -14,7 +14,8 @@
  * here and nowhere else is what a newcomer needs before anything works: is
  * a CLI installed — Antigravity is chosen at start when it is there and
  * Claude Code is not, `engines::first_engine` — and — for a gated voice model, which the
- * French one no longer is — a Hugging Face token.
+ * French one no longer is — a Hugging Face token. The last step embeds
+ * `only="startup"`: the switch that starts ARIA at login.
  *
  * Finishing writes `welcomed = true`. Nothing in the settings plays it again:
  * set `welcomed = false` in `aria.toml`.
@@ -258,6 +259,7 @@ async function finish() {
             <li>Fermer la fenêtre ne l'arrête pas : elle reste près de l'horloge.</li>
             <li>Tout se change ensuite dans les réglages, menu de gauche.</li>
           </ul>
+          <Settings only="startup" />
           <p v-if="!ready" class="muted">
             Tu peux commencer maintenant : le reste finit de se charger en
             arrière-plan.

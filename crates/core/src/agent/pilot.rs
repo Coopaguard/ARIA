@@ -99,7 +99,11 @@ impl Mouth {
                     // does, the placeholder goes rather than nothing.
                     tracing::warn!("un message vocal envoyé à la CLI, qui n'entend pas");
                 }
-                speaker.say(&told.for_agent()).await
+                // Joined images and PDFs go as blocks: Claude Code sees them.
+                let blocks = crate::attachments::blocks(told.attached());
+                speaker
+                    .say_with(&told.for_agent_as(crate::attachments::Media::Blocks), blocks)
+                    .await
             }
             // The local engine stamps the message itself, because a heard
             // turn carries its stamp beside the audio rather than in a string.
@@ -931,6 +935,7 @@ mod tests {
                 "mcp__aria__remember",
                 "mcp__aria__str_replace",
                 "mcp__aria__rename_page",
+                "mcp__aria_screen__capture_screen",
             ],
             "the memory tools joined the catalogue on 2026-11-11 (decision 91), \
              and this list is derived from it"

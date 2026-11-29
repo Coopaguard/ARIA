@@ -8,7 +8,7 @@ sessions that you can see and authorise.
 | | Today | Planned |
 |---|---|---|
 | **Language** | French | [English, then others](docs/todos/other-languages.md) |
-| **Agent** | Claude Code, Antigravity CLI | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini, Mistral Vibe, Codex |
+| **Agent** | Claude Code, Antigravity CLI; Gemma or Voxtral on your machine, through `llama-server` | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini, Mistral Vibe, Codex |
 | **System** | Windows | [Linux](docs/todos/linux.md) |
 
 ![ARIA answering aloud, with a weather table beside it](docs/images/conversation.webp)
@@ -19,6 +19,7 @@ For now you need Windows x64, a processor from 2013 or later (Intel Haswell, AMD
 disk and a Claude account that can use Claude Code.
 
 1. **Install [Claude Code](https://claude.com/claude-code)**, then run `claude` once in a terminal to sign in.
+   Antigravity CLI (`agy`) works too.
 2. **Download and run [the latest ARIA installer](https://github.com/Coopaguard/ARIA/releases/latest).** It is
    not signed yet, so Windows announces an unknown publisher: *More info*, then *Run anyway*.
 3. **Follow the first-start screen.** It checks Claude Code, downloads the models (about 3.8 GB, and 1.3 GB more
@@ -50,9 +51,23 @@ there until you answer:
 |---|---|
 | ![A permission card under a session](docs/images/permission.webp) | ![The list of French voices](docs/images/voices.webp) |
 
-ARIA can also show tables, forms, PDF, audio and video, remember what you tell it, and resume a conversation.
-Fifteen French voices are ready to use; 87 others come with the multilingual model, which needs a Hugging Face
-account. Everything else is in the settings, in the left-hand menu.
+## What it does
+
+- **Talks.** Speech is heard and spoken on your machine: fifteen French voices, 87 others with the multilingual
+  model (a Hugging Face account). You can cut it off, and it does not hear itself.
+- **Delegates.** What it does not answer itself goes to an agent session, several at once, each shown in the menu
+  with its steps. A follow-up goes to the same session.
+- **Asks first.** Four profiles, and a card for every action it does not know, waiting until you answer.
+- **Shows.** Tables, forms, PDF, audio and video in tiles beside the orb, isolated from the rest.
+- **Remembers** what you tell it, in `~/.aria/memories`, and resumes a past conversation.
+- **Watches** for you, with hooks: a script that checks something on its rhythm (every 20 seconds at the fastest)
+  and wakes ARIA only when there is news. Ask aloud, « préviens-moi quand… », and try it run by run before it
+  runs alone. Passwords are typed in ARIA's own form and kept by Windows, never seen by a model.
+- **Hears other programs.** n8n, Home Assistant, a CI: one address and one key per hook, made in the hooks tab.
+- **Takes files and screenshots**: a paperclip beside the field, or a capture it asks for each time.
+- **Starts with Windows** if you want it to, asleep by the clock, and updates itself.
+
+Everything else is in the settings, in the left-hand menu.
 
 **Your data.** Your voice is transcribed on your machine; the text goes to Claude, unless you choose a local
 model. Your memories, history and logs are in `~/.aria`, yours to open; the models are in `%LOCALAPPDATA%\aria`.

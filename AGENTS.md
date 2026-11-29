@@ -87,10 +87,17 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
 - The voice post answers alone or delegates. A result comes back as `Told::Returned`, already spoken. **Timestamps go
   on each message, never in the system prompt**, which is frozen at the first request.
 - A follow-up goes to the same session (`delegate_task.follows`); a session answers its tasks in order.
-- Three MCP posts: relay and tiles, voice, and a memory post for sessions that **reads and proposes, never writes**:
+- **One session is kept ready**, launched with nothing sent (no quota, its connectors up), for the next ordinary
+  task: default engine, `standard`, current profile, no project. Not in the registry until it has a task, so nothing
+  about it is published. `AudioMode::Off` kills it; one launched otherwise is dropped, never handed the task.
+- Four MCP posts: relay and tiles, voice, and a memory post for sessions that **reads and proposes, never writes**:
   `propose_memory` rides back with the result and the main agent keeps what is durable. Sessions load the user's
-  connectors; the voice post does not.
-- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, system prompt 1600.
+  connectors; the voice post does not. The fourth, `aria_screen`, is served to both, like the memory:
+  `capture_screen` **asks the user itself, every time**, so no profile or engine skips the question and the relay
+  raises no card for it. The capture is shown as a joined file.
+- Joined files wait in the core and leave with the next turn, typed or spoken. Text is pasted, images and PDFs go as
+  blocks to Claude Code, anything else goes as its path, for a session to open.
+- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, the screen tool 170, system prompt 1600.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.
 
@@ -112,7 +119,14 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
 - MCP Apps (SEP-1865), pushed by a session, sandboxed on port **7420**, a distinct origin pinned by the CSP.
 - Framing is governed by `frame-ancestors`, **never `X-Frame-Options`**: `DENY` refuses the window too.
 - Adding to a tile refreshes it. `show_tile` and `refresh_tile` are answered without asking, and so are the hooks'
-  `hooks_list` (names, never a secret's value) and `ask_secret` (ARIA's own form is the answer). Nothing else.
+  `hooks_list` (names, never a secret's value), `ask_secret` (ARIA's own form is the answer) and `capture_screen`
+  (it asks itself). Nothing else.
+
+**Hooks**
+
+- One way in: `POST /hooks/<id>` on port **7422**, on `127.0.0.1` unless the user opens it to the network. A key
+  always — the run's for a script ARIA runs, the hook's own for another program — and a request with an `Origin`
+  is refused. A session never sees a hook's key.
 
 **Storage**
 
@@ -136,7 +150,8 @@ The CI (`ci.yml`) runs on every pull request, on Windows. Its job `Typage et tes
 `develop`: do not rename it. The steps run in `bash`, since PowerShell only reports the last command.
 
 1. Set the version in `app/tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `package.json`, `ui/package.json` and both
-   lock files; merge into `develop`.
+   lock files. Write `docs/releases/vX.Y.Z.md`, the list of changes in French: it heads the release notes.
+   Merge into `develop`.
 2. Tag a commit of `develop`:
 
    ```bash

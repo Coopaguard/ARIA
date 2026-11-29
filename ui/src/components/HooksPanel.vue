@@ -12,15 +12,24 @@
  *
  * A hook **modified since it was validated** stands out until it is dealt
  * with: it is suspended, and the only way back is a new trial.
+ *
+ * A `webhook` hook is fed by another program (2026-11-29): the tab shows its
+ * address and makes its key, shown once, never again. Its trial is its first
+ * two posts, judged here like a script's runs.
  */
 import { computed, onMounted, ref, watch } from "vue";
 
 import {
   hookAskSecret,
   hookDelete,
+  hookHandedKeys,
+  hookKeyCreate,
+  hookKeyRevoke,
+  hookRunNow,
   hookSetEnabled,
   hookTrialAnswer,
   hookTrialStep,
+  hookWebhookCreate,
   hooksList,
 } from "../lib/bridge";
 import type { HookResult, HookRow, HookStatus } from "../lib/contract";
@@ -36,13 +45,65 @@ const problem = ref<string | null>(null);
 const outcome = ref<Record<string, string>>({});
 /** A delete waits for a second click. */
 const deleting = ref<string | null>(null);
+/** A key just made, shown until the tab is left: the core keeps only its hash. */
+const fresh = ref<{ id: string; key: string } | null>(null);
+const copied = ref(false);
+
+async function makeKey(row: HookRow) {
+  await act(async () => {
+    fresh.value = { id: row.id, key: await hookKeyCreate(row.id) };
+    copied.value = false;
+  });
+}
+
+/** The form that makes a webhook for a program the user writes. */
+const making = ref(false);
+const title = ref("");
+
+async function makeWebhook() {
+  const name = title.value.trim();
+  if (!name) return;
+  await act(async () => {
+    const made = await hookWebhookCreate(name);
+    fresh.value = { id: made.id, key: made.key };
+    copied.value = false;
+    open.value = made.id;
+    making.value = false;
+    title.value = "";
+  });
+}
+
+async function revokeKey(row: HookRow) {
+  if (fresh.value?.id === row.id) fresh.value = null;
+  await act(() => hookKeyRevoke(row.id));
+}
+
+async function copy(text: string) {
+  await navigator.clipboard.writeText(text);
+  copied.value = true;
+}
 
 async function refresh() {
   rows.value = await hooksList();
 }
 
-onMounted(refresh);
+/** A webhook a session made: its key, kept by the core for this tab only. */
+async function takeHanded() {
+  const handed = await hookHandedKeys();
+  const last = handed[handed.length - 1];
+  if (!last) return;
+  fresh.value = { id: last.id, key: last.key };
+  copied.value = false;
+  open.value = last.id;
+  await refresh();
+}
+
+onMounted(async () => {
+  await refresh();
+  await takeHanded();
+});
 watch(() => store.hooksVersion, refresh);
+watch(() => store.webhookHanded, takeHanded);
 
 const STATUS: Record<HookStatus, string> = {
   new: "à essayer",
@@ -75,7 +136,8 @@ function every(secs: number | null): string {
   if (!secs) return "";
   if (secs % 86_400 === 0) return secs === 86_400 ? "tous les jours" : `tous les ${secs / 86_400} jours`;
   if (secs % 3600 === 0) return secs === 3600 ? "toutes les heures" : `toutes les ${secs / 3600} h`;
-  return `toutes les ${Math.round(secs / 60)} min`;
+  if (secs % 60 === 0) return secs === 60 ? "toutes les minutes" : `toutes les ${secs / 60} min`;
+  return `toutes les ${secs} s`;
 }
 
 function when(iso: string | null): string {
@@ -144,6 +206,18 @@ async function judge(row: HookRow, right: boolean) {
   await refresh();
 }
 
+/** One run out of rhythm; its result lands in the recent list. */
+async function runNow(row: HookRow) {
+  if (running.value) return;
+  running.value = row.id;
+  open.value = row.id;
+  try {
+    await act(() => hookRunNow(row.id));
+  } finally {
+    running.value = null;
+  }
+}
+
 async function remove(row: HookRow) {
   if (deleting.value !== row.id) {
     deleting.value = row.id;
@@ -153,9 +227,10 @@ async function remove(row: HookRow) {
   await act(() => hookDelete(row.id));
 }
 
-/** A trial is offered to a hook that is not running as validated. */
+/** A trial is offered to a script that is not running as validated. A
+ * webhook's trial is its first two posts. */
 function triable(row: HookRow): boolean {
-  return ["new", "modified"].includes(row.status) && !row.awaiting;
+  return row.kind === "script" && ["new", "modified"].includes(row.status) && !row.awaiting;
 }
 </script>
 
@@ -164,6 +239,23 @@ function triable(row: HookRow): boolean {
     <div class="muted small">
       Des scripts qui surveillent pour toi et ne réveillent ARIA que s'il y a du nouveau. Demande-en un à
       voix haute : « préviens-moi quand… ». Ils vivent dans <code>~/.aria/hooks</code>.
+    </div>
+
+    <div class="make">
+      <button class="mini add" v-if="!making" title="Nouveau webhook" @click="making = true">
+        <span class="plus">+</span> ajouter
+      </button>
+      <form v-else @submit.prevent="makeWebhook">
+        <div class="note">
+          Pour un programme écrit hors d'ARIA (n8n, un script à toi) : un nom, et ARIA donne l'adresse et la clé
+          où il enverra ses nouvelles.
+        </div>
+        <input class="txt" v-model="title" maxlength="60" placeholder="Nom, par exemple Builds" autofocus />
+        <div class="acts">
+          <button class="mini go" type="submit" :disabled="!title.trim()">créer</button>
+          <button class="mini" type="button" @click="making = false; title = ''">annuler</button>
+        </div>
+      </form>
     </div>
 
     <SecretPrompt v-for="ask in store.secretAsks" :key="ask.id" :ask="ask" />
@@ -183,12 +275,21 @@ function triable(row: HookRow): boolean {
           <span class="st">{{ STATUS[row.status] }}</span>
           <span class="dot" v-if="row.every_secs">·</span>
           <span v-if="row.every_secs">{{ every(row.every_secs) }}</span>
+          <span class="dot" v-if="row.kind === 'webhook'">·</span>
+          <span v-if="row.kind === 'webhook'">webhook</span>
           <span class="dot" v-if="row.waiting">·</span>
           <span class="wait" v-if="row.waiting">{{ row.waiting }} en attente</span>
         </span>
       </button>
 
-      <div class="why" v-if="row.status === 'modified'">
+      <div class="why" v-if="row.kind === 'webhook' && !row.key">
+        Il attend une clé : crée-la ci-dessous, puis donne-la avec l'adresse au programme qui enverra ses
+        nouvelles.
+      </div>
+      <div class="why" v-else-if="row.kind === 'webhook' && row.status === 'new' && !row.awaiting">
+        Ses deux premiers envois sont son essai : affichés ici sans être dits, tu juges chacun.
+      </div>
+      <div class="why" v-else-if="row.status === 'modified'">
         Son script a changé depuis que tu l'as validé : il ne tourne plus. Essaie-le : deux passages, et tu
         juges chacun.
       </div>
@@ -204,6 +305,31 @@ function triable(row: HookRow): boolean {
         <div class="line" v-if="row.next_run">
           <span class="k">prochain</span><span>{{ when(row.next_run) }}</span>
         </div>
+
+        <template v-if="row.kind === 'webhook'">
+          <div class="line">
+            <span class="k">adresse</span>
+            <span class="mono" v-if="row.url">{{ row.url }}</span>
+            <span class="missing" v-else>l'entrée des hooks n'est pas ouverte</span>
+            <button class="mini inline" v-if="row.url" @click="copy(row.url)">copier</button>
+          </div>
+          <div class="line">
+            <span class="k">clé</span>
+            <span :class="row.key ? 'stored' : 'missing'">{{ row.key ? "créée" : "aucune" }}</span>
+            <button class="mini inline" @click="makeKey(row)">{{ row.key ? "renouveler" : "créer" }}</button>
+            <button class="mini" v-if="row.key" @click="revokeKey(row)">révoquer</button>
+          </div>
+          <div class="fresh" v-if="fresh && fresh.id === row.id">
+            <div class="note">
+              À recopier maintenant dans l'autre programme, en-tête <code>Authorization: Bearer …</code> : elle ne
+              sera plus affichée.
+            </div>
+            <div class="line">
+              <span class="mono key">{{ fresh.key }}</span>
+              <button class="mini inline" @click="copy(fresh.key)">{{ copied ? "copiée" : "copier" }}</button>
+            </div>
+          </div>
+        </template>
 
         <div class="line" v-for="key in row.secrets" :key="key.name">
           <span class="k">secret {{ key.name }}</span>
@@ -251,6 +377,14 @@ function triable(row: HookRow): boolean {
           >
             essayer
           </button>
+          <button
+            class="mini"
+            v-if="row.status === 'active' && row.kind === 'script'"
+            :disabled="running !== null"
+            @click="runNow(row)"
+          >
+            lancer maintenant
+          </button>
           <button class="mini" v-if="row.status === 'active'" @click="act(() => hookSetEnabled(row.id, false))">
             couper
           </button>
@@ -283,6 +417,40 @@ function triable(row: HookRow): boolean {
 code {
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.make {
+  margin-bottom: 10px;
+}
+
+.make .add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.make .add .plus {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--cyan);
+}
+
+.make .note {
+  color: var(--text);
+  font-size: 11.5px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.make .txt {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(8, 14, 24, 0.5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--chrome);
+  font-size: 12px;
+  padding: 5px 7px;
 }
 
 .err {
@@ -385,6 +553,29 @@ code {
 
 .line .missing {
   color: #ff8d7a;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.fresh {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(64, 220, 255, 0.4);
+  border-radius: var(--r-sm);
+}
+
+.fresh .note {
+  color: var(--text);
+  font-size: 11.5px;
+  margin-bottom: 4px;
+}
+
+.fresh .key {
+  color: var(--cyan);
+  overflow-wrap: anywhere;
 }
 
 .mini.inline {

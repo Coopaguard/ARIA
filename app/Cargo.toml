@@ -53,6 +53,10 @@ tauri-plugin-global-shortcut = "2.4"
 # Updates from GitHub releases: `latest.json` on the
 # latest release, every package signed, the public key in `tauri.conf.json`.
 tauri-plugin-updater = "2"
+# Start at login: the `Run` key of the current user, pointing at the running
+# executable. Called from Rust behind `ipc::autostart`, like the rest, so the
+# capability file stays `core:default`.
+tauri-plugin-autostart = "2"
 # The configuration file. TOML rather than the YAML sketched in the original specification —
 # see `config.rs` for the two reasons and for what that settles.
 toml = "1"
@@ -64,6 +68,22 @@ tracing-subscriber.workspace = true
 tracing-appender = "0.2"
 dirs = "6"
 keyring = "4.2.0"
+# The files joined to a message: the system's own picker, for real paths — a
+# session opens a `.docx` by its path, the voice post cannot. Called from
+# Rust, so the capability file stays `core:default`.
+rfd = "0.15"
+# The screen capture, reduced and encoded. Already in the tree under `tauri`,
+# with the same single feature.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(windows)'.dependencies]
+# GDI, for the screen capture. Already compiled for `aria-voice`; these are
+# three more of its modules.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 # For the instruction files: `instructions::ensure` writes to disk, and a test

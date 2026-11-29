@@ -480,6 +480,14 @@ mod tests {
             shipped < 3_150,
             "{shipped} octets partent à chaque tour de parole"
         );
+
+        // 2026-11-29: the screen, asked for by the user, on its own server
+        // (`crate::mcp::screen`) and with its own budget, so the one above
+        // stays what it measured. It ships every turn as well.
+        let screen = crate::mcp::screen::DESCRIPTION.len()
+            + crate::mcp::screen::schema().to_string().len();
+        println!("capture_screen : {screen} octets");
+        assert!(screen < 170, "{screen} octets pour la capture d'écran");
     }
 
     /// The model tier, which is the whole of the user's second request on

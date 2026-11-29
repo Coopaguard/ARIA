@@ -177,6 +177,14 @@ export type AriaEvent =
   /** A session asks for a hook's secret: ARIA's own form, never a tile. */
   | { type: "secret.asked"; ask: SecretAsk }
   | { type: "secret.closed"; id: string; saved: boolean }
+  /** The files waiting above the input changed: all of them, every time. */
+  | { type: "attachments.pending"; attachments: Attachment[] }
+  /** Files reached the main agent: joined to a turn, or the screen it saw. */
+  | { type: "attachments.sent"; attachments: Attachment[] }
+  /** The main agent asks to see the screen. Asked every time. */
+  | { type: "screen.asked"; id: string }
+  | { type: "screen.closed"; id: string; allowed: boolean }
+  | { type: "webhook.handed"; id: string }
   | {
       type: "tile.ready";
       session: string;
@@ -278,6 +286,8 @@ export interface Config {
   agent: Agent;
   delegation: Delegation;
   voice: VoiceSetting;
+  /** Where other programs post hook news: 127.0.0.1 unless opened to the network. Read at start. */
+  hooks: { network: boolean; address: string };
   /** Per input device, keyed by its identifier. */
   calibration: Record<string, Calibration>;
   /** The first-run screen has been through (T12). False on a fresh install. */
@@ -827,11 +837,24 @@ export type HookResult =
 /** One run, as the tab shows it. Mirrors `aria_core::hooks::Record`. */
 export type HookRecord = { at: string; elapsed_ms: number } & HookResult;
 
+/** A webhook made from the tab. Mirrors `aria_core::hooks::Created`. */
+export interface WebhookCreated {
+  id: string;
+  url: string | null;
+  key: string;
+}
+
 /** A row of the hooks tab. Mirrors `aria_core::hooks::Row`. */
 export interface HookRow {
   id: string;
   name: string;
+  /** A script ARIA runs, or another program posting to the webhook. */
+  kind: "script" | "webhook";
   status: HookStatus;
+  /** Where another program posts, for a webhook, when the inlet is open. */
+  url: string | null;
+  /** Whether a webhook's key exists; null for a script. Never the key. */
+  key: boolean | null;
   problem: string | null;
   every_secs: number | null;
   last_run: string | null;
@@ -872,4 +895,19 @@ export interface SecretAsk {
   hook_name: string;
   name: string;
   label: string;
+}
+
+/** A file joined to a message, as a chip shows it. Mirrors `aria_core::attachments::Shown`. */
+export interface Attachment {
+  id: string;
+  name: string;
+  /** Which icon: pasted text, an image, a PDF, or a file sent by its path. */
+  kind: "text" | "image" | "document" | "file";
+  size: number;
+}
+
+/** What the picker left, and why any file was refused. Mirrors `ipc::attachments::Joined`. */
+export interface Joined {
+  pending: Attachment[];
+  refused: string[];
 }

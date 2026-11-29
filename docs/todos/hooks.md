@@ -1,12 +1,13 @@
 # Hooks: wake ARIA on any event
 
 Defined on 2026-11-27. A hook is **a script, not a model**: it checks something on its rhythm and, when there is
-news, prints one JSON line. ARIA then speaks first, or follows the answer she is giving. No token is spent while
-nothing changes.
+news, hands it to ARIA. ARIA then speaks first, or follows the answer she is giving. No token is spent while
+nothing changes. Since 2026-11-29 the news comes in through one webhook, from a script ARIA runs or from another
+program: see « The webhook » below.
 
 **Built**, in `crates/core/src/hooks/`, not yet tried in real use:
 
-- `~/.aria/hooks/<id>/` holds `hook.toml`, the script and `state/`. The contract is in `output.rs`, and the
+- `~/.aria/hooks/<id>/` holds `hook.toml`, the script and `state/`. The event is in `output.rs`, and the
   sessions read it in the `aria-hooks` skill (`hooks/skill.md`), written to `~/.aria/subagents/.claude/skills/`
   when it is absent. A test holds the skill to the limits the code enforces.
 - The core runs scripts through `aria_core::process`, only while ARIA is open. Secret values are masked in
@@ -43,16 +44,41 @@ nothing changes.
 - Without `say`, an event is shown only. Having the main agent word it needs a `Told` whose answer is spoken and
   that the user did not say, and there is none yet.
 
+- Secrets: `ask_secret(hook, name, label)` and a form of ARIA's own; the value goes from the form to the system store
+  (`keyring` 4.2) and is masked in what a run outputs. Credential Manager was round-tripped on Windows.
+
+## The webhook
+
+Decided with the user on 2026-11-29, built the same day in `hooks/inlet.rs`: one way in for every news, one format.
+Before, a program outside ARIA — n8n, Home Assistant, a CI — could not reach her.
+
+- **`POST /hooks/<id>` on port 7422**, its own, never the window's. The body is the event, `{why, say?, data?,
+  level}`, on as many lines as it likes. Answers: 202, 400 not an event, 401 key, 403 a browser, 404, 409 a trial
+  post waits for its verdict or the hook is off, 413 over 32 KB, 429 over 30 a minute.
+- **Listening** on `127.0.0.1`. The setting « Hooks depuis le réseau », off by default, listens at the address the
+  user types instead, read at start. An address that does not read stays local, and says so in the log.
+- **A script ARIA runs** gets `ARIA_HOOK_URL` and `ARIA_HOOK_KEY`, a key minted for the run and closed when its
+  process ends, before its posts are read: a child left behind is refused. Its posts are merged into the run's
+  result; the exit code still says whether it failed; stdout is only logged. A script that still prints its event
+  fails, and the failure says to post it.
+- **Another program** posts with its hook's key, `Authorization: Bearer …`. The hook says `source = "webhook"`
+  and has no script, rhythm, timeout or secret. The tab creates, renews and revokes the key, and shows it once:
+  the store keeps its SHA-256, under a name no script can declare. A session never sees it. A script's hook takes
+  only its run's key.
+- **Two ways to get one**: the tab's « + » takes a name and gives the address and the key; a session calls
+  `create_webhook`, learns the address, and the key waits in the core for the window, which opens the tab and
+  takes it over the IPC. Never on the event stream: any local client can replay it.
+- **Local is not safe by itself**: a key always, and a request with an `Origin` header is refused.
+- **Validation**: for a webhook, its first two posts are the trial, shown and judged in the tab; the tab's badge
+  counts a post waiting for its verdict. `hook_trial` refuses a webhook and says why.
+
 **Left:**
 
-- [ ] Secrets are built (`hooks/secrets.rs`, `app/src/hooks.rs`): `ask_secret(hook, name, label)` on the sessions'
-      post, and a form of ARIA's own at the head of the Hooks tab. The value goes from that form to the store over
-      the IPC, never into the event stream, and is masked in what a run outputs. The store is `keyring` 4.2:
-      Credential Manager was round-tripped on Windows, and Secret Service on Linux is not tried yet. Without a
-      store, saving refuses rather than writing a file. Deleting a hook removes its secrets. The tab lists each
-      secret's name and whether it is stored, with « saisir » or « remplacer ».
-- [ ] Try again with a secret: the first live test hard-coded a made-up value instead of asking for one. The skill
-      now forbids it, and `delegate_task` says a task may need a password. The voice post's catalogue is then at
-      3145 bytes of 3150.
-- [ ] « Run now » in the tab. Cadences listed in the same tab once they exist ([cadence](cadence.md)).
-- [ ] Later: other programs sending through a local endpoint with a token.
+- [ ] Try the webhook from n8n, and once opened to the network. A secret typed in the form was tried live on
+      2026-11-29: a mail hook, its news said.
+
+**Run on demand**: « lancer maintenant » in the tab, for an active script, its news said like any; and
+`hook_run` for a session (« vérifie mes mails »), whose result goes back to the session and not to the inbox, so it
+is said once. Both claim the run like a due one. Rhythm down to 20 s, looked for every 5 s.
+
+Cadences, once they exist, go in the same tab ([cadence](cadence.md)); Secret Service is on the [Linux](linux.md) page.

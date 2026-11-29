@@ -17,7 +17,37 @@
  */
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 
+import AttachmentChip from "./AttachmentChip.vue";
+import { attachFiles, detachFile, pendingAttachments } from "../lib/bridge";
+import { store } from "../lib/store";
+
 const emit = defineEmits<{ send: [string]; toggleLeft: []; stop: [] }>();
+
+/**
+ * The paperclip (2026-11-29). The files wait **in the core**, above the
+ * field, and leave with the next turn — typed here, or spoken: a turn that
+ * ends out loud takes them too. So the chips are the store's, not this bar's.
+ */
+const picking = ref(false);
+async function pick() {
+  if (picking.value) return;
+  picking.value = true;
+  try {
+    const joined = await attachFiles();
+    store.attachments = joined.pending;
+    if (joined.refused.length) store.notice = joined.refused.join(" · ");
+  } catch (e) {
+    store.notice = String(e);
+  } finally {
+    picking.value = false;
+  }
+}
+async function remove(id: string) {
+  store.attachments = await detachFile(id);
+}
+onMounted(async () => {
+  store.attachments = await pendingAttachments();
+});
 
 const draft = ref("");
 const box = ref<HTMLTextAreaElement | null>(null);
@@ -74,7 +104,8 @@ function fit() {
 
 function send() {
   const text = draft.value.trim();
-  if (!text) return;
+  // Files alone are a message too.
+  if (!text && !store.attachments.length) return;
   emit("send", text);
   draft.value = "";
   void nextTick(fit);
@@ -92,18 +123,46 @@ function send() {
       <span /><span /><span />
     </button>
 
-    <!-- Wrapped, because a <textarea> is a replaced element and takes no
-         ::before: the ring of the visual rework is drawn on its frame. -->
-    <div class="field ring">
-      <textarea
-        ref="box"
-        v-model="draft"
-        class="input"
-        rows="1"
-        placeholder="Écris, ou parle."
-        @input="fit"
-        @keydown.enter.exact.prevent="send"
-      />
+    <button
+      class="clip ring"
+      type="button"
+      aria-label="Joindre des fichiers"
+      data-tip="Joindre des fichiers"
+      :disabled="picking"
+      @click="pick"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.1-8.1a3.3 3.3 0 0 1 4.7 4.7l-8.1 8.1a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"
+        />
+      </svg>
+    </button>
+
+    <div class="compose">
+      <!-- Above the field, so it grows upwards with them; `--bar-clear`
+           follows, since the observer watches the whole bar. -->
+      <div v-if="store.attachments.length" class="chips" aria-label="Fichiers joints">
+        <AttachmentChip
+          v-for="file in store.attachments"
+          :key="file.id"
+          :file="file"
+          removable
+          @remove="remove(file.id)"
+        />
+      </div>
+      <!-- Wrapped, because a <textarea> is a replaced element and takes no
+           ::before: the ring of the visual rework is drawn on its frame. -->
+      <div class="field ring">
+        <textarea
+          ref="box"
+          v-model="draft"
+          class="input"
+          rows="1"
+          placeholder="Écris, ou parle."
+          @input="fit"
+          @keydown.enter.exact.prevent="send"
+        />
+      </div>
     </div>
 
     <!-- STOP, as a tape deck's square. It closes the ear AND stops every
@@ -167,8 +226,88 @@ function send() {
   outline-offset: 2px;
 }
 
-.field {
+.clip {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(8, 14, 24, 0.6);
+  backdrop-filter: blur(8px);
+  color: var(--dim);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin-bottom: 1px;
+}
+.clip svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.clip:hover {
+  color: var(--amber);
+}
+.clip:disabled {
+  cursor: progress;
+}
+.clip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.clip.ring::before {
+  background: var(--ring-soft);
+}
+.clip.ring:hover::before {
+  background: var(--ring-soft-on);
+}
+/* Same overlay label as STOP's, left-aligned: the button is near the left. */
+.clip::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(8, 14, 24, 0.92);
+  box-shadow: var(--glow-soft);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.15s, transform 0.15s;
+}
+.clip:hover::after,
+.clip:focus-visible::after {
+  opacity: 1;
+  transform: none;
+}
+
+.compose {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.field {
   min-width: 0;
   display: flex;
   border-radius: var(--r-lg);

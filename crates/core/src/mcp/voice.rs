@@ -93,9 +93,12 @@ pub fn permission_tool_name() -> String {
 /// asked. It is asked one floor down, where there is something concrete to
 /// show them.
 pub fn approve(tool: &str) -> bool {
-    tools::catalogue()
-        .iter()
-        .any(|spec| !unbacked(spec.name) && tool_name(spec.name) == tool)
+    // The screen's tool too: it asks the user itself, every time, before
+    // anything is captured (`super::screen`).
+    tool == super::screen::tool_name()
+        || tools::catalogue()
+            .iter()
+            .any(|spec| !unbacked(spec.name) && tool_name(spec.name) == tool)
 }
 
 /// [`approve`], for an engine that spells our tools its own way.
@@ -104,9 +107,10 @@ pub fn approve(tool: &str) -> bool {
 /// The same rule: the published tools of this server, and nothing else — not
 /// the relay `approve` either, which such an engine also sees as a tool.
 pub fn approve_as(naming: crate::providers::McpToolNaming, tool: &str) -> bool {
-    published()
-        .iter()
-        .any(|spec| naming.render(super::SERVER_NAME, spec.name) == tool)
+    naming.render(super::screen::SERVER_NAME, super::screen::TOOL) == tool
+        || published()
+            .iter()
+            .any(|spec| naming.render(super::SERVER_NAME, spec.name) == tool)
 }
 
 /// The tools the catalogue declares but nothing in the core stands behind yet.
@@ -142,7 +146,10 @@ fn unbacked(name: &str) -> bool {
 /// disagree silently, as a model that sees a tool and is refused when it calls
 /// it.
 pub fn allowed_tools() -> Vec<String> {
-    published().iter().map(|spec| tool_name(spec.name)).collect()
+    let mut tools: Vec<String> = published().iter().map(|spec| tool_name(spec.name)).collect();
+    // On its own server: see `super::screen`.
+    tools.push(super::screen::tool_name());
+    tools
 }
 
 /// The catalogue entries the main agent is actually given, whatever its
@@ -585,6 +592,7 @@ mod tests {
                 "mcp__aria__remember".to_string(),
                 "mcp__aria__str_replace".to_string(),
                 "mcp__aria__rename_page".to_string(),
+                "mcp__aria_screen__capture_screen".to_string(),
             ]
         );
         assert!(

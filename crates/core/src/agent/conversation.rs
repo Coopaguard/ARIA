@@ -34,12 +34,14 @@ use tokio::sync::mpsc;
 
 use crate::Core;
 use crate::agent::clock::{self, Stamp};
+use crate::attachments::{self, Attachment, Media};
 use crate::agent::delegation::{self, Delegations};
 use crate::agent::journal::Journal;
 use crate::agent::tools::DelegateTask;
 use crate::events::Event;
 use crate::providers::{AgentProvider, LaunchSpec};
-use crate::sessions::supervisor::Supervisor;
+use crate::permissions::Profile;
+use crate::sessions::supervisor::{ReadyKey, Supervisor};
 
 /// How many messages may queue before a slow consumer is a problem worth
 /// noticing. Speech is the narrower of the two: nobody listens to a backlog.
@@ -85,12 +87,21 @@ pub struct Channels {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Told {
     /// The user spoke. ARIA answers out loud.
-    Said { at: Stamp, text: String },
+    Said {
+        at: Stamp,
+        text: String,
+        /// The files joined to the turn. See [`crate::attachments`].
+        attached: Vec<Attachment>,
+    },
     /// The user spoke, and what reaches the agent is the **sound** — epic 10.
     ///
     /// Only a local model that hears is ever sent one. Its text, for the
     /// journal and for an engine that cannot hear, is a placeholder.
-    Heard { at: Stamp, audio: Audio },
+    Heard {
+        at: Stamp,
+        audio: Audio,
+        attached: Vec<Attachment>,
+    },
     /// A session returned. Context, not a cue to speak.
     Returned { at: Stamp, text: String },
     /// A saved thread, replayed into a fresh session. Context, not a cue.
@@ -134,6 +145,7 @@ impl Told {
         Told::Heard {
             at: clock::now(),
             audio: Audio(audio.into()),
+            attached: Vec::new(),
         }
     }
 
@@ -142,6 +154,23 @@ impl Told {
         Told::Said {
             at: clock::now(),
             text: text.into(),
+            attached: Vec::new(),
+        }
+    }
+
+    /// The same, with files joined.
+    pub fn with(mut self, files: Vec<Attachment>) -> Self {
+        if let Told::Said { attached, .. } | Told::Heard { attached, .. } = &mut self {
+            *attached = files;
+        }
+        self
+    }
+
+    /// The files joined to it. None but on a user's turn.
+    pub fn attached(&self) -> &[Attachment] {
+        match self {
+            Told::Said { attached, .. } | Told::Heard { attached, .. } => attached,
+            _ => &[],
         }
     }
 
@@ -186,7 +215,16 @@ impl Told {
     /// what notices if that is ever undone, because the symptom is silent: the
     /// agent keeps working and simply stops knowing what time it is.
     pub fn for_agent(&self) -> String {
-        clock::stamped(self.at(), self.text())
+        self.for_agent_as(Media::Text)
+    }
+
+    /// [`Self::for_agent`], for an engine that takes `media` as blocks: the
+    /// files' words follow the user's. The blocks are
+    /// [`crate::attachments::blocks`].
+    pub fn for_agent_as(&self, media: Media) -> String {
+        let mut text = clock::stamped(self.at(), self.text());
+        text.push_str(&attachments::prose(self.attached(), media));
+        text
     }
 
     /// Whether the agent's answer to this is ours to say out loud.
@@ -295,13 +333,19 @@ impl Conversation {
     /// is wedged; that is worth a line in the log and not worth losing the
     /// capture thread over.
     pub fn heard(&self, text: &str) {
+        self.heard_with(text, Vec::new());
+    }
+
+    /// [`Self::heard`], with files joined. The journal keeps their names.
+    pub fn heard_with(&self, text: &str, attached: Vec<Attachment>) {
         // One read of the clock for both, so the journal and the wire cannot
         // disagree by a minute over a message that straddled the boundary.
-        let told = Told::said(text);
+        let names = attachments::names(&attached);
+        let told = Told::said(text).with(attached);
         self.journal
             .lock()
             .expect("journal poisoned")
-            .said(told.at(), text);
+            .said(told.at(), format!("{text}{names}"));
         if let Err(e) = self.to_agent.try_send(told) {
             tracing::warn!("l'agent principal n'a pas reçu « {text} » : {e}");
         }
@@ -313,11 +357,17 @@ impl Conversation {
     /// reopened later is replayed as text. Same non-blocking rule as
     /// [`Self::heard`], for the same caller.
     pub fn heard_audio(&self, audio: Vec<f32>) {
-        let told = Told::heard(audio);
+        self.heard_audio_with(audio, Vec::new());
+    }
+
+    /// [`Self::heard_audio`], with files joined.
+    pub fn heard_audio_with(&self, audio: Vec<f32>, attached: Vec<Attachment>) {
+        let names = attachments::names(&attached);
+        let told = Told::heard(audio).with(attached);
         self.journal
             .lock()
             .expect("journal poisoned")
-            .said(told.at(), told.text());
+            .said(told.at(), format!("{}{names}", told.text()));
         if let Err(e) = self.to_agent.try_send(told) {
             tracing::warn!("l'agent principal n'a pas reçu un message vocal : {e}");
         }
@@ -438,39 +488,28 @@ impl Conversation {
             "tâche déléguée"
         );
 
-        let session = self
-            .supervisor
-            .launch(
-                &self.core,
-                provider,
-                call.task.clone(),
-                LaunchSpec {
-                    prompt,
-                    profile: self.core.default_profile(),
-                    // Decision 108: `~/.aria/subagents` unless something says
-                    // otherwise. `None` was not "nowhere" — it was "wherever
-                    // the application was launched from", which in development
-                    // is this repository, and which no task asked for.
-                    //
-                    // A task about a project still belongs in that project's
-                    // folder; this is the floor, not the rule. Naming one per
-                    // task is the open half — see
-                    // `docs/todos/task-working-directory.md`.
-                    cwd: self.core.home().subagents_dir,
-                    resume: None,
-                    max_turns: None,
-                    max_budget_usd: None,
-                    model,
-                    relay: None,
-                    asker: None,
-                    mcp_servers: Vec::new(),
-                    policy: None,
-                    // Both filled by the supervisor, which is the one place
-                    // that knows the session's token and the user's paths.
-                    instructions_file: None,
-                },
-            )
-            .await?;
+        // An ordinary task goes to the session kept ready, whose connectors
+        // are already up: about seven seconds saved (2026-11-29). Only one
+        // launched exactly as this one would be — see `ReadyKey`.
+        let profile = self.core.default_profile();
+        let ordinary = tier == crate::providers::ModelTier::Standard
+            && call.project.as_deref().is_none_or(|p| p.trim().is_empty());
+        let key = ReadyKey { engine: provider.id(), model: model.clone(), profile };
+        let taken = if ordinary {
+            self.supervisor.take_ready(&self.core, &key, call.task.clone(), &prompt).await
+        } else {
+            None
+        };
+        let session = match taken {
+            Some(session) => session,
+            None => {
+                self.supervisor
+                    .launch(&self.core, provider, call.task.clone(), session_spec(&self.core, prompt, profile, model))
+                    .await?
+            }
+        };
+        // The next one, launched while this one works.
+        keep_one_ready(&self.core);
 
         // Recorded only once the session exists. A pairing made before the
         // launch would survive a failed launch and wait for a result from a
@@ -604,10 +643,20 @@ impl Conversation {
         let mut events = conversation.core.broker().subscribe();
         let (returns, held) = mpsc::unbounded_channel();
         tokio::spawn(hold_returns(Arc::clone(self), held));
+        keep_one_ready(&conversation.core);
         tokio::spawn(async move {
             loop {
                 match events.recv().await {
                     Ok(envelope) => {
+                        // Off is ARIA at her minimum: the session kept ready
+                        // goes, and comes back when she leaves it.
+                        if let Event::AudioMode { mode, .. } = &envelope.event {
+                            if *mode == crate::audio::AudioMode::Off {
+                                conversation.core.supervisor().drop_ready();
+                            } else {
+                                keep_one_ready(&conversation.core);
+                            }
+                        }
                         if let Some(returned) = conversation.on_event(&envelope.event) {
                             // Unbounded, and that is safe: one entry per
                             // delegated task, and waiting here would stall
@@ -761,6 +810,55 @@ impl crate::agent::journal::Sink for ToHistory {
     }
 }
 
+/// How a delegated session is launched: the same for one launched cold and one
+/// kept ready, or the ready one would not be the session the task asked for.
+fn session_spec(core: &Core, prompt: String, profile: Profile, model: Option<String>) -> LaunchSpec {
+    LaunchSpec {
+        prompt,
+        profile,
+        // Decision 108: `~/.aria/subagents` unless something says otherwise.
+        // `None` was not "nowhere" — it was "wherever the application was
+        // launched from", which in development is this repository, and which
+        // no task asked for.
+        //
+        // A task about a project still belongs in that project's folder; this
+        // is the floor, not the rule. Naming one per task is the open half —
+        // see `docs/todos/task-working-directory.md`.
+        cwd: core.home().subagents_dir,
+        resume: None,
+        max_turns: None,
+        max_budget_usd: None,
+        model,
+        relay: None,
+        asker: None,
+        mcp_servers: Vec::new(),
+        policy: None,
+        // Both filled by the supervisor, which is the one place that knows
+        // the session's token and the user's paths.
+        instructions_file: None,
+    }
+}
+
+/// Keep one session ready for the next ordinary task: the default engine, tier
+/// `standard`, the current profile. In the background; nothing while ARIA is
+/// off, where she is at her minimum.
+pub fn keep_one_ready(core: &Arc<Core>) {
+    if core.audio_mode() == crate::audio::AudioMode::Off {
+        return;
+    }
+    let Some(provider) = core.provider() else { return };
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let core = Arc::clone(core);
+    runtime.spawn(async move {
+        let model = crate::providers::model_for(&provider.models(), crate::providers::ModelTier::Standard)
+            .map(|m| m.id.clone());
+        let profile = core.default_profile();
+        let key = ReadyKey { engine: provider.id(), model: model.clone(), profile };
+        let spec = session_spec(&core, String::new(), profile, model);
+        core.supervisor().prepare(&core, provider.as_ref(), key, spec).await;
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -903,5 +1001,25 @@ mod tests {
     fn only_the_users_own_turn_is_answered_aloud() {
         assert!(Told::said("bonjour").answer_is_spoken());
         assert!(!Told::returned(at(9, 5), "revenu").answer_is_spoken());
+    }
+
+    /// The files leave with the turn: their words on the wire, their names in
+    /// the journal, never their content.
+    #[tokio::test]
+    async fn a_turn_carries_its_files_and_the_journal_their_names() {
+        let core = Core::new();
+        let (conversation, mut channels) = Conversation::new(Arc::clone(&core));
+        let image = Attachment::png("capture.png", b"\x89PNG");
+        conversation.heard_with("tu vois ?", vec![image]);
+
+        let told = channels.to_agent.recv().await.unwrap();
+        assert_eq!(told.attached().len(), 1);
+        assert!(told.for_agent_as(Media::Blocks).contains("« capture.png » : l'image suit"));
+        assert!(told.for_agent().contains("ne reçoit pas les images"));
+
+        let journal = conversation.journal.lock().unwrap();
+        let said = format!("{:?}", journal.entries());
+        assert!(said.contains("pièces jointes : capture.png"), "{said}");
+        assert!(!said.contains("iVBO"), "no base64 in the journal: {said}");
     }
 }

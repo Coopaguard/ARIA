@@ -156,6 +156,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      # Les évolutions de la version, écrites à la main dans
+      # `docs/releases/<tag>.md` : seul ce dossier est récupéré, au tag.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          path: src
+          sparse-checkout: docs/releases
+
       # tauri-action écrit dans `latest.json` l'adresse de l'API GitHub, limitée
       # sans compte à 60 requêtes par heure et par adresse IP : derrière une
       # adresse partagée, la mise à jour échouerait. Le lien de téléchargement
@@ -193,7 +201,12 @@ jobs:
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
           gh release upload "$TAG" assets/latest.json assets/SHA256SUMS --clobber
-          cat > notes.md <<'EOF'
+          if [ -f "src/docs/releases/$TAG.md" ]; then
+            { cat "src/docs/releases/$TAG.md"; echo; } > notes.md
+          else
+            : > notes.md
+          fi
+          cat >> notes.md <<'EOF'
           ## Installation
 
           Windows x64 : l'installeur `.exe`. Processeur Intel Haswell (2013) ou

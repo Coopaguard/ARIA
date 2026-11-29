@@ -31,8 +31,9 @@ use crate::agent::marks::Mark;
 use crate::audio::{AudioMode, VoiceState};
 use crate::events::Event;
 
-/// How often due hooks are looked for. A rhythm is a minute at least.
-pub const DUE_EVERY: Duration = Duration::from_secs(15);
+/// How often due hooks are looked for. A rhythm is twenty seconds at least, so
+/// a run starts at most this late.
+pub const DUE_EVERY: Duration = Duration::from_secs(5);
 /// How long after an answer the exchange is still going on.
 pub const EXCHANGE: Duration = Duration::from_secs(180);
 /// How long an answer that ended on a question keeps the floor for the user.
@@ -154,7 +155,7 @@ pub fn spawn(core: Arc<Core>) -> tokio::task::JoinHandle<()> {
                             let core = Arc::clone(&core);
                             let hooks = Arc::clone(&hooks);
                             tokio::spawn(async move {
-                                let ran = super::runner::run(&job).await;
+                                let ran = hooks.run(&job).await;
                                 hooks.record(&job.id, ran);
                                 core.broker.publish(Event::HooksChanged);
                             });
@@ -283,8 +284,62 @@ impl Core {
             for key in &mut row.secrets {
                 key.stored = store.get(&row.id, &key.name).is_some();
             }
+            if let Some(key) = &mut row.key {
+                *key = store.get(&row.id, super::inlet::KEY_NAME).is_some();
+            }
         }
         rows
+    }
+
+    /// A new key for a webhook hook, replacing the one it had. **Returned
+    /// once**, for the tab to show: the store keeps only its SHA-256.
+    ///
+    /// The tab's alone. A session never sees it: it would pass through a model.
+    pub fn hook_key_create(&self, id: &str) -> Result<String, HookError> {
+        let hooks = self.attached()?;
+        if !hooks.is_webhook(id)? {
+            return Err(HookError::NotWebhook(id.into()));
+        }
+        let key = super::inlet::new_key();
+        self.secrets()
+            .set(id, super::inlet::KEY_NAME, &super::sha256_hex(key.as_bytes()))
+            .map_err(HookError::Secret)?;
+        tracing::info!(hook = id, "clé du webhook créée");
+        self.broker.publish(Event::HooksChanged);
+        Ok(key)
+    }
+
+    /// A webhook hook made by the user from the tab, with its key: what the
+    /// other program needs, returned once. The key is not kept, only its hash.
+    pub fn hook_webhook_create(&self, name: &str) -> Result<super::Created, HookError> {
+        let hooks = self.attached()?;
+        let id = hooks.create_webhook(name)?;
+        tracing::info!(hook = %id, "webhook créé depuis l'onglet");
+        let key = self.hook_key_create(&id)?;
+        Ok(super::Created { url: hooks.url(&id), id, key })
+    }
+
+    /// A webhook hook made by a session. The key goes to the window, never to
+    /// the session: it only learns the hook's id and address, and that the
+    /// user has the key on screen (2026-11-29, the user's design).
+    pub fn hook_webhook_hand(&self, name: &str) -> Result<(String, Option<String>), HookError> {
+        let created = self.hook_webhook_create(name)?;
+        let (id, url) = (created.id.clone(), created.url.clone());
+        self.attached()?.hand(created);
+        self.broker.publish(Event::WebhookHanded { id: id.clone() });
+        Ok((id, url))
+    }
+
+    /// The webhook's key is gone: the other program is refused until a new one.
+    pub fn hook_key_revoke(&self, id: &str) -> Result<(), HookError> {
+        let hooks = self.attached()?;
+        if !hooks.is_webhook(id)? {
+            return Err(HookError::NotWebhook(id.into()));
+        }
+        self.secrets().delete(id, super::inlet::KEY_NAME);
+        tracing::info!(hook = id, "clé du webhook révoquée");
+        self.broker.publish(Event::HooksChanged);
+        Ok(())
     }
 
     /// Ask for a hook's secret from the tab: to type a missing one, or to
@@ -367,6 +422,33 @@ impl Core {
         }
     }
 
+    /// « Lancer maintenant », from the tab: one run out of rhythm, recorded
+    /// and delivered like a scheduled one.
+    pub async fn hook_run_now(&self, id: &str) -> Result<(), HookError> {
+        let hooks = self.attached()?;
+        let job = hooks.run_now(id, &*self.secrets())?;
+        self.broker.publish(Event::HooksChanged);
+        tracing::info!(hook = id, "passage lancé depuis l'onglet");
+        let ran = hooks.run(&job).await;
+        hooks.record(id, ran);
+        self.broker.publish(Event::HooksChanged);
+        Ok(())
+    }
+
+    /// A run a session asked for (« vérifie mes mails ») : the same as
+    /// « Lancer maintenant », but the result goes back to the session, which
+    /// says it, instead of the inbox.
+    pub async fn hook_run_for_session(&self, id: &str) -> Result<String, HookError> {
+        let hooks = self.attached()?;
+        let job = hooks.run_now(id, &*self.secrets())?;
+        self.broker.publish(Event::HooksChanged);
+        tracing::info!(hook = id, "passage demandé par une session");
+        let ran = hooks.run(&job).await;
+        let answer = hooks.record_answered(id, ran);
+        self.broker.publish(Event::HooksChanged);
+        Ok(answer)
+    }
+
     pub fn hook_set_enabled(&self, id: &str, enabled: bool) -> Result<(), HookError> {
         let hooks = self.attached()?;
         hooks.set_enabled(id, enabled)?;
@@ -427,7 +509,8 @@ impl Core {
             .find(|h| h.id == id)
             .ok_or_else(|| HookError::Unknown(id.into()))?;
         let manifest = found.manifest.map_err(|e| HookError::Broken(id.into(), e))?;
-        let path = found.dir.join(&manifest.script);
+        let script = manifest.script().ok_or_else(|| HookError::Webhook(id.into()))?;
+        let path = found.dir.join(&script.file);
         let code = std::fs::read_to_string(&path)
             .map_err(|e| HookError::Broken(id.into(), e.to_string()))?;
         const SHOWN: usize = 6000;
@@ -447,8 +530,8 @@ impl Core {
         };
         Ok(format!(
             "{} — toutes les {} s{secrets}\n\n{code}",
-            manifest.script,
-            manifest.every.as_secs()
+            script.file,
+            script.every.as_secs()
         ))
     }
 
@@ -579,8 +662,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join(script), "# ligne-du-script\n").unwrap();
-        let core = Core::new();
-        core.attach_hooks(Arc::new(Hooks::new(root.path())));
+        let (core, _, _) = crate::hooks::inlet::served(root.path()).await;
         let session = core.open_session("hook", None);
         let trial = {
             let core = Arc::clone(&core);

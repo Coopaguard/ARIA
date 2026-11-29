@@ -221,8 +221,15 @@ impl Brain {
         // only for a heard turn: the audio is sent once, then replaced by
         // text — see the module header of `super`.
         let (now, kept, audio) = match &told {
-            Told::Heard { at, audio } => (
-                json!({ "role": "user", "content": audio_content(&clock::stamp(*at), audio) }),
+            Told::Heard { at, audio, attached } => (
+                json!({ "role": "user", "content": audio_content(
+                    &format!(
+                        "{}{}",
+                        clock::stamp(*at),
+                        crate::attachments::prose(attached, crate::attachments::Media::Text)
+                    ),
+                    audio,
+                ) }),
                 json!({ "role": "user", "content": told.for_agent() }),
                 Some((*at, audio.clone())),
             ),

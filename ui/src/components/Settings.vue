@@ -41,8 +41,10 @@
 import { computed, ref, watch } from "vue";
 
 import {
+  autostart as readAutostart,
   getConfig,
   gpuCard,
+  setAutostart,
   kyutaiStatus,
   kyutaiVoices,
   engines,
@@ -99,9 +101,10 @@ async function recheck() {
  * invariant, one implementation per component. `only` also drops the rows a
  * newcomer has no use for — the command, the model, the persona.
  */
-const props = defineProps<{ only?: "agent" | "voice" | "listen" }>();
+type Group = "agent" | "voice" | "listen" | "startup";
+const props = defineProps<{ only?: Group }>();
 const full = computed(() => !props.only);
-const show = (group: "agent" | "voice" | "listen") => !props.only || props.only === group;
+const show = (group: Group) => !props.only || props.only === group;
 
 const draft = ref<Config | null>(null);
 const error = ref<string | null>(null);
@@ -118,6 +121,27 @@ getConfig()
     void checkKyutai();
   })
   .catch((e) => (error.value = `Réglages illisibles : ${e}`));
+
+/**
+ * Start at login, read from Windows and not from `aria.toml`: the entry can be
+ * removed from the Task Manager. `null` greys the switch out — a debug build,
+ * which must not register itself. Shown anyway, so it is not looked for.
+ */
+const autostart = ref<boolean | null>(null);
+const autostartRead = ref(false);
+readAutostart()
+  .then((on) => (autostart.value = on))
+  .catch((e) => (error.value = String(e)))
+  .finally(() => (autostartRead.value = true));
+async function toggleAutostart() {
+  if (autostart.value === null) return;
+  error.value = null;
+  try {
+    autostart.value = await setAutostart(!autostart.value);
+  } catch (e) {
+    error.value = String(e);
+  }
+}
 
 /**
  * The card found, so the switch can say what it switches on (2026-11-22).
@@ -1228,9 +1252,37 @@ async function save() {
             </option>
           </select>
         </div>
+        </template>
 
-        <h3 class="grp">Application</h3>
+        <!-- The first-run screen shows this group alone, on its last step. -->
+        <template v-if="show('startup')">
+        <h3 v-if="full" class="grp">Application</h3>
 
+        <div class="srow" v-if="autostartRead">
+          <div class="lbl">
+            <div class="n">Lancer ARIA au démarrage de Windows</div>
+            <div class="d" v-if="autostart !== null">
+              À l'ouverture de ta session, ARIA démarre en arrière-plan, près de
+              l'horloge.
+            </div>
+            <div class="d" v-else>
+              Disponible dans ARIA installée : la version de développement ne
+              s'inscrit pas au démarrage.
+            </div>
+          </div>
+          <button
+            class="sw"
+            role="switch"
+            :data-on="autostart ? '1' : '0'"
+            :aria-checked="!!autostart"
+            :disabled="autostart === null"
+            aria-label="Lancer ARIA au démarrage de Windows"
+            @click="toggleAutostart"
+          />
+        </div>
+        </template>
+
+        <template v-if="full">
         <div class="srow">
           <div class="lbl">
             <div class="n">Rester en arrière-plan</div>
@@ -1250,6 +1302,42 @@ async function save() {
             :aria-checked="draft.stay_in_background"
             aria-label="Rester en arrière-plan"
             @click="draft.stay_in_background = !draft.stay_in_background; save()"
+          />
+        </div>
+
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">Hooks depuis le réseau</div>
+            <div class="d">
+              D'autres programmes (n8n, Home Assistant) envoient leurs nouvelles à ARIA, chacun avec sa clé.
+              Décoché, seuls ceux de cette machine le peuvent.
+              <b v-if="draft.hooks.network">
+                Ouvert à l'adresse saisie, port 7422 : celle de cette machine sur ton réseau local. Pris en
+                compte au prochain démarrage.
+              </b>
+            </div>
+          </div>
+          <button
+            class="sw"
+            role="switch"
+            :data-on="draft.hooks.network ? '1' : '0'"
+            :aria-checked="draft.hooks.network"
+            aria-label="Hooks depuis le réseau"
+            @click="draft.hooks.network = !draft.hooks.network; save()"
+          />
+        </div>
+        <div class="srow" v-if="draft.hooks.network">
+          <div class="lbl">
+            <div class="n">Adresse d'écoute</div>
+            <div class="d">Par exemple 192.168.1.20. 127.0.0.1 reste sur cette machine.</div>
+          </div>
+          <input
+            class="txt"
+            :value="draft.hooks.address"
+            placeholder="192.168.1.20"
+            aria-label="Adresse d'écoute des hooks"
+            spellcheck="false"
+            @change="draft.hooks.address = ($event.target as HTMLInputElement).value.trim(); save()"
           />
         </div>
 

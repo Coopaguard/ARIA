@@ -34,6 +34,7 @@
 //! interface says so, and nothing is lost.
 
 pub mod hooks;
+pub mod screen;
 pub mod subagent;
 pub mod voice;
 

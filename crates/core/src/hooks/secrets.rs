@@ -261,6 +261,29 @@ pub(crate) mod tests {
         assert!(!listed.contains("hunter2"), "{listed}");
     }
 
+    /// A webhook a session makes: the session learns its address, the window
+    /// takes its key once, and the event stream never carries it.
+    #[test]
+    fn a_webhook_made_by_a_session_hands_its_key_to_the_window_only() {
+        let root = tempfile::tempdir().unwrap();
+        let (core, store) = core_with_hook(root.path());
+        let mut events = core.broker().subscribe();
+        let (id, _url) = core.hook_webhook_hand("Builds").unwrap();
+        assert_eq!(id, "builds");
+        let handed = core.hooks().unwrap().take_handed();
+        assert_eq!(handed.len(), 1);
+        let key = &handed[0].key;
+        assert!(core.hooks().unwrap().take_handed().is_empty(), "given once");
+        assert_eq!(
+            store.get("builds", crate::hooks::inlet::KEY_NAME),
+            Some(crate::hooks::sha256_hex(key.as_bytes()))
+        );
+        while let Ok(envelope) = events.try_recv() {
+            let said = serde_json::to_string(&envelope.event).unwrap();
+            assert!(!said.contains(key.as_str()), "{said}");
+        }
+    }
+
     /// Reading the hooks and asking for a secret raise no card; the rest do.
     #[tokio::test]
     async fn listing_and_asking_raise_no_card() {

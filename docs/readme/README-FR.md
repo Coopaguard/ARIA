@@ -8,7 +8,7 @@ Un assistant vocal qui tourne sur votre machine. Vous parlez, il répond à voix
 | | Aujourd'hui | Prévu |
 |---|---|---|
 | **Langue** | français | [anglais, puis d'autres](../todos/other-languages.md) |
-| **Agent** | Claude Code, Antigravity CLI | [la CLI d'agent de votre choix](../todos/other-engines.md) : opencode, Gemini, Mistral Vibe, Codex |
+| **Agent** | Claude Code, Antigravity CLI ; Gemma ou Voxtral sur votre machine, par `llama-server` | [la CLI d'agent de votre choix](../todos/other-engines.md) : opencode, Gemini, Mistral Vibe, Codex |
 | **Système** | Windows | [Linux](../todos/linux.md) |
 
 ![ARIA répond à voix haute, un tableau météo à côté](../images/conversation.webp)
@@ -19,7 +19,7 @@ Pour le moment, il faut Windows x64, un processeur de 2013 ou plus récent (Inte
 disque et un compte Claude qui donne accès à Claude Code.
 
 1. **Installez [Claude Code](https://claude.com/claude-code)**, puis lancez `claude` une fois dans un terminal
-   pour vous connecter.
+   pour vous connecter. Antigravity CLI (`agy`) convient aussi.
 2. **Téléchargez et lancez [le dernier installeur d'ARIA](https://github.com/Coopaguard/ARIA/releases/latest).**
    Il n'est pas encore signé, donc Windows annonce un éditeur inconnu : *Informations complémentaires*, puis
    *Exécuter quand même*.
@@ -52,9 +52,27 @@ accord, une carte y attend votre réponse :
 |---|---|
 | ![Une carte d'autorisation sous une session](../images/permission.webp) | ![La liste des voix françaises](../images/voices.webp) |
 
-ARIA sait aussi afficher des tableaux, des formulaires, des PDF, de l'audio et de la vidéo, se souvenir de ce que
-vous lui dites et reprendre une conversation. Quinze voix françaises sont prêtes ; 87 autres viennent avec le
-modèle multilingue, qui demande un compte Hugging Face. Le reste est dans les réglages, menu de gauche.
+## Ce qu'elle sait faire
+
+- **Parler.** La voix est entendue et produite sur votre machine : quinze voix françaises, 87 autres avec le modèle
+  multilingue (un compte Hugging Face). Vous pouvez lui couper la parole, et elle ne s'entend pas elle-même.
+- **Déléguer.** Ce à quoi elle ne répond pas seule part à une session d'agent, plusieurs à la fois, chacune visible
+  dans le menu avec ses étapes. Une précision va à la même session.
+- **Demander d'abord.** Quatre profils, et une carte pour toute action qu'elle ne connaît pas, qui attend votre
+  réponse.
+- **Montrer.** Tableaux, formulaires, PDF, audio et vidéo dans des tuiles à côté de l'orbe, isolées du reste.
+- **Se souvenir** de ce que vous lui dites, dans `~/.aria/memories`, et reprendre une conversation passée.
+- **Surveiller** pour vous, avec les hooks : un script qui vérifie quelque chose à son rythme (toutes les vingt
+  secondes au plus vite) et ne réveille ARIA que s'il y a du nouveau. Demandez-le à voix haute, « préviens-moi
+  quand… », et essayez-le passage par passage avant qu'il tourne seul. Les mots de passe se tapent dans le
+  formulaire d'ARIA et sont gardés par Windows, jamais vus par un modèle.
+- **Entendre d'autres programmes.** n8n, Home Assistant, une CI : une adresse et une clé par hook, créées dans
+  l'onglet Hooks.
+- **Recevoir des fichiers et des captures** : un trombone à côté du champ, ou une capture qu'elle demande à chaque
+  fois.
+- **Démarrer avec Windows** si vous le voulez, en veille près de l'horloge, et se mettre à jour seule.
+
+Le reste est dans les réglages, menu de gauche.
 
 **Vos données.** Votre voix est transcrite sur votre machine ; le texte part chez Claude, sauf avec un modèle
 local. Vos souvenirs, l'historique et les journaux sont dans `~/.aria`, que vous pouvez ouvrir ; les modèles sont

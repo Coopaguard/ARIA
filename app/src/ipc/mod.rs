@@ -22,6 +22,8 @@
 //! without the stream saying so. A command that mutated something itself would
 //! put a hole in the activity feed that nobody can see.
 
+pub mod attachments;
+pub mod autostart;
 pub mod hooks;
 
 use std::sync::{Arc, Mutex};
@@ -294,6 +296,8 @@ pub async fn stop_all(ipc: State<'_, Ipc>) -> Result<(), String> {
     // The voice and the answer being written, too: STOP that leaves ARIA
     // finishing her sentence is not a stop (2026-11-23).
     ipc.core.interrupt_agent();
+    // A screen ask on the screen is a no.
+    ipc.core.refuse_screen();
     // Real processes now, not a mark on a list. Each one gets its stdin closed
     // so it writes its session state and stays resumable; a process that
     // ignores that is killed.
@@ -761,10 +765,13 @@ pub fn shipped_prompt() -> &'static str {
 #[tauri::command]
 pub fn say_to_agent(ipc: State<'_, Ipc>, text: String) -> bool {
     let text = text.trim();
-    if text.is_empty() {
+    // Files alone are a message too.
+    if text.is_empty() && ipc.core.pending_attachments().is_empty() {
         return false;
     }
-    ipc.core.push_transcript(text, true);
+    if !text.is_empty() {
+        ipc.core.push_transcript(text, true);
+    }
     let listening = ipc.core.conversation().is_some();
     ipc.core.heard_turn(text);
     listening
