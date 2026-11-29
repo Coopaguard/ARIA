@@ -234,11 +234,19 @@ pub enum Parsed {
 /// Measured, not guessed: `docs/cli/claude-code-cli.md` §8 records this exact envelope working,
 /// one per line.
 pub fn user_message(text: &str) -> String {
+    user_message_with(text, Vec::new())
+}
+
+/// The same envelope, with image and document blocks after the text — the
+/// Messages API's own shapes, which `stream-json` passes through.
+pub fn user_message_with(text: &str, blocks: Vec<serde_json::Value>) -> String {
+    let mut content = vec![serde_json::json!({ "type": "text", "text": text })];
+    content.extend(blocks);
     serde_json::json!({
         "type": "user",
         "message": {
             "role": "user",
-            "content": [{ "type": "text", "text": text }]
+            "content": content
         }
     })
     .to_string()
@@ -347,5 +355,18 @@ mod tests {
         assert_eq!(value["type"], "user");
         assert_eq!(value["message"]["role"], "user");
         assert_eq!(value["message"]["content"][0]["text"], "bonjour");
+    }
+
+    /// A joined image follows the text, in the Messages API's shape.
+    #[test]
+    fn a_joined_image_follows_the_text() {
+        let image = crate::attachments::Attachment::png("capture.png", b"\x89PNG");
+        let line = user_message_with("regarde", crate::attachments::blocks(&[image]));
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let content = &value["message"]["content"];
+        assert_eq!(content[0]["text"], "regarde");
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["source"]["type"], "base64");
+        assert_eq!(content[1]["source"]["media_type"], "image/png");
     }
 }

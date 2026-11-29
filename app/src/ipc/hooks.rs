@@ -38,6 +38,13 @@ pub fn hook_trial_answer(ipc: State<'_, Ipc>, id: String, right: bool) -> Result
     ipc.core.hook_trial_answer(&id, right).map_err(|e| e.to_string())
 }
 
+/// One run now, out of rhythm. Answered when it is over; its result is on
+/// the row, its news said like any.
+#[tauri::command]
+pub async fn hook_run_now(ipc: State<'_, Ipc>, id: String) -> Result<(), String> {
+    ipc.core.hook_run_now(&id).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn hook_set_enabled(ipc: State<'_, Ipc>, id: String, enabled: bool) -> Result<(), String> {
     ipc.core.hook_set_enabled(&id, enabled).map_err(|e| e.to_string())
@@ -47,6 +54,31 @@ pub fn hook_set_enabled(ipc: State<'_, Ipc>, id: String, enabled: bool) -> Resul
 #[tauri::command]
 pub fn hook_delete(ipc: State<'_, Ipc>, id: String) -> Result<(), String> {
     ipc.core.hook_delete(&id).map_err(|e| e.to_string())
+}
+
+/// A new key for a webhook hook, replacing the old one. Returned once, for
+/// the tab to show; only its fingerprint is kept.
+#[tauri::command]
+pub fn hook_key_create(ipc: State<'_, Ipc>, id: String) -> Result<String, String> {
+    ipc.core.hook_key_create(&id).map_err(|e| e.to_string())
+}
+
+/// A webhook hook made from the tab, its address and its key, shown once.
+#[tauri::command]
+pub fn hook_webhook_create(ipc: State<'_, Ipc>, name: String) -> Result<aria_core::hooks::Created, String> {
+    ipc.core.hook_webhook_create(&name).map_err(|e| e.to_string())
+}
+
+/// The keys of webhooks a session made, for the tab to show: each given once,
+/// and only here — never on the event stream.
+#[tauri::command]
+pub fn hook_handed_keys(ipc: State<'_, Ipc>) -> Vec<aria_core::hooks::Created> {
+    ipc.core.hooks().map(|h| h.take_handed()).unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn hook_key_revoke(ipc: State<'_, Ipc>, id: String) -> Result<(), String> {
+    ipc.core.hook_key_revoke(&id).map_err(|e| e.to_string())
 }
 
 /// The secrets sessions are waiting for, for a window that opens late.

@@ -29,7 +29,7 @@ use super::session::Speech;
 use crate::Core;
 use crate::permissions::{Decision, Profile};
 use crate::providers::{
-    AgentSession, Asker, LaunchSpec, McpServer, McpToolNaming, PermissionAsker, ProviderEvent,
+    AgentSession, Asker, LaunchSpec, McpToolNaming, PermissionAsker, ProviderEvent,
     acp, antigravity,
 };
 
@@ -113,10 +113,7 @@ fn spec(config: &Config) -> LaunchSpec {
         profile: Profile::Strict,
         cwd: Some(config.cwd.clone()),
         model: config.model.clone(),
-        mcp_servers: vec![McpServer {
-            name: crate::mcp::SERVER_NAME.to_string(),
-            url: crate::transport::agent_url(&config.token),
-        }],
+        mcp_servers: crate::transport::agent_servers(&config.token),
         asker: Some(Asker(Arc::new(VoicePolicy))),
         ..LaunchSpec::default()
     }
@@ -194,7 +191,8 @@ mod tests {
     #[test]
     fn the_post_is_handed_the_main_agents_server() {
         let spec = spec(&config());
-        assert_eq!(spec.mcp_servers.len(), 1);
+        assert_eq!(spec.mcp_servers.len(), 2, "its tools, and the screen");
+        assert_eq!(spec.mcp_servers[1].name, crate::mcp::screen::SERVER_NAME);
         assert_eq!(spec.mcp_servers[0].name, crate::mcp::SERVER_NAME);
         assert_eq!(spec.mcp_servers[0].url, crate::transport::agent_url("jeton-de-test"));
         assert!(spec.asker.is_some(), "nobody to ask would refuse even delegate_task");
@@ -205,6 +203,11 @@ mod tests {
     async fn the_voice_tools_pass_and_agys_own_are_refused() {
         let policy = VoicePolicy;
         assert!(matches!(policy.ask("mcp_aria_delegate_task", None).await, Decision::Allow));
+        // Let through: the tool asks the user itself.
+        assert!(matches!(
+            policy.ask("mcp_aria_screen_capture_screen", None).await,
+            Decision::Allow
+        ));
         for tool in ["run_command", "write_file", "mcp_aria_approve", "mcp_other_send"] {
             assert!(matches!(policy.ask(tool, None).await, Decision::Deny), "{tool}");
         }

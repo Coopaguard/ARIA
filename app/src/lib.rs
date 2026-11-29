@@ -23,6 +23,7 @@ mod ipc;
 mod logs;
 mod memory;
 mod pilot;
+mod screen;
 mod shell;
 mod update;
 mod voice;
@@ -58,6 +59,11 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            // macOS only; ARIA ships for Windows.
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![ipc::autostart::FLAG]),
+        ))
         .manage(update::PendingUpdate::default())
         .manage(Arc::clone(&core))
         .manage(Arc::clone(&shell))
@@ -147,6 +153,9 @@ pub fn run() {
                 // `~/.aria/hooks`, after the history: what was validated is in
                 // `aria.db`.
                 hooks::attach(&handle, &core);
+                hooks::serve(&core, &settings.hooks);
+                // The screen, for the one tool that sees it, with a yes each time.
+                core.attach_screen(Arc::new(screen::Gdi::new(handle.clone())));
 
                 if let Err(e) = shell::register_shortcut(&handle, &settings.global_shortcut) {
                     // Not fatal: the tray and the windows still work, and the
@@ -205,6 +214,13 @@ pub fn run() {
                 app.manage(Mutex::new(settings));
 
                 shell::install_tray(&handle)?;
+                // Started at login: straight to sleep, in the tray, the wake
+                // word listening. Not before the first run is done, which needs
+                // the window.
+                let welcomed = app.state::<Mutex<config::Config>>().lock().unwrap().welcomed;
+                if ipc::autostart::launched_at_login() && welcomed {
+                    shell::sleep(&handle);
+                }
                 // A request that never expires has to have somewhere to appear.
                 shell::watch_for_permission_requests(handle.clone(), Arc::clone(&core));
 
@@ -389,12 +405,24 @@ pub fn run() {
             ipc::hooks::hooks_list,
             ipc::hooks::hook_trial_step,
             ipc::hooks::hook_trial_answer,
+            ipc::hooks::hook_run_now,
             ipc::hooks::hook_set_enabled,
             ipc::hooks::hook_delete,
             ipc::hooks::secret_asks,
             ipc::hooks::secret_submit,
             ipc::hooks::secret_cancel,
             ipc::hooks::hook_ask_secret,
+            ipc::hooks::hook_key_create,
+            ipc::hooks::hook_key_revoke,
+            ipc::hooks::hook_webhook_create,
+            ipc::hooks::hook_handed_keys,
+            ipc::attachments::attach_files,
+            ipc::attachments::detach_file,
+            ipc::attachments::pending_attachments,
+            ipc::attachments::screen_ask,
+            ipc::attachments::screen_answer,
+            ipc::autostart::autostart,
+            ipc::autostart::set_autostart,
             ipc::conversation_thread,
             ipc::conversation_sessions,
             ipc::open_conversation,
@@ -447,12 +475,24 @@ pub fn run() {
             ipc::hooks::hooks_list,
             ipc::hooks::hook_trial_step,
             ipc::hooks::hook_trial_answer,
+            ipc::hooks::hook_run_now,
             ipc::hooks::hook_set_enabled,
             ipc::hooks::hook_delete,
             ipc::hooks::secret_asks,
             ipc::hooks::secret_submit,
             ipc::hooks::secret_cancel,
             ipc::hooks::hook_ask_secret,
+            ipc::hooks::hook_key_create,
+            ipc::hooks::hook_key_revoke,
+            ipc::hooks::hook_webhook_create,
+            ipc::hooks::hook_handed_keys,
+            ipc::attachments::attach_files,
+            ipc::attachments::detach_file,
+            ipc::attachments::pending_attachments,
+            ipc::attachments::screen_ask,
+            ipc::attachments::screen_answer,
+            ipc::autostart::autostart,
+            ipc::autostart::set_autostart,
             ipc::conversation_thread,
             ipc::conversation_sessions,
             ipc::open_conversation,

@@ -101,11 +101,12 @@ async function refresh() {
   saving.value = answer.saving;
 }
 
-/** Hooks that need the user — modified or failing — marked on the tab. */
+/** Hooks that need the user — modified, failing, or a run to judge (a
+ * webhook's post arrives on its own) — marked on the tab. */
 const hooksAsking = ref(0);
 async function countHooks() {
-  hooksAsking.value = (await hooksList()).filter((h) =>
-    ["modified", "failing", "broken"].includes(h.status),
+  hooksAsking.value = (await hooksList()).filter(
+    (h) => ["modified", "failing", "broken"].includes(h.status) || !!h.awaiting,
   ).length;
 }
 watch(() => store.hooksVersion, countHooks);

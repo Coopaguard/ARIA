@@ -1,10 +1,12 @@
-//! What a hook's script prints, and what it means.
+//! An event, as a hook posts it to the webhook.
 //!
-//! The whole contract is two cases. **Nothing** on stdout: nothing new, and
-//! nothing is recorded — the run that found nothing is the normal run. **One
-//! JSON line**: an event. Anything else is a fault of the script, reported as
-//! such, never guessed at: a hook that prints a progress line before its
-//! event would otherwise wake ARIA with « Connexion au serveur… ».
+//! One JSON object, `{why, say?, data?, level?}`, whoever sends it: a script
+//! ARIA runs or another program. A script that finds nothing new posts
+//! nothing, and the run that posts nothing is the normal run.
+//!
+//! [`parse`] reads stdout the way the first contract did (one line, or
+//! nothing). It is kept only to recognise a script that still prints its
+//! event instead of posting it, and to say so.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -45,10 +47,12 @@ pub enum Outcome {
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum OutputError {
-    #[error("la sortie n'est pas un objet JSON : {0}")]
+    #[error("ce n'est pas un objet JSON : {0}")]
     NotJson(String),
     #[error("plusieurs lignes en sortie : un seul événement JSON, ou rien")]
     Several,
+    #[error("l'événement est vide")]
+    Empty,
     #[error("« why » est vide")]
     NoWhy,
     #[error("« {0} » est trop long ({1} caractères)")]
@@ -76,7 +80,16 @@ pub fn parse(stdout: &str) -> Result<Outcome, OutputError> {
         [line] => *line,
         _ => return Err(OutputError::Several),
     };
-    let raw: Raw = serde_json::from_str(line).map_err(|e| OutputError::NotJson(e.to_string()))?;
+    event(line).map(Outcome::Event)
+}
+
+/// The body of a post: one JSON object, on as many lines as it likes.
+pub fn event(body: &str) -> Result<Event, OutputError> {
+    let body = body.trim_start_matches('\u{feff}').trim();
+    if body.is_empty() {
+        return Err(OutputError::Empty);
+    }
+    let raw: Raw = serde_json::from_str(body).map_err(|e| OutputError::NotJson(e.to_string()))?;
     let why = raw.why.trim().to_string();
     if why.is_empty() {
         return Err(OutputError::NoWhy);
@@ -93,7 +106,7 @@ pub fn parse(stdout: &str) -> Result<Outcome, OutputError> {
             return Err(OutputError::TooLong("data", size));
         }
     }
-    Ok(Outcome::Event(Event { why, say, data, level: raw.level }))
+    Ok(Event { why, say, data, level: raw.level })
 }
 
 fn check(field: &'static str, text: &str, max: usize) -> Result<(), OutputError> {
@@ -144,6 +157,18 @@ mod tests {
         assert!(matches!(parse(&line), Err(OutputError::TooLong("data", _))));
         let line = format!("{{\"why\":\"x\",\"say\":\"{}\"}}", "a".repeat(SAY_MAX + 1));
         assert!(matches!(parse(&line), Err(OutputError::TooLong("say", _))));
+    }
+
+    /// n8n and `ConvertTo-Json` indent: a post is one object, not one line.
+    #[test]
+    fn a_post_may_span_lines() {
+        let e = event("{
+  \"why\": \"build vert\",
+  \"level\": \"info\"
+}
+").unwrap();
+        assert_eq!((e.why.as_str(), e.level), ("build vert", Level::Info));
+        assert_eq!(event("  "), Err(OutputError::Empty));
     }
 
     #[test]

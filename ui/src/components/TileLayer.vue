@@ -73,7 +73,7 @@ function place(uri: string): Placed {
   // said it existed — measured, not guessed.
   const tile = store.tiles.find((one) => one.uri === uri);
   const fields = tile?.form?.fields.length ?? 0;
-  const ask = fields === 0 ? 0 : 42 + fields * 32;
+  const ask = fields === 0 ? 0 : 42 + fields * 52;
   // A PDF at 340 px is a postage stamp: a tile carrying one opens wider and
   // taller, and stays resizable like any other.
   const docs = tile?.documents.length ?? 0;
@@ -834,24 +834,22 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
   background: rgba(64, 220, 255, 0.03);
 }
 
+/* Le libellé au-dessus de son champ, entier. Une colonne de 76 px coupait
+   « Je commence par… » en « JE COMME… » (vu le 2026-11-29) : une session écrit
+   une question, pas un mot, et une question coupée ne se remplit pas. */
 .tile .field {
   display: flex;
-  align-items: center;
-  gap: 9px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 
 .tile .field .k {
-  flex: 0 0 76px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-family: var(--font-hud);
+  font-size: 12px;
+  line-height: 1.35;
   color: var(--dim);
-  /* Jamais tronqué sans fin visible : un libellé coupé à mi-mot fait douter
-     de ce qu'on remplit. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .tile .field input[type="text"],
@@ -879,6 +877,7 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
    une case décochée restait le carré gris clair du système au milieu d'une
    interface sombre. Vu en photo. */
 .tile .field input[type="checkbox"] {
+  align-self: flex-start;
   appearance: none;
   width: 16px;
   height: 16px;

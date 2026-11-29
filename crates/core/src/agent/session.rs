@@ -502,7 +502,12 @@ pub struct Speaker {
 impl Speaker {
     /// Say something to it. One process holds every turn.
     pub async fn say(&mut self, text: &str) -> Result<()> {
-        let line = protocol::user_message(text);
+        self.say_with(text, Vec::new()).await
+    }
+
+    /// [`Self::say`], with the image and document blocks of joined files.
+    pub async fn say_with(&mut self, text: &str, blocks: Vec<serde_json::Value>) -> Result<()> {
+        let line = protocol::user_message_with(text, blocks);
         self.stdin.write_all(line.as_bytes()).await?;
         self.stdin.write_all(b"\n").await?;
         self.stdin.flush().await?;

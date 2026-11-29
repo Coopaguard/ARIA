@@ -40,6 +40,35 @@ pub fn attach(app: &AppHandle, core: &Core) {
     }
 }
 
+/// Open the webhook, where scripts ARIA runs and other programs post.
+///
+/// **Not fatal**, unlike the window's port: without it hooks cannot be heard,
+/// and everything else still works. Said in the log and, through the rows'
+/// missing address, in the tab.
+pub fn serve(core: &Arc<Core>, settings: &crate::config::HooksInlet) {
+    let Some(hooks) = core.hooks() else { return };
+    let (ip, refused) = settings.ip();
+    if let Some(why) = refused {
+        tracing::warn!("{why}");
+    }
+    let listener = match aria_core::hooks::inlet::bind(ip) {
+        Ok(listener) => listener,
+        Err(e) => {
+            tracing::error!("les hooks ne pourront rien envoyer : {e:#}");
+            return;
+        }
+    };
+    if let Ok(addr) = listener.local_addr() {
+        hooks.set_endpoint(addr);
+    }
+    let served = Arc::clone(core);
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = aria_core::hooks::inlet::serve_on(listener, served).await {
+            tracing::error!("l'entrée des hooks s'est arrêtée : {e}");
+        }
+    });
+}
+
 /// The skill sessions read before writing a hook.
 ///
 /// Written when absent, and **rewritten when ARIA's own copy is still the one

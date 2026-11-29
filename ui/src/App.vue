@@ -15,7 +15,9 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
+import AttachmentChip from "./components/AttachmentChip.vue";
 import CommandBar from "./components/CommandBar.vue";
+import ScreenAsk from "./components/ScreenAsk.vue";
 import FirstRun from "./components/FirstRun.vue";
 import Conversations from "./components/Conversations.vue";
 import TileLayer from "./components/TileLayer.vue";
@@ -28,6 +30,7 @@ import {
   getConfig,
   restartAgent,
   saveConfig,
+  screenAsk,
   secretAsks,
   sayToAgent,
   stopAll,
@@ -72,8 +75,22 @@ watch(
       leftTab.value = "hooks";
     }
   },
+  { immediate: true },
 );
 onMounted(async () => applySecretAsks(await secretAsks()));
+/** A screen ask already open when the window opens: it waits for a yes. */
+onMounted(async () => {
+  const id = await screenAsk();
+  if (id) store.screenAsk = id;
+});
+/** A webhook a session made: its key is on the hooks tab, to be copied. */
+watch(
+  () => store.webhookHanded,
+  () => {
+    leftOpen.value = true;
+    leftTab.value = "hooks";
+  },
+);
 
 /** What was typed, until there is a turn engine to hand it to. */
 const typed = ref<string | null>(null);
@@ -123,13 +140,14 @@ function onKey(event: KeyboardEvent) {
 /**
  * A press outside the menu closes it.
  *
- * Not while a permission request is waiting: the menu opened itself for it
- * (see the watch above), and a stray click must not hide the only place it
- * can be answered. The menu button is excluded because it toggles by itself,
+ * Not while a permission request or a secret is waiting: the menu opened
+ * itself for it (see the watches above), and a stray click must not hide the
+ * only place it can be answered. Seen on 2026-11-29: a click in a tile closed
+ * the menu a secret had just opened, and the user never saw the form. The menu button is excluded because it toggles by itself,
  * and the tiles because dragging one over the menu is not a wish to close it.
  */
 function onPress(event: PointerEvent) {
-  if (!leftOpen.value || store.pending.length > 0) return;
+  if (!leftOpen.value || store.pending.length > 0 || store.secretAsks.length > 0) return;
   const target = event.target as Element | null;
   if (target?.closest(".panel.left, .bar .menu, #tiles .tile")) return;
   leftOpen.value = false;
@@ -377,6 +395,12 @@ async function send(text: string) {
       {{ transcript }}
     </div>
 
+    <!-- What left with the turn, and the screen ARIA saw since: the same
+         chips, without the cross. -->
+    <div v-if="store.sentAttachments.length" class="sent">
+      <AttachmentChip v-for="file in store.sentAttachments" :key="file.id" :file="file" />
+    </div>
+
     <!-- ARIA's side of the exchange. Its own block, not folded into the
          transcript above: one is what the machine heard, the other is what it
          answered, and showing them in the same place is how you end up unable
@@ -434,6 +458,8 @@ async function send(text: string) {
         </button>
       </p>
     </div>
+
+    <ScreenAsk v-if="store.screenAsk" :id="store.screenAsk" />
 
     <CommandBar
       @send="send"
@@ -564,6 +590,14 @@ async function send(text: string) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The files of the turn, under the sentence they left with. */
+.sent {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
 }
 
 .said {

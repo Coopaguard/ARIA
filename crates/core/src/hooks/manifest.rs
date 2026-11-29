@@ -5,6 +5,10 @@
 //! `max_per_day` that silently does nothing is a hook that wakes ARIA forty
 //! times a day.
 //!
+//! Two sources, one way in (2026-11-29): a **script** ARIA runs on its rhythm,
+//! which posts its news to the webhook, or a **webhook** fed by another program
+//! — n8n, Home Assistant — which has no script and no rhythm.
+//!
 //! The switch is **not** here. On, off and validated are held by the core
 //! beside the fingerprint, so a session that rewrites this file cannot switch
 //! a hook back on, and the tab never has to rewrite a file the user annotated.
@@ -15,8 +19,9 @@ use chrono::NaiveTime;
 use serde::Deserialize;
 
 /// Shortest rhythm accepted. A check every few seconds is polling, and a hook
-/// is meant to be the opposite.
-pub const MIN_EVERY: Duration = Duration::from_secs(60);
+/// is meant to be the opposite; twenty seconds is for a local source the user
+/// wants heard quickly.
+pub const MIN_EVERY: Duration = Duration::from_secs(20);
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -27,16 +32,44 @@ pub const FILE: &str = "hook.toml";
 pub struct Manifest {
     /// What the tab shows and what ARIA says when asked, in French.
     pub name: String,
-    /// The script, a bare file name inside the hook's folder.
-    pub script: String,
-    pub every: Duration,
-    pub timeout: Duration,
+    pub source: Source,
     /// Hours when a `normal` event waits. `urgent` is never held.
     pub quiet: Option<Quiet>,
     /// Spoken events per day. Past it, events are shown and not said.
     pub max_per_day: Option<u32>,
     /// Names of the secrets the script receives, as `ARIA_SECRET_<NAME>`.
+    /// Always empty for a webhook: its secrets are the other program's.
     pub secrets: Vec<String>,
+}
+
+/// Where a hook's news comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// A script ARIA runs, which posts to the webhook with its run's key.
+    Script(Script),
+    /// Another program, which posts with the hook's own key.
+    Webhook,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Script {
+    /// A bare file name inside the hook's folder.
+    pub file: String,
+    pub every: Duration,
+    pub timeout: Duration,
+}
+
+impl Manifest {
+    pub fn script(&self) -> Option<&Script> {
+        match &self.source {
+            Source::Script(script) => Some(script),
+            Source::Webhook => None,
+        }
+    }
+
+    pub fn is_webhook(&self) -> bool {
+        self.source == Source::Webhook
+    }
 }
 
 /// A window of the day, which may wrap past midnight (`22:00-08:00`).
@@ -60,7 +93,7 @@ impl Quiet {
 pub enum ManifestError {
     #[error("hook.toml illisible : {0}")]
     Toml(String),
-    #[error("rythme « {0} » invalide : une durée comme 30m, 6h ou 1d, d'une minute au moins")]
+    #[error("rythme « {0} » invalide : une durée comme 30s, 30m, 6h ou 1d, de vingt secondes au moins")]
     Every(String),
     #[error("délai « {0} » invalide : une durée de dix minutes au plus")]
     Timeout(String),
@@ -70,6 +103,10 @@ pub enum ManifestError {
     Script(String),
     #[error("secret « {0} » invalide : lettres minuscules, chiffres et _, 32 au plus")]
     Secret(String),
+    #[error("source « {0} » invalide : script ou webhook")]
+    Source(String),
+    #[error("un hook webhook n'a ni script, ni rythme, ni délai, ni secret : « {0} » est de trop")]
+    Webhook(&'static str),
     #[error("le nom du hook est vide")]
     Name,
 }
@@ -78,8 +115,12 @@ pub enum ManifestError {
 #[serde(deny_unknown_fields)]
 struct Raw {
     name: String,
-    script: String,
-    every: String,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    script: Option<String>,
+    #[serde(default)]
+    every: Option<String>,
     #[serde(default)]
     timeout: Option<String>,
     #[serde(default)]
@@ -96,35 +137,50 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
     if name.is_empty() {
         return Err(ManifestError::Name);
     }
-    let every = duration(&raw.every)
+    let quiet = raw
+        .quiet
+        .as_deref()
+        .map(|text| quiet(text).ok_or_else(|| ManifestError::Quiet(text.to_string())))
+        .transpose()?;
+    let source = match raw.source.as_deref().unwrap_or("script") {
+        "script" => Source::Script(script(&raw)?),
+        "webhook" => {
+            for (field, set) in [
+                ("script", raw.script.is_some()),
+                ("every", raw.every.is_some()),
+                ("timeout", raw.timeout.is_some()),
+                ("secrets", !raw.secrets.is_empty()),
+            ] {
+                if set {
+                    return Err(ManifestError::Webhook(field));
+                }
+            }
+            Source::Webhook
+        }
+        other => return Err(ManifestError::Source(other.to_string())),
+    };
+    if let Some(bad) = raw.secrets.iter().find(|s| !is_secret_name(s)) {
+        return Err(ManifestError::Secret(bad.clone()));
+    }
+    Ok(Manifest { name, source, quiet, max_per_day: raw.max_per_day, secrets: raw.secrets })
+}
+
+fn script(raw: &Raw) -> Result<Script, ManifestError> {
+    let every_text = raw.every.clone().unwrap_or_default();
+    let every = duration(&every_text)
         .filter(|d| *d >= MIN_EVERY)
-        .ok_or_else(|| ManifestError::Every(raw.every.clone()))?;
+        .ok_or(ManifestError::Every(every_text))?;
     let timeout = match &raw.timeout {
         None => DEFAULT_TIMEOUT,
         Some(text) => duration(text)
             .filter(|d| !d.is_zero() && *d <= MAX_TIMEOUT)
             .ok_or_else(|| ManifestError::Timeout(text.clone()))?,
     };
-    let quiet = raw
-        .quiet
-        .as_deref()
-        .map(|text| quiet(text).ok_or_else(|| ManifestError::Quiet(text.to_string())))
-        .transpose()?;
-    if !is_bare_file_name(&raw.script) {
-        return Err(ManifestError::Script(raw.script));
+    let file = raw.script.clone().unwrap_or_default();
+    if !is_bare_file_name(&file) {
+        return Err(ManifestError::Script(file));
     }
-    if let Some(bad) = raw.secrets.iter().find(|s| !is_secret_name(s)) {
-        return Err(ManifestError::Secret(bad.clone()));
-    }
-    Ok(Manifest {
-        name,
-        script: raw.script,
-        every,
-        timeout,
-        quiet,
-        max_per_day: raw.max_per_day,
-        secrets: raw.secrets,
-    })
+    Ok(Script { file, every, timeout })
 }
 
 /// `90s`, `30m`, `6h`, `1d`. One unit: a rhythm is said, not computed.
@@ -184,8 +240,9 @@ secrets = ["imap"]
     fn a_whole_manifest_reads() {
         let m = parse(MAIL).unwrap();
         assert_eq!(m.name, "Mails");
-        assert_eq!(m.every, Duration::from_secs(300));
-        assert_eq!(m.timeout, DEFAULT_TIMEOUT);
+        let script = m.script().unwrap();
+        assert_eq!(script.every, Duration::from_secs(300));
+        assert_eq!(script.timeout, DEFAULT_TIMEOUT);
         assert_eq!(m.max_per_day, Some(12));
         assert_eq!(m.secrets, ["imap"]);
         let quiet = m.quiet.unwrap();
@@ -193,6 +250,23 @@ secrets = ["imap"]
         assert!(quiet.contains(NaiveTime::from_hms_opt(7, 59, 0).unwrap()));
         assert!(!quiet.contains(NaiveTime::from_hms_opt(8, 0, 0).unwrap()));
         assert!(!quiet.contains(NaiveTime::from_hms_opt(12, 0, 0).unwrap()));
+    }
+
+    /// Another program's hook: a name, maybe quiet hours, nothing to run.
+    #[test]
+    fn a_webhook_has_nothing_to_run() {
+        let m = parse("name = \"n8n\"\nsource = \"webhook\"\nmax_per_day = 5\n").unwrap();
+        assert!(m.is_webhook() && m.script().is_none());
+        assert_eq!(
+            parse("name = \"n8n\"\nsource = \"webhook\"\nevery = \"5m\"\n"),
+            Err(ManifestError::Webhook("every"))
+        );
+        assert_eq!(
+            parse("name = \"n8n\"\nsource = \"webhook\"\nsecrets = [\"x\"]\n"),
+            Err(ManifestError::Webhook("secrets"))
+        );
+        assert_eq!(parse("name = \"x\"\nsource = \"mail\"\n"), Err(ManifestError::Source("mail".into())));
+        assert!(matches!(parse("name = \"x\"\nevery = \"5m\"\n"), Err(ManifestError::Script(_))));
     }
 
     /// A typo that does nothing is the noisy hook nobody can explain.
@@ -203,9 +277,11 @@ secrets = ["imap"]
     }
 
     #[test]
-    fn a_rhythm_under_a_minute_is_polling() {
+    fn a_rhythm_under_twenty_seconds_is_polling() {
+        let text = MAIL.replace("\"5m\"", "\"19s\"");
+        assert_eq!(parse(&text), Err(ManifestError::Every("19s".into())));
         let text = MAIL.replace("\"5m\"", "\"20s\"");
-        assert_eq!(parse(&text), Err(ManifestError::Every("20s".into())));
+        assert_eq!(parse(&text).unwrap().script().unwrap().every, Duration::from_secs(20));
         assert_eq!(duration("1d"), Some(Duration::from_secs(86_400)));
         assert_eq!(duration("6h"), Some(Duration::from_secs(21_600)));
         assert_eq!(duration("6 heures"), None);

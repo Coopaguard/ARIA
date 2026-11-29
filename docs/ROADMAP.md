@@ -34,7 +34,6 @@ what is already known; delete both when the task is done.
 - [ ] [Security guards that do not exist yet](todos/security-guards.md)
 - [ ] [Approve by voice, and show what is approved](todos/voice-approval.md)
 - [ ] [Give a delegated task its project folder](todos/task-working-directory.md)
-- [ ] [A delegated session kept ready](todos/preloaded-session.md)
 - [ ] [The agent holds its own active / asleep state](todos/agent-held-state.md)
 - [ ] [Hooks: wake ARIA on any event](todos/hooks.md)
 - [ ] [Actions: what ARIA does on the machine](todos/actions.md)

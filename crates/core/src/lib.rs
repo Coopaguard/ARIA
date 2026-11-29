@@ -34,6 +34,7 @@ use serde::Serialize;
 
 pub mod actions;
 pub mod agent;
+pub mod attachments;
 pub mod audio;
 pub mod events;
 pub mod hooks;
@@ -42,6 +43,7 @@ pub mod orchestrator;
 pub mod permissions;
 pub mod process;
 pub mod providers;
+pub mod screen;
 pub mod sessions;
 pub mod store;
 pub mod tiles;
@@ -247,6 +249,12 @@ pub struct Core {
     secrets: Mutex<Option<Arc<dyn hooks::Secrets>>>,
     /// Secrets asked of the user and not yet typed. See `hooks::secrets`.
     secret_desk: hooks::secrets::Desk,
+    /// Files waiting for the next turn. See [`attachments`].
+    attachments: attachments::Tray,
+    /// What captures the screen, handed over by `app/`. See [`screen`].
+    screen: Mutex<Option<Arc<dyn screen::Screen>>>,
+    /// The one screen ask that may be open.
+    screen_desk: screen::Desk,
 }
 
 impl Core {
@@ -278,6 +286,9 @@ impl Core {
             hooks: Mutex::new(None),
             secrets: Mutex::new(None),
             secret_desk: hooks::secrets::Desk::default(),
+            attachments: attachments::Tray::default(),
+            screen: Mutex::new(None),
+            screen_desk: screen::Desk::default(),
         })
     }
 
@@ -402,9 +413,12 @@ impl Core {
     /// Silently does nothing when no agent is running. That is the honest
     /// behaviour rather than an error: ARIA listens before it answers, and the
     /// transcript has already been published either way.
+    ///
+    /// The files waiting above the input leave with it, typed or spoken; with
+    /// no agent to receive them, they keep waiting.
     pub fn heard_turn(&self, text: &str) {
         match self.conversation() {
-            Some(conversation) => conversation.heard(text),
+            Some(conversation) => conversation.heard_with(text, self.take_attachments()),
             None => tracing::debug!("un tour complet sans agent pour l'entendre : {text}"),
         }
     }
@@ -416,7 +430,7 @@ impl Core {
     /// of `aria-voice`.
     pub fn heard_audio(&self, samples: Vec<f32>) {
         match self.conversation() {
-            Some(conversation) => conversation.heard_audio(samples),
+            Some(conversation) => conversation.heard_audio_with(samples, self.take_attachments()),
             None => tracing::debug!("un tour complet sans agent pour l'entendre"),
         }
     }
@@ -575,9 +589,20 @@ impl Core {
 
     /// Open a session. Under the given profile, or the current default.
     pub fn open_session(&self, title: impl Into<String>, profile: Option<Profile>) -> SessionId {
+        self.open_session_as(SessionId::new(), title, profile)
+    }
+
+    /// Open a session whose id was minted earlier, for a process kept ready.
+    /// Until this, nothing about it was published.
+    pub fn open_session_as(
+        &self,
+        id: SessionId,
+        title: impl Into<String>,
+        profile: Option<Profile>,
+    ) -> SessionId {
         let profile = profile.unwrap_or_else(|| self.default_profile());
         let title = title.into();
-        let id = self.sessions.lock().unwrap().open(title.clone(), profile);
+        self.sessions.lock().unwrap().open_as(id, title.clone(), profile);
         self.broker.publish(Event::SessionOpened {
             session: id,
             title,
@@ -836,6 +861,10 @@ impl Core {
             // Reading the hooks, and asking for a secret through ARIA's own
             // form, which is itself the user's answer (`mcp::hooks`).
             permissions::registry::Verdict::by_tool(permissions::Risk::Low, "hooks d'ARIA")
+        } else if crate::mcp::screen::is_tool(naming, tool) {
+            // The screen asks the user itself, every time (`crate::screen`):
+            // a card here would be the same question twice.
+            permissions::registry::Verdict::by_tool(permissions::Risk::Low, "capture d'écran d'ARIA")
         } else if crate::mcp::subagent::is_read_tool(naming, tool) {
             // Decision 106. Reading ARIA's memory is answered without asking,
             // and for the same two reasons the tile tool is: the registry

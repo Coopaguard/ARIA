@@ -17,12 +17,15 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type {
+  Attachment,
   AudioMode,
   Config,
   GpuCard,
   HookRow,
+  WebhookCreated,
   HookNext,
   HookTrialStep,
+  Joined,
   SecretAsk,
   Connection,
   Conversations,
@@ -164,6 +167,19 @@ export async function getConfig(): Promise<Config> {
 /** The graphics card found, and which stack runs on it — `aria_voice::gpu::Card`. */
 export async function gpuCard(): Promise<GpuCard> {
   return invoke<GpuCard>("gpu_card");
+}
+
+/**
+ * Whether ARIA starts at login, read from Windows rather than from the
+ * settings file. `null` in a debug build, where the switch is hidden.
+ */
+export async function autostart(): Promise<boolean | null> {
+  return invoke<boolean | null>("autostart");
+}
+
+/** Turn the start at login on or off; resolves to what Windows now holds. */
+export async function setAutostart(on: boolean): Promise<boolean> {
+  return invoke<boolean>("set_autostart", { on });
 }
 
 /**
@@ -506,6 +522,11 @@ export async function hookTrialAnswer(id: string, right: boolean): Promise<HookN
   return await invoke("hook_trial_answer", { id, right });
 }
 
+/** One run now, out of rhythm; answered when it is over. */
+export async function hookRunNow(id: string): Promise<void> {
+  await invoke("hook_run_now", { id });
+}
+
 export async function hookSetEnabled(id: string, enabled: boolean): Promise<void> {
   await invoke("hook_set_enabled", { id, enabled });
 }
@@ -534,6 +555,58 @@ export async function secretCancel(id: string): Promise<void> {
 }
 
 /** Open ARIA's form for a hook's secret, to type it or replace it. */
+/** A new key for a webhook hook, replacing the old one. Shown once: only its fingerprint is kept. */
+export async function hookKeyCreate(id: string): Promise<string> {
+  return invoke<string>("hook_key_create", { id });
+}
+
+/** A webhook made from the tab; its key comes back once. */
+export async function hookWebhookCreate(name: string): Promise<WebhookCreated> {
+  return invoke<WebhookCreated>("hook_webhook_create", { name });
+}
+
+/** Keys of webhooks a session made, waiting for this tab: each given once. */
+export async function hookHandedKeys(): Promise<WebhookCreated[]> {
+  return invoke<WebhookCreated[]>("hook_handed_keys");
+}
+
+export async function hookKeyRevoke(id: string): Promise<void> {
+  await invoke("hook_key_revoke", { id });
+}
+
 export async function hookAskSecret(id: string, name: string): Promise<void> {
   await invoke("hook_ask_secret", { id, name });
+}
+
+/** The paperclip: the system's picker. Files wait above the input for the next turn. */
+export async function attachFiles(): Promise<Joined> {
+  return invoke<Joined>("attach_files");
+}
+
+/** The cross on a chip. */
+export async function detachFile(id: string): Promise<Attachment[]> {
+  return invoke<Attachment[]>("detach_file", { id });
+}
+
+/** What waits above the input, for a window that opens late. */
+export async function pendingAttachments(): Promise<Attachment[]> {
+  try {
+    return await invoke<Attachment[]>("pending_attachments");
+  } catch {
+    return [];
+  }
+}
+
+/** The screen ask on screen, if any. */
+export async function screenAsk(): Promise<string | null> {
+  try {
+    return await invoke<string | null>("screen_ask");
+  } catch {
+    return null;
+  }
+}
+
+/** « Autoriser » or « Refuser ». Never remembered: the next capture is asked again. */
+export async function screenAnswer(id: string, allowed: boolean): Promise<void> {
+  await invoke("screen_answer", { id, allowed });
 }

@@ -1,14 +1,20 @@
-//! Running a hook's script, once, and reading what it said.
+//! Running a hook's script, once, and collecting what it posted.
 //!
 //! Through [`crate::process`], like every process ARIA starts, so the script
 //! never opens a console window. The language is told from the extension;
 //! the script gets its folder as working directory and these variables:
+//!
+//! The script posts its news to `ARIA_HOOK_URL` with `ARIA_HOOK_KEY`
+//! ([`super::inlet`]); its stdout is only logged. Whatever it posted during
+//! the run is its result, merged into one event.
 //!
 //! | Variable | What |
 //! |---|---|
 //! | `ARIA_HOOK_ID` | the folder's name |
 //! | `ARIA_HOOK_DIR` | the folder itself, also the working directory |
 //! | `ARIA_HOOK_STATE` | `state/`, the script's own memory of what it has seen |
+//! | `ARIA_HOOK_URL` | where to post the event |
+//! | `ARIA_HOOK_KEY` | the key of this run, `Authorization: Bearer …` |
 //! | `ARIA_SECRET_<NAME>` | each secret the manifest declares |
 
 use std::ffi::OsString;
@@ -16,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use super::inlet::Runs;
 use super::output::{self, Outcome};
 
 /// The folder a script keeps its memory in.
@@ -37,6 +44,8 @@ pub struct Job {
     pub dir: PathBuf,
     pub script: String,
     pub timeout: Duration,
+    /// Where the script posts. `None` when the webhook is not served.
+    pub url: Option<String>,
     /// `(name, value)`, already read from the system store.
     pub secrets: Vec<(String, String)>,
 }
@@ -100,13 +109,35 @@ pub fn interpreter(script: &Path) -> Option<(OsString, Vec<OsString>)> {
     }
 }
 
-pub async fn run(job: &Job) -> Ran {
+/// Run the script with a key of its own, then close the key and read what
+/// it posted.
+pub async fn run(job: &Job, runs: &Runs) -> Ran {
     let started = Instant::now();
     let state = job.dir.join(STATE_DIR);
     let fresh = is_empty_dir(&state);
-    let verdict = match attempt(job, &state).await {
-        Ok(verdict) => verdict,
+    let key = runs.open(&job.id);
+    let ended = attempt(job, &state, &key).await;
+    // Closed before anything else: a child left behind cannot post now.
+    let posted = runs.close(&key);
+    let verdict = match ended {
         Err(e) => Verdict::Failed(e),
+        Ok(stdout) => {
+            let shown = truncate(stdout.trim(), 500);
+            if !shown.is_empty() {
+                tracing::debug!(hook = %job.id, "sortie du script : {}", mask(&shown, &job.secrets));
+            }
+            if !posted.is_empty() {
+                Verdict::Event(super::inbox::merge(posted))
+            } else if matches!(output::parse(&stdout), Ok(Outcome::Event(_))) {
+                // The first contract, before 2026-11-29: said, not guessed.
+                Verdict::Failed(
+                    "le script a écrit son événement sur sa sortie : il doit l'envoyer à                      ARIA_HOOK_URL avec ARIA_HOOK_KEY (skill aria-hooks)"
+                        .into(),
+                )
+            } else {
+                Verdict::Nothing
+            }
+        }
     };
     let verdict = match verdict {
         Verdict::Failed(message) => Verdict::Failed(mask(&message, &job.secrets)),
@@ -125,7 +156,14 @@ pub async fn run(job: &Job) -> Ran {
     Ran { verdict, elapsed: started.elapsed(), fresh }
 }
 
-async fn attempt(job: &Job, state: &Path) -> Result<Verdict, String> {
+/// The script's stdout when it ended well.
+async fn attempt(job: &Job, state: &Path, key: &str) -> Result<String, String> {
+    let url = job.url.as_deref().ok_or_else(|| {
+        format!(
+            "l'entrée des hooks (port {}) n'est pas ouverte : ARIA tourne-t-elle deux fois ?",
+            super::inlet::PORT
+        )
+    })?;
     let script = job.dir.join(&job.script);
     if !script.is_file() {
         return Err(format!("le script {} est introuvable", job.script));
@@ -141,6 +179,8 @@ async fn attempt(job: &Job, state: &Path) -> Result<Verdict, String> {
         .env("ARIA_HOOK_ID", &job.id)
         .env("ARIA_HOOK_DIR", &job.dir)
         .env("ARIA_HOOK_STATE", state)
+        .env("ARIA_HOOK_URL", url)
+        .env("ARIA_HOOK_KEY", key)
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -170,11 +210,7 @@ async fn attempt(job: &Job, state: &Path) -> Result<Verdict, String> {
             None => format!("échec ({code})"),
         });
     }
-    match output::parse(&String::from_utf8_lossy(&out.stdout)) {
-        Ok(Outcome::Nothing) => Ok(Verdict::Nothing),
-        Ok(Outcome::Event(event)) => Ok(Verdict::Event(event)),
-        Err(e) => Err(e.to_string()),
-    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Replace every secret value by its name, wherever it appears.
@@ -234,8 +270,10 @@ mod tests {
         assert!(args.last().unwrap().to_string_lossy().contains("'C:/Users/O''Brien/check.ps1'"));
     }
 
-    /// A real script, the shell this platform has.
-    fn job(dir: &Path, body: &str) -> Job {
+    use crate::hooks::inlet::{posting, served};
+
+    /// A real script, the shell this platform has, posting to `url`.
+    fn job(dir: &Path, body: &str, url: Option<String>) -> Job {
         let script = if cfg!(windows) { "check.ps1" } else { "check.sh" };
         std::fs::write(dir.join(script), body).unwrap();
         Job {
@@ -243,34 +281,57 @@ mod tests {
             dir: dir.to_path_buf(),
             script: script.into(),
             timeout: Duration::from_secs(30),
+            url,
             secrets: vec![("cle".into(), "s3cr3t-value".into())],
         }
     }
 
+    fn url(addr: std::net::SocketAddr) -> Option<String> {
+        Some(format!("http://{addr}/hooks/essai"))
+    }
+
     /// The contract end to end: a script that compares with its state
-    /// speaks once, then is silent.
+    /// posts once, then is silent.
     #[tokio::test]
-    async fn a_script_that_compares_speaks_once() {
+    async fn a_script_that_compares_posts_once() {
+        let root = tempfile::tempdir().unwrap();
+        let (_core, hooks, addr) = served(root.path()).await;
         let dir = tempfile::tempdir().unwrap();
+        let post = posting(r#"{"why":"nouvelle version","say":"Jérôme a publié la 1.9."}"#);
         let body = if cfg!(windows) {
-            r#"$seen = Join-Path $env:ARIA_HOOK_STATE 'seen'
-if (Test-Path $seen) { exit 0 }
+            format!("$seen = Join-Path $env:ARIA_HOOK_STATE 'seen'
+if (Test-Path $seen) {{ exit 0 }}
 Set-Content $seen '1'
-Write-Output '{"why":"nouvelle version","say":"Jérôme a publié la 1.9."}'"#
+Write-Output 'connexion…'
+{post}")
         } else {
-            r#"seen="$ARIA_HOOK_STATE/seen"
-[ -f "$seen" ] && exit 0
-echo 1 > "$seen"
-echo '{"why":"nouvelle version","say":"Jérôme a publié la 1.9."}'"#
+            format!("seen=\"$ARIA_HOOK_STATE/seen\"
+[ -f \"$seen\" ] && exit 0
+echo 1 > \"$seen\"
+echo connexion…
+{post}")
         };
-        let job = job(dir.path(), body);
-        let first = run(&job).await;
+        let job = job(dir.path(), &body, url(addr));
+        let first = hooks.run(&job).await;
         assert!(first.fresh);
         let Verdict::Event(event) = first.verdict else { panic!("{:?}", first.verdict) };
         assert_eq!(event.say.as_deref(), Some("Jérôme a publié la 1.9."), "UTF-8 survives");
-        let second = run(&job).await;
+        let second = hooks.run(&job).await;
         assert!(!second.fresh);
         assert_eq!(second.verdict, Verdict::Nothing);
+    }
+
+    /// A script written to the first contract is told what changed.
+    #[tokio::test]
+    async fn an_event_printed_instead_of_posted_is_a_failure_that_says_why() {
+        let root = tempfile::tempdir().unwrap();
+        let (_core, hooks, addr) = served(root.path()).await;
+        let dir = tempfile::tempdir().unwrap();
+        let body = if cfg!(windows) { "Write-Output '{\"why\":\"x\"}'" } else { "echo '{\"why\":\"x\"}'" };
+        let ran = hooks.run(&job(dir.path(), body, url(addr))).await;
+        assert!(matches!(&ran.verdict, Verdict::Failed(m) if m.contains("ARIA_HOOK_URL")), "{:?}", ran.verdict);
+        let ran = hooks.run(&job(dir.path(), "exit 0", None)).await;
+        assert!(matches!(&ran.verdict, Verdict::Failed(m) if m.contains("7422")), "{:?}", ran.verdict);
     }
 
     #[tokio::test]
@@ -281,7 +342,7 @@ echo '{"why":"nouvelle version","say":"Jérôme a publié la 1.9."}'"#
         } else {
             "echo \"login refused: $ARIA_SECRET_CLE\" >&2; exit 3"
         };
-        let ran = run(&job(dir.path(), body)).await;
+        let ran = run(&job(dir.path(), body, Some("http://127.0.0.1:9/".into())), &Runs::default()).await;
         let Verdict::Failed(message) = ran.verdict else { panic!("{:?}", ran.verdict) };
         assert!(message.contains("code 3"), "{message}");
         assert!(message.contains("[secret cle]") && !message.contains("s3cr3t"), "{message}");
@@ -291,9 +352,9 @@ echo '{"why":"nouvelle version","say":"Jérôme a publié la 1.9."}'"#
     async fn a_script_past_its_timeout_is_stopped() {
         let dir = tempfile::tempdir().unwrap();
         let body = if cfg!(windows) { "Start-Sleep -Seconds 20" } else { "sleep 20" };
-        let mut job = job(dir.path(), body);
+        let mut job = job(dir.path(), body, Some("http://127.0.0.1:9/".into()));
         job.timeout = Duration::from_secs(2);
-        let ran = run(&job).await;
+        let ran = run(&job, &Runs::default()).await;
         assert!(matches!(&ran.verdict, Verdict::Failed(m) if m.contains("délai")), "{:?}", ran.verdict);
         assert!(ran.elapsed < Duration::from_secs(10));
     }

@@ -188,6 +188,34 @@ pub enum Event {
     #[serde(rename = "secret.closed")]
     SecretClosed { id: String, saved: bool },
 
+    /// The files waiting above the input changed. All of them, every time.
+    #[serde(rename = "attachments.pending")]
+    AttachmentsPending {
+        attachments: Vec<crate::attachments::Shown>,
+    },
+
+    /// Files reached the main agent: joined to a turn, or the screen it was
+    /// allowed to capture. Shown in the exchange, the same way for both.
+    #[serde(rename = "attachments.sent")]
+    AttachmentsSent {
+        attachments: Vec<crate::attachments::Shown>,
+    },
+
+    /// The main agent asks to see the screen. Asked every time, never
+    /// remembered: see `crate::screen`.
+    #[serde(rename = "screen.asked")]
+    ScreenAsked { id: String },
+
+    /// The ask was answered: the card goes.
+    #[serde(rename = "screen.closed")]
+    ScreenClosed { id: String, allowed: bool },
+
+    /// A session made a webhook: its key waits for the window, which opens
+    /// the hooks tab and takes it over the IPC. **Never the key itself**: the
+    /// stream is replayed to any local client, sessions included.
+    #[serde(rename = "webhook.handed")]
+    WebhookHanded { id: String },
+
     /// A tile is available to render. Replaces §4's `preview.ready`.
     #[serde(rename = "tile.ready")]
     TileReady {

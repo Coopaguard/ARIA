@@ -221,12 +221,32 @@ pub async fn serve_events_on(
             authorise,
         ));
 
+    // The screen, for the main agent and every session, like the memory: its
+    // own server (`crate::mcp::screen`), opened by either kind of token.
+    let screen = rmcp::transport::streamable_http_server::StreamableHttpService::new(
+        {
+            let core = Arc::clone(&core);
+            move || Ok(crate::mcp::screen::ScreenTools::new(Arc::clone(&core)))
+        },
+        Arc::new(
+            rmcp::transport::streamable_http_server::session::local::LocalSessionManager::default(),
+        ),
+        Default::default(),
+    );
+    let screen = Router::new()
+        .fallback_service(screen)
+        .layer(axum::middleware::from_fn_with_state(
+            (core.agent_token().to_string(), Arc::clone(core.session_routes())),
+            authorise_either,
+        ));
+
     let app = Router::new()
         .route("/events", get(upgrade))
         .route("/health", get(|| async { "ok" }))
         .nest_service("/mcp", mcp)
         .nest(MEMORY_PATH, memory)
         .nest(AGENT_PATH, agent)
+        .nest(SCREEN_PATH, screen)
         .with_state(Server { core, token });
     axum::serve(listener, app).await?;
     Ok(())
@@ -252,6 +272,23 @@ async fn authorise_session(
     let presented = request.uri().query().and_then(crate::mcp::token_in);
     if presented.and_then(|token| routes.resolve(token)).is_none() {
         tracing::warn!("un appel sans jeton de session valide sur {MEMORY_PATH}");
+        return (StatusCode::UNAUTHORIZED, "no").into_response();
+    }
+    next.run(request).await
+}
+
+/// Let a request through if it carries the main agent's token or a live
+/// session's: the screen serves both.
+async fn authorise_either(
+    State((agent, routes)): State<(String, Arc<crate::mcp::SessionRoutes>)>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let presented = request.uri().query().and_then(crate::mcp::token_in);
+    let known = presented
+        .is_some_and(|token| token == agent.as_str() || routes.resolve(token).is_some());
+    if !known {
+        tracing::warn!("un appel sans jeton valide sur {SCREEN_PATH}");
         return (StatusCode::UNAUTHORIZED, "no").into_response();
     }
     next.run(request).await
@@ -288,6 +325,9 @@ pub const AGENT_PATH: &str = "/agent";
 /// audience differs, the token protects each. Decision 106.
 pub const MEMORY_PATH: &str = "/memory";
 
+/// Where the main agent and the sessions see the screen, with the user's yes.
+pub const SCREEN_PATH: &str = "/screen";
+
 /// The URL one session's relay endpoint lives at.
 ///
 /// The token is both the routing key and the only thing that makes the
@@ -306,8 +346,9 @@ pub fn relay_url(token: &str) -> String {
 /// provider now renders these; the Claude Code one still writes `type: "http"`,
 /// read off the installed CLI on 2026-10-25 rather than taken from a guide.
 ///
-/// Two servers under one token: the relay, and the memory read-only
-/// (decision 106). One session, one secret, two doors.
+/// Three servers under one token: the relay, the memory read-only
+/// (decision 106), and the screen, which asks the user itself. One session,
+/// one secret, three doors.
 pub fn session_servers(token: &str) -> Vec<crate::providers::McpServer> {
     vec![
         crate::providers::McpServer {
@@ -317,6 +358,10 @@ pub fn session_servers(token: &str) -> Vec<crate::providers::McpServer> {
         crate::providers::McpServer {
             name: crate::mcp::subagent::SERVER_NAME.to_string(),
             url: memory_url(token),
+        },
+        crate::providers::McpServer {
+            name: crate::mcp::screen::SERVER_NAME.to_string(),
+            url: screen_url(token),
         },
     ]
 }
@@ -337,19 +382,33 @@ pub fn agent_url(token: &str) -> String {
 /// same server name — so the tools are called `mcp__aria__delegate_task`,
 /// which is what [`crate::mcp::voice::allowed_tools`] puts in `--tools`.
 pub fn agent_mcp_config(token: &str) -> String {
-    server_config(&agent_url(token))
-}
-
-fn server_config(url: &str) -> String {
     serde_json::json!({
         "mcpServers": {
-            crate::mcp::SERVER_NAME: {
-                "type": "http",
-                "url": url,
-            }
+            crate::mcp::SERVER_NAME: { "type": "http", "url": agent_url(token) },
+            crate::mcp::screen::SERVER_NAME: { "type": "http", "url": screen_url(token) },
         }
     })
     .to_string()
+}
+
+/// The main agent's servers, for an engine that renders its own
+/// configuration (ACP).
+pub fn agent_servers(token: &str) -> Vec<crate::providers::McpServer> {
+    vec![
+        crate::providers::McpServer {
+            name: crate::mcp::SERVER_NAME.to_string(),
+            url: agent_url(token),
+        },
+        crate::providers::McpServer {
+            name: crate::mcp::screen::SERVER_NAME.to_string(),
+            url: screen_url(token),
+        },
+    ]
+}
+
+/// Where the main agent, or a session, reaches the screen.
+pub fn screen_url(token: &str) -> String {
+    format!("http://127.0.0.1:{EVENTS_PORT}{SCREEN_PATH}?s={token}")
 }
 
 async fn upgrade(
@@ -506,33 +565,39 @@ mod tests {
         assert_ne!(EVENTS_PORT, TILES_PORT);
     }
 
-    /// A delegated session is handed **two** servers under one token, and the
+    /// A delegated session is handed **three** servers under one token, and the
     /// three facts that have to agree are written in three different files:
     /// the server names (`crate::mcp`), the paths (above), and the tool names
     /// the core recognises. A disagreement is silent — the session simply has
-    /// no memory.
+    /// no memory, or no eyes.
     #[test]
-    fn a_session_is_handed_the_relay_and_the_memory_under_one_token() {
+    fn a_session_is_handed_the_relay_the_memory_and_the_screen_under_one_token() {
         let servers = session_servers("jeton-de-test");
 
-        assert_eq!(servers.len(), 2, "{servers:?}");
+        assert_eq!(servers.len(), 3, "{servers:?}");
         assert_eq!(servers[0].name, crate::mcp::SERVER_NAME);
         assert_eq!(servers[1].name, crate::mcp::subagent::SERVER_NAME);
+        assert_eq!(servers[2].name, crate::mcp::screen::SERVER_NAME);
         assert!(servers[0].url.contains("/mcp?s=jeton-de-test"), "{servers:?}");
         assert!(
             servers[1].url.contains("/memory?s=jeton-de-test"),
             "{servers:?}"
         );
+        assert!(
+            servers[2].url.contains("/screen?s=jeton-de-test"),
+            "{servers:?}"
+        );
     }
 
-    /// The main agent gets **one** server, and not this one: its post has the
-    /// memory tools of its own (decision 105), and the read-only post is for
-    /// the sessions it delegates to.
+    /// The main agent gets its tools and the screen, and not the memory post:
+    /// it has memory tools of its own (decision 105), and the read-only post
+    /// is for the sessions it delegates to.
     #[test]
     fn the_main_agent_is_not_handed_the_memory_post() {
         let config = agent_mcp_config("jeton-de-test");
         assert!(!config.contains(crate::mcp::subagent::SERVER_NAME), "{config}");
         assert!(config.contains(crate::mcp::SERVER_NAME), "{config}");
+        assert!(config.contains("/screen?s=jeton-de-test"), "{config}");
     }
 
     #[test]

@@ -109,6 +109,9 @@ pub struct Config {
     /// What ARIA sounds like.
     pub voice: Voice,
 
+    /// Where other programs post hook news. Read at start-up.
+    pub hooks: HooksInlet,
+
     /// The first-run screen has been through (T12).
     ///
     /// `true` when the field is absent from an existing file: someone who has
@@ -120,6 +123,38 @@ pub struct Config {
 
 fn already() -> bool {
     true
+}
+
+/// The webhook of the hooks (`aria_core::hooks::inlet`), port 7422.
+///
+/// On `127.0.0.1` unless the user opens it to the network, off by default
+/// (2026-11-29). Opened, it listens on the address they typed: their
+/// machine's on the local network. Every post still needs a key.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HooksInlet {
+    pub network: bool,
+    pub address: String,
+}
+
+impl HooksInlet {
+    /// The address to listen on, and why the typed one was not taken.
+    pub fn ip(&self) -> (std::net::IpAddr, Option<String>) {
+        let local = std::net::IpAddr::from([127, 0, 0, 1]);
+        if !self.network {
+            return (local, None);
+        }
+        match self.address.trim().parse::<std::net::IpAddr>() {
+            Ok(ip) => (ip, None),
+            Err(_) => (
+                local,
+                Some(format!(
+                    "adresse « {} » illisible : l'entrée des hooks reste sur 127.0.0.1",
+                    self.address.trim()
+                )),
+            ),
+        }
+    }
 }
 
 /// The post that holds the conversation.
@@ -403,6 +438,7 @@ impl Default for Config {
             agent: Agent::default(),
             delegation: Delegation::default(),
             voice: Voice::default(),
+            hooks: HooksInlet::default(),
             welcomed: false,
         }
     }
@@ -530,6 +566,18 @@ mod tests {
         let kyutai: Config = toml::from_str("[voice]\nengine = \"kyutai\"").unwrap();
         assert_eq!(kyutai.voice.engine.in_force(), Engine::Phonon);
         assert_eq!(Config::default().voice.engine, Engine::Phonon);
+    }
+
+    /// Local unless opened, and an address that does not read stays local.
+    #[test]
+    fn the_hooks_inlet_stays_local_unless_opened() {
+        let local = std::net::IpAddr::from([127, 0, 0, 1]);
+        let mut inlet = HooksInlet { network: false, address: "192.168.1.20".into() };
+        assert_eq!(inlet.ip(), (local, None));
+        inlet.network = true;
+        assert_eq!(inlet.ip(), (std::net::IpAddr::from([192, 168, 1, 20]), None));
+        inlet.address = "ma-machine".into();
+        assert!(matches!(inlet.ip(), (ip, Some(_)) if ip == local));
     }
 
     #[test]

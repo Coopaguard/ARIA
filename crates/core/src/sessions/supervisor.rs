@@ -14,13 +14,36 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::Core;
+use crate::permissions::Profile;
 use crate::providers::{AgentProvider, AgentSession, LaunchSpec, ProviderEvent};
 use crate::sessions::{ActivityStep, SessionId, SessionState, StepStatus};
+
+/// What a session kept ready was launched with. Fixed at launch — the model,
+/// the profile and the engine are flags — so a task is handed to it only when
+/// it would have been launched the same way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadyKey {
+    pub engine: &'static str,
+    pub model: Option<String>,
+    pub profile: Profile,
+}
+
+/// One process launched ahead, with nothing sent: no quota, 226 MB, and its
+/// MCP servers connected by the time a task comes (CLI §12, measured on
+/// 2026-11-27). Not in the registry, so nothing about it is published.
+struct Ready {
+    id: SessionId,
+    key: ReadyKey,
+}
 
 /// The running processes, by the core's own session id.
 #[derive(Default)]
 pub struct Supervisor {
     live: Mutex<HashMap<SessionId, Box<dyn AgentSession>>>,
+    /// Shared with the pumps, so one whose process dies clears it.
+    ready: Arc<Mutex<Option<Ready>>>,
+    /// A launch for the slot is under way; one at a time.
+    preparing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Supervisor {
@@ -43,13 +66,109 @@ impl Supervisor {
         // No check before the call since 2026-11-19: the launch is attempted,
         // and a CLI that is missing or refuses fails `provider.launch` below,
         // whose error goes back to the caller.
-        let profile = spec.profile;
-
+        //
         // The session is opened BEFORE the process, because the relay endpoint
         // is keyed on its id: the first thing the CLI may do is ask for
         // permission, and an endpoint minted after the launch would be minted
         // after the first call could arrive.
-        let id = core.open_session(title, Some(profile));
+        let id = core.open_session(title, Some(spec.profile));
+        self.start(core, provider, id, spec).await.inspect_err(|e| {
+            core.fail_session(id, format!("le lancement a échoué : {e}"));
+        })?;
+        Ok(id)
+    }
+
+    /// Hand a task to the session kept ready, if it was launched as this task
+    /// would be. It enters the registry now, under `title`, and is sent
+    /// `prompt`. `None` when there is none, or it does not fit; one that
+    /// does not fit is dropped, since what it was launched with is stale.
+    pub async fn take_ready(
+        &self,
+        core: &Arc<Core>,
+        key: &ReadyKey,
+        title: impl Into<String>,
+        prompt: &str,
+    ) -> Option<SessionId> {
+        let ready = self.ready.lock().unwrap().take()?;
+        if &ready.key != key || !self.is_live(ready.id) {
+            tracing::info!(?ready.key, ?key, "session prête écartée : lancée autrement");
+            self.discard(ready.id);
+            return None;
+        }
+        core.open_session_as(ready.id, title, Some(key.profile));
+        match self.send(ready.id, prompt).await {
+            Ok(()) => {
+                tracing::info!("tâche confiée à la session prête");
+                Some(ready.id)
+            }
+            Err(e) => {
+                // The process is gone: say so on the session, and let the
+                // caller launch cold.
+                tracing::warn!("la session prête ne répond plus : {e:#}");
+                self.discard(ready.id);
+                core.fail_session(ready.id, "la session prête ne répondait plus : relancée");
+                None
+            }
+        }
+    }
+
+    /// Launch a session ahead for the next ordinary task, unless one fitting
+    /// `key` is there or on its way. Nothing is sent to it.
+    pub async fn prepare(
+        &self,
+        core: &Arc<Core>,
+        provider: &dyn AgentProvider,
+        key: ReadyKey,
+        spec: LaunchSpec,
+    ) {
+        use std::sync::atomic::Ordering;
+        if self.ready.lock().unwrap().as_ref().is_some_and(|r| r.key == key) {
+            return;
+        }
+        if self.preparing.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.drop_ready();
+        let id = SessionId::new();
+        let spec = LaunchSpec { prompt: String::new(), ..spec };
+        match self.start(core, provider, id, spec).await {
+            Ok(()) => {
+                tracing::debug!(?key, "session prête lancée");
+                *self.ready.lock().unwrap() = Some(Ready { id, key });
+            }
+            Err(e) => tracing::warn!("la session prête n'a pas pu être lancée : {e:#}"),
+        }
+        self.preparing.store(false, Ordering::Release);
+    }
+
+    /// Kill the session kept ready, if any: `AudioMode::Off`, where ARIA is at
+    /// its minimum, or an engine or profile that changed.
+    pub fn drop_ready(&self) {
+        if let Some(ready) = self.ready.lock().unwrap().take() {
+            tracing::debug!("session prête arrêtée");
+            self.discard(ready.id);
+        }
+    }
+
+    /// Whether a session is kept ready.
+    pub fn has_ready(&self) -> bool {
+        self.ready.lock().unwrap().is_some()
+    }
+
+    /// Drop a process never handed a task: dropping its handle kills it.
+    fn discard(&self, id: SessionId) {
+        self.live.lock().unwrap().remove(&id);
+    }
+
+    /// Start the process of a session whose id is already minted.
+    async fn start(
+        &self,
+        core: &Arc<Core>,
+        provider: &dyn AgentProvider,
+        id: SessionId,
+        spec: LaunchSpec,
+    ) -> anyhow::Result<()> {
+        let profile = spec.profile;
         let token = core.session_routes().open(id);
 
         // What a launched session gets whatever asked for it, here rather than
@@ -113,16 +232,16 @@ impl Supervisor {
         let (session, mut events) = match provider.launch(spec).await {
             Ok(launched) => launched,
             Err(e) => {
-                // Do not leave a session in the list with no process behind it,
-                // nor an endpoint nobody will ever call.
+                // Do not leave an endpoint nobody will ever call. The caller
+                // marks the session, when there is one in the list.
                 core.session_routes().close(id);
-                core.fail_session(id, format!("le lancement a échoué : {e}"));
                 return Err(e);
             }
         };
         self.live.lock().unwrap().insert(id, session);
 
         let core = Arc::clone(core);
+        let ready = Arc::clone(&self.ready);
         tokio::spawn(async move {
             // The step still running, so a tool result can close it.
             //
@@ -133,7 +252,22 @@ impl Supervisor {
             let mut running: Option<ActivityStep> = None;
 
             while let Some(event) = events.recv().await {
+                // A session kept ready is not in the registry until it has a
+                // task: whatever it says before is nobody's.
+                if !core.sessions().iter().any(|s| s.id == id) {
+                    tracing::debug!("session prête : événement ignoré {event:?}");
+                    continue;
+                }
                 apply(&core, id, event, &mut running);
+            }
+
+            // A session kept ready that died is no longer ready.
+            {
+                let mut slot = ready.lock().unwrap();
+                if slot.as_ref().is_some_and(|r| r.id == id) {
+                    tracing::info!("la session prête s'est arrêtée");
+                    *slot = None;
+                }
             }
 
             // The channel closed: the process ended without a `result`.
@@ -155,7 +289,7 @@ impl Supervisor {
             core.abandon_permissions(id);
         });
 
-        Ok(id)
+        Ok(())
     }
 
     /// Say something to a running session. One process holds several turns.
@@ -212,8 +346,9 @@ impl Supervisor {
         self.live.lock().unwrap().contains_key(&id)
     }
 
+    /// The sessions with a process, the one kept ready not counted.
     pub fn live_count(&self) -> usize {
-        self.live.lock().unwrap().len()
+        self.live.lock().unwrap().len() - usize::from(self.has_ready())
     }
 }
 
@@ -334,5 +469,56 @@ fn apply(
         ProviderEvent::Unknown { raw } => {
             tracing::debug!("session {id}: unmodelled event {raw}")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::echo::Echo;
+
+    fn key(profile: Profile) -> ReadyKey {
+        ReadyKey { engine: crate::providers::echo::ID, model: None, profile }
+    }
+
+    /// Launched ahead, invisible until a task is handed to it; a task
+    /// launched otherwise does not get it, and it is dropped as stale.
+    #[tokio::test]
+    async fn a_session_kept_ready_is_unseen_until_it_has_a_task() {
+        let core = Core::new();
+        let supervisor = Supervisor::new();
+        supervisor
+            .prepare(&core, &Echo, key(Profile::Normal), LaunchSpec::default())
+            .await;
+        assert!(supervisor.has_ready());
+        assert_eq!(supervisor.live_count(), 0, "the ready one is not counted");
+        tokio::task::yield_now().await;
+        assert!(core.sessions().is_empty(), "nothing published before a task");
+
+        let taken = supervisor
+            .take_ready(&core, &key(Profile::Normal), "La météo", "quel temps fait-il ?")
+            .await
+            .expect("it fits");
+        assert!(!supervisor.has_ready());
+        let sessions = core.sessions();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!((sessions[0].id, sessions[0].title.as_str()), (taken, "La météo"));
+        assert_eq!(supervisor.live_count(), 1);
+
+        supervisor
+            .prepare(&core, &Echo, key(Profile::Normal), LaunchSpec::default())
+            .await;
+        assert!(
+            supervisor.take_ready(&core, &key(Profile::Plan), "Autre", "x").await.is_none(),
+            "launched under another profile"
+        );
+        assert!(!supervisor.has_ready(), "dropped as stale");
+
+        supervisor
+            .prepare(&core, &Echo, key(Profile::Normal), LaunchSpec::default())
+            .await;
+        supervisor.drop_ready();
+        assert!(!supervisor.has_ready());
+        assert_eq!(core.sessions().len(), 1);
     }
 }

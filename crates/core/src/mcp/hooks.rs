@@ -52,6 +52,12 @@ pub struct SecretAsk {
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct WebhookName {
+    /// What the user sees and hears: « Builds ».
+    pub name: String,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct HookSwitch {
     pub id: String,
     pub enabled: bool,
@@ -100,6 +106,17 @@ impl Relay {
         }
     }
 
+    #[tool(
+        name = "hook_run",
+        description = "Lance tout de suite un passage d'un hook actif (« vérifie mes mails ») et              rend son résultat. Attend la fin du passage."
+    )]
+    pub async fn hook_run(&self, Parameters(params): Parameters<HookId>) -> Result<CallToolResult, ErrorData> {
+        match self.core.hook_run_for_session(&params.id).await {
+            Ok(answer) => text(answer),
+            Err(e) => Ok(deny(&e.to_string())),
+        }
+    }
+
     #[tool(name = "hook_set_enabled", description = "Active ou coupe un hook déjà validé.")]
     pub async fn hook_set_enabled(
         &self,
@@ -124,6 +141,23 @@ impl Relay {
         match self.core.ask_secret(&params.hook, &params.name, &params.label).await {
             Ok(true) => text(format!("Le secret « {} » est enregistré.", params.name)),
             Ok(false) => Ok(deny("L'utilisateur a annulé : rien n'est enregistré.")),
+            Err(e) => Ok(deny(&e.to_string())),
+        }
+    }
+
+    #[tool(
+        name = "create_webhook",
+        description = "Crée un hook webhook pour un programme que l'utilisateur écrit lui-même              (n8n, un script à lui) : rend son adresse ; sa clé est affichée à l'utilisateur dans              l'onglet Hooks, jamais à toi."
+    )]
+    pub async fn create_webhook(
+        &self,
+        Parameters(params): Parameters<WebhookName>,
+    ) -> Result<CallToolResult, ErrorData> {
+        match self.core.hook_webhook_hand(&params.name) {
+            Ok((id, url)) => text(format!(
+                "Webhook « {id} » créé. Adresse : {}. Sa clé a été affichée à l'utilisateur dans                  l'onglet Hooks, une seule fois : tu ne la vois pas. Dis-lui de la copier, avec                  l'adresse, dans son programme, qui envoie POST avec l'en-tête Authorization:                  Bearer <clé>. Ses deux premiers envois sont son essai.",
+                url.as_deref().unwrap_or("l'entrée des hooks n'est pas ouverte")
+            )),
             Err(e) => Ok(deny(&e.to_string())),
         }
     }
