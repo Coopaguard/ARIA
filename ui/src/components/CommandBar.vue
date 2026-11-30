@@ -15,10 +15,12 @@
  * must never interrupt a task, so you can hand back to the keyboard while
  * Claude works and pick the orb up afterwards.
  */
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 
 import AttachmentChip from "./AttachmentChip.vue";
-import { attachFiles, detachFile, pendingAttachments } from "../lib/bridge";
+import { attachFiles, attachPaths, detachFile, pendingAttachments } from "../lib/bridge";
+import type { Joined } from "../lib/contract";
 import { store } from "../lib/store";
 
 const emit = defineEmits<{ send: [string]; toggleLeft: []; stop: [] }>();
@@ -29,15 +31,20 @@ const emit = defineEmits<{ send: [string]; toggleLeft: []; stop: [] }>();
  * ends out loud takes them too. So the chips are the store's, not this bar's.
  */
 const picking = ref(false);
-async function pick() {
-  if (picking.value) return;
-  picking.value = true;
+async function join(joining: Promise<Joined>) {
   try {
-    const joined = await attachFiles();
+    const joined = await joining;
     store.attachments = joined.pending;
     if (joined.refused.length) store.notice = joined.refused.join(" · ");
   } catch (e) {
     store.notice = String(e);
+  }
+}
+async function pick() {
+  if (picking.value) return;
+  picking.value = true;
+  try {
+    await join(attachFiles());
   } finally {
     picking.value = false;
   }
@@ -48,6 +55,30 @@ async function remove(id: string) {
 onMounted(async () => {
   store.attachments = await pendingAttachments();
 });
+
+/**
+ * Files dropped anywhere on the window join like the paperclip's
+ * (2026-11-30). Tauri takes the system's drop before the page sees it, so this
+ * is its event and not the DOM's `drop`, and it hands real paths. While files
+ * hover, the field lights up and says what letting go will do.
+ */
+const hovering = ref(false);
+let stopDrop: (() => void) | null = null;
+onMounted(async () => {
+  try {
+    stopDrop = await getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "enter" || payload.type === "over") hovering.value = true;
+      else if (payload.type === "leave") hovering.value = false;
+      else if (payload.type === "drop") {
+        hovering.value = false;
+        if (payload.paths.length) void join(attachPaths(payload.paths));
+      }
+    });
+  } catch {
+    // Vite alone, outside the application: nothing to drop into.
+  }
+});
+onBeforeUnmount(() => stopDrop?.());
 
 const draft = ref("");
 const box = ref<HTMLTextAreaElement | null>(null);
@@ -152,13 +183,13 @@ function send() {
       </div>
       <!-- Wrapped, because a <textarea> is a replaced element and takes no
            ::before: the ring of the visual rework is drawn on its frame. -->
-      <div class="field ring">
+      <div class="field ring" :class="{ dropping: hovering }">
         <textarea
           ref="box"
           v-model="draft"
           class="input"
           rows="1"
-          placeholder="Écris, ou parle."
+          :placeholder="hovering ? 'Lâche pour joindre.' : 'Écris, ou parle.'"
           @input="fit"
           @keydown.enter.exact.prevent="send"
         />
@@ -315,7 +346,8 @@ function send() {
   backdrop-filter: blur(8px);
   box-shadow: var(--glow-soft);
 }
-.field:focus-within {
+.field:focus-within,
+.field.dropping {
   box-shadow:
     -8px -6px 24px -12px rgba(63, 208, 255, 0.45),
     8px 8px 26px -12px rgba(123, 108, 255, 0.45),
@@ -328,6 +360,7 @@ function send() {
   background: var(--ring-soft);
 }
 .field.ring:focus-within::before,
+.field.ring.dropping::before,
 .menu.ring:hover::before {
   background: var(--ring-soft-on);
 }
