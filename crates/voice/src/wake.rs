@@ -238,8 +238,17 @@ impl Detector {
         }
         // Shared, never built here: one ONNX environment per process.
         let environment = crate::asr::environment()?;
+        // One thread, and no spinning (2026-12-01). This session runs every
+        // 80 ms for as long as ARIA is awake or asleep, and ORT's default — a
+        // pool of one thread per physical core, each spinning between runs —
+        // kept ten threads busy for a 250 KB model: 28 % of a 10-core i9, all
+        // the time, measured by `idle_cost`.
         let session = Session::builder(&environment)
             .map_err(|e| anyhow!("cannot build a session: {e}"))?
+            .with_intra_threads(1)
+            .map_err(|e| anyhow!("{e}"))?
+            .with_intra_op_spinning(false)
+            .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(path)
             .map_err(|e| anyhow!("cannot load {}: {e}", path.display()))?;
         let mut detector = Self {
@@ -614,6 +623,26 @@ mod tests {
         assert!(!woke);
         let p = detector.probability_of_ring().expect("inference");
         assert!((0.0..=1.0).contains(&p), "{p}");
+    }
+
+    /// The detector fed in real time, as the microphone feeds it, for fifteen
+    /// seconds: what it costs a machine that is only waiting for its name.
+    /// Measured from outside, on the test process (2026-12-01: 9 threads at
+    /// 58 % of a core each, in ARIA asleep).
+    ///
+    /// `cargo test -p aria-voice --lib wake::tests::idle_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "dure quinze secondes, se mesure de l'extérieur"]
+    fn idle_cost() {
+        let mut detector = Detector::load(&shipped(), &Settings::default()).expect("the shipped model");
+        println!("pid {}", std::process::id());
+        let started = std::time::Instant::now();
+        let mut next = started;
+        while started.elapsed() < std::time::Duration::from_secs(15) {
+            detector.push(&[0.0; 320]).unwrap();
+            next += std::time::Duration::from_millis(20);
+            std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+        }
     }
 
     /// One decision per 100 ms, whatever the size of the chunks handed in.

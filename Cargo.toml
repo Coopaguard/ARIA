@@ -12,7 +12,7 @@ resolver = "3"
 members = ["app", "crates/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"
 repository = "https://github.com/Coopaguard/ARIA"
@@ -57,3 +57,14 @@ strip = true
 # qu'on ne débogue pas — sont optimisées, une fois, puis mises en cache.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
+
+# Le 2026-11-30, `target/` pesait 268 Go, dont 260 en debug : chaque
+# bibliothèque y embarquait toutes ses informations de débogage (3 Go pour
+# `aria_lib.lib` seul), et cargo garde chaque version compilée. On ne garde
+# que les numéros de ligne, assez pour des traces de panique lisibles. Les
+# dépendances n'ont plus aucune information de débogage (ligne `debug = false`
+# ci-dessus). Un `cargo clean` de temps en temps reste nécessaire : cargo ne
+# supprime jamais les anciennes versions.
+[profile.dev]
+debug = "line-tables-only"

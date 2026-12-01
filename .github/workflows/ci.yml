@@ -53,6 +53,19 @@ jobs:
       - name: Typage et bundle du front
         run: npm --prefix ui run build
 
+      # `xn` compile les shaders Vulkan de la voix avec `glslc`, du SDK Vulkan
+      # (2026-12-01) : sans lui, `aria-voice` ne compile plus. Version et
+      # empreinte figées, depuis LunarG.
+      - name: SDK Vulkan
+        shell: bash
+        run: |
+          v=1.4.363.0
+          curl -sSfL -o "$RUNNER_TEMP/vulkansdk.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          echo "94a82d378f7a5e3e54c9db7d2fb7016af136e14ac0a18dbf0f2f67a36352d141  $RUNNER_TEMP/vulkansdk.exe" | sha256sum -c -
+          "$RUNNER_TEMP/vulkansdk.exe" --root "C:\\VulkanSDK\\$v" --accept-licenses --default-answer --confirm-command install
+          echo "C:\\VulkanSDK\\$v\\Bin" >> "$GITHUB_PATH"
+          echo "VULKAN_SDK=C:\\VulkanSDK\\$v" >> "$GITHUB_ENV"
+
       # Les tests `#[ignore]` restent ignorés : dix consomment le quota Claude
       # Code, six chargent des poids de modèle (voir AGENTS.md).
       #

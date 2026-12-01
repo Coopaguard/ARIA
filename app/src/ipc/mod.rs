@@ -224,11 +224,26 @@ pub fn set_config(
     // and the voice thread swaps Parakeet in or out on its own — see
     // `crate::pilot::start`.
     let local = aria_core::agent::local::find(&config.agent.engine).is_some();
+    // And when the deep search moves: its tool is in or out of the agent's
+    // list, which is fixed at launch. The thread is replayed into the new one.
     let restart_agent = config.agent.engine != previous.agent.engine
+        || config.memory.deep_search != previous.memory.deep_search
         || (local && (config.agent.local != previous.agent.local || config.gpu != previous.gpu));
     // The ear follows on its own: the voice thread sees Parakeet on the wrong
     // side of the switch and reloads it (`Engine::misplaced`).
     aria_voice::asr::set_gpu(aria_voice::gpu::wanted(config.gpu));
+    // And the voice, now rather than at the next start: off must free the
+    // card, and Phonon goes back to the processor.
+    if config.gpu != previous.gpu {
+        voice.reload();
+    }
+    // The same way for the build of Parakeet; the interruption is read at
+    // each frame.
+    aria_voice::asr::set_variant(config.listen.asr);
+    crate::voice::set_sensitivity(config.listen.interruption);
+    if config.memory.deep_search != previous.memory.deep_search {
+        crate::memory::set_deep_search(&app, &ipc.core, config.memory.deep_search);
+    }
 
     let path = crate::config::Config::path(&app).map_err(|e| e.to_string())?;
     if let Err(e) = config.save(&path) {

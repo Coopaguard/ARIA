@@ -71,7 +71,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 # MIT OR Apache-2.0, bâti sur `xn`. `default-features = false` : `cuda` veut
 # nvcc, `metal` et `vulkan` leurs propres chaînes, et le chemin qui compte est
 # le CPU. Mesuré : il compile sans CMake, contrairement au binaire de Kyutai.
-ptts = { version = "0.5", default-features = false, features = ["hf", "audio"] }
+ptts = { version = "0.5", default-features = false, features = ["hf", "audio", "vulkan"] }
 
 # Les poids viennent du Hub, et ARIA les y cherche elle-même : la 1.0 ne lit
 # aucune variable d'environnement, donc le cache et le jeton se posent à la

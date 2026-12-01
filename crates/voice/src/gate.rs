@@ -87,6 +87,11 @@ impl Segmenter {
         self.start.map(|_| self.quiet)
     }
 
+    /// Where the open segment began, in samples, or `None` when none is open.
+    pub fn open_from(&self) -> Option<usize> {
+        self.start.map(|frame| frame * FRAME)
+    }
+
     /// How many quiet frames it takes to close a segment.
     ///
     /// Derived from [`Calibration::silence_ms`], and read rather than

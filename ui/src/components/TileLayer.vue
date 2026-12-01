@@ -115,6 +115,7 @@ async function close(tile: Tile) {
   sending.value.delete(tile.uri);
   arrived.value.delete(tile.uri);
   missing.value.delete(tile.uri);
+  heights.value.delete(tile.uri);
   frames.delete(tile.uri);
   loads.delete(tile.uri);
   store.tiles = store.tiles.filter((held) => held.uri !== tile.uri);
@@ -264,6 +265,23 @@ const arrived = ref(new Set<string>());
 const missing = ref(new Set<string>());
 
 /**
+ * How tall each tile's content is, as its wrapper says (`tile.height`).
+ *
+ * Used beside a PDF only (2026-12-01): the caption took a fifth of the tile
+ * whatever it held — three lines over 250 px of nothing — and the document,
+ * the reason for the tile, got the rest. Now the caption is as tall as its
+ * text, up to a third of the tile, and the document takes everything else.
+ */
+const heights = ref(new Map<string, number>());
+
+/** The caption over a PDF: its text's height, a line before it has spoken. */
+function captionStyle(tile: Tile) {
+  if (!tile.documents.length) return {};
+  const h = heights.value.get(tile.uri) ?? 48;
+  return { flex: "0 0 auto", height: `${h}px`, maxHeight: "33%" };
+}
+
+/**
  * How long a tile may take to say it is there.
  *
  * Generous on purpose: this decides whether to show an error, and an error
@@ -346,7 +364,14 @@ function reply(uri: string, id: Rpc["id"], body: Record<string, unknown>) {
 async function onMessage(event: MessageEvent) {
   // The wrapper's own note, sent by every tile the core serves. Not JSON-RPC:
   // it is a fact about this frame, not a call.
-  if ((event.data as { aria?: string } | null)?.aria === "tile.arrived") {
+  const note = event.data as { aria?: string; h?: unknown } | null;
+  if (note?.aria === "tile.height") {
+    const from = sender(event.source);
+    if (!from || typeof note.h !== "number" || !Number.isFinite(note.h)) return;
+    heights.value = new Map(heights.value).set(from, Math.max(0, note.h));
+    return;
+  }
+  if (note?.aria === "tile.arrived") {
     const from = sender(event.source);
     if (!from) return;
     arrived.value = new Set(arrived.value).add(from);
@@ -521,7 +546,7 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
         :src="tile.source"
         :title="tile.title"
         sandbox="allow-scripts allow-same-origin"
-        :style="{ pointerEvents: dragging === tile.uri ? 'none' : undefined }"
+        :style="{ ...captionStyle(tile), pointerEvents: dragging === tile.uri ? 'none' : undefined }"
         @load="onFrameLoad(tile.uri)"
       ></iframe>
       <!-- Les PDF déclarés, cadrés par la FENÊTRE et sans `sandbox`.
@@ -535,7 +560,7 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
         v-for="doc in tile.documents"
         :key="doc"
         class="doc"
-        :src="doc"
+        :src="`${doc}#view=FitH`"
         :title="`${tile.title} — document`"
         :style="{ pointerEvents: dragging === tile.uri ? 'none' : undefined }"
       ></iframe>
@@ -751,9 +776,10 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
 }
 
 /* Le document prend la place : le contenu de la tuile n'est plus qu'une
-   légende au-dessus de lui. */
+   légende au-dessus de lui, haute de son texte (`captionStyle`), et le PDF
+   s'ouvre à la largeur de la tuile (`#view=FitH`) plutôt qu'en marge grise. */
 .tile iframe.doc {
-  flex: 4;
+  flex: 1;
   background: #fff;
 }
 

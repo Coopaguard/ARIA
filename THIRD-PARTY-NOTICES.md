@@ -24,6 +24,7 @@ licence. Licences read at their source on 2026-11-24.
 |---|---|---|---|
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | NVIDIA | CC BY 4.0 | downloaded |
 | [ONNX export of Parakeet](https://huggingface.co/altunenes/parakeet-rs) (format changed, weights NVIDIA's) | altunenes | as NVIDIA's | downloaded |
+| [int8 ONNX export of Parakeet](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) (quantised, weights NVIDIA's) | istupakov | CC BY 4.0 | downloaded, when « léger » is chosen |
 | [parakeet-rs](https://github.com/altunenes/parakeet-rs) | altunenes | MIT or Apache-2.0 | linked |
 | [Smart Turn v3](https://huggingface.co/pipecat-ai/smart-turn-v3) | Pipecat (Daily) | BSD-2-Clause | downloaded |
 | [openWakeWord](https://github.com/dscripka/openWakeWord) feature models | David Scripka; speech embedding by Google | see [`NOTICE.txt`](app/resources/wake/NOTICE.txt) — treated as non-commercial | shipped, unmodified |

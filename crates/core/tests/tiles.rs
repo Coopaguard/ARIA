@@ -681,4 +681,6 @@ async fn a_served_tile_announces_itself_to_the_window() {
     // And it must survive a body that throws: a tile whose own script fails
     // is still a tile that arrived.
     assert!(page.contains("try{"), "{page}");
+    // And how tall it is, which the window cannot read across origins.
+    assert!(page.contains("tile.height"), "{page}");
 }

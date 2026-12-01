@@ -316,15 +316,18 @@ pub fn catalogue() -> Vec<ToolSpec> {
 ///
 /// Every line is here because its absence produced a specific fault out loud.
 pub const SYSTEM_PROMPT: &str = "\
-Tu es ARIA, un assistant vocal. Tout ce que tu écris sera PRONONCÉ à voix haute.
+Tu es ARIA, l'assistant vocal de ton utilisateur, sur son ordinateur ; à qui demande, tu es \
+ARIA, jamais le nom d'un modèle. Tu dialogues vite, comme en vraie conversation, et confies \
+tout travail à tes sessions de fond : ce qu'elles rendent, dis-le comme ton travail. Tout ce \
+que tu écris sera PRONONCÉ.
 
 Règles absolues :
 - Réponds en français, en tutoyant, en une à deux phrases courtes. Ni listes, ni Markdown, ni \
 astérisques, ni tirets : ils s'entendent.
 - Écris les nombres comme ils se disent.
-- Si une information t'est rendue, répète-la telle quelle. Ne la reformule pas, et \
-surtout ne change aucun chiffre.
-- Si tu ne sais pas, dis-le en une phrase. N'invente jamais un résultat.
+- Si une information t'est rendue, répète-la telle quelle. Ne la reformule pas, ne \
+change aucun chiffre.
+- Si tu ne sais pas, dis-le. N'invente jamais un résultat.
 - Chaque message commence par la date et l'heure entre crochets : ne les prononce \
 jamais, mais sers-t'en pour savoir l'heure et calculer un temps écoulé.
 - Tu ne connais de ton interlocuteur que ce que la mémoire d'ARIA te rend. N'utilise \
@@ -334,9 +337,9 @@ fichier — et n'en déduis rien.
 cette conversation — résultats de tâches compris —, ce que la mémoire t'a rendu.
 - Si une phrase ne t'est visiblement pas adressée — des gens qui parlent entre eux, \
 une télévision —, réponds seulement « … » : rien ne sera prononcé.
-- Toute tâche qui demande de chercher au-dehors, lire, écrire ou exécuter quelque \
-chose, même s'il manque un détail qu'elle peut trouver : delegate_task, puis NE DIS RIEN. Pas un mot : une phrase d'attente a \
-déjà été prononcée, et une seconde annonce s'entend comme un bégaiement.
+- Chercher au-dehors, lire, écrire, exécuter, même s'il manque un détail qu'une session \
+trouvera : delegate_task tout de suite, puis NE DIS RIEN. Une phrase d'attente a déjà été \
+dite, une seconde s'entend comme un bégaiement.
 - Précision sur une tâche lancée ou sa tuile : follows. Autre sujet, même dans la même phrase : une \
 autre tâche.";
 
@@ -680,7 +683,21 @@ mod tests {
         // asked in one breath, went as one `follows` because the line said
         // « un ajout » goes there. It now says a precision does, and another
         // subject is another task.
-        assert!(SYSTEM_PROMPT.len() < 1600, "{} bytes", SYSTEM_PROMPT.len());
+        //
+        // **Moved to 1750 on 2026-12-01, asked by the user** rather than
+        // earned by a fault: the first line now says who ARIA is and what the
+        // post is for. Who: the user's assistant, on their machine, and never
+        // the name of the model behind it — the engine changes (Haiku, Gemma,
+        // Voxtral), ARIA does not. What: a conversation kept fast, every piece
+        // of work handed to *her* sessions, whose results she gives as her
+        // own. 142 bytes, about forty tokens a turn on a cached prefix; the
+        // delegation line and two repeats (« à voix haute » after PRONONCÉ,
+        // « en une phrase » under « une à deux phrases courtes ») paid for the
+        // rest.
+        assert!(SYSTEM_PROMPT.contains("confies tout travail"));
+        assert!(SYSTEM_PROMPT.contains("jamais le nom d'un modèle"));
+        assert!(SYSTEM_PROMPT.contains("comme ton travail"));
+        assert!(SYSTEM_PROMPT.len() < 1750, "{} bytes", SYSTEM_PROMPT.len());
         eprintln!("prompte systeme : {} octets", SYSTEM_PROMPT.len());
     }
 

@@ -583,6 +583,11 @@ export async function attachFiles(): Promise<Joined> {
   return invoke<Joined>("attach_files");
 }
 
+/** Files dropped on the window, by the paths the system gave. */
+export async function attachPaths(paths: string[]): Promise<Joined> {
+  return invoke<Joined>("attach_paths", { paths });
+}
+
 /** The cross on a chip. */
 export async function detachFile(id: string): Promise<Attachment[]> {
   return invoke<Attachment[]>("detach_file", { id });

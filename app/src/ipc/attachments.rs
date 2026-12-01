@@ -1,5 +1,7 @@
 //! Files joined to the next turn, and the screen ask.
 
+use std::path::PathBuf;
+
 use aria_core::attachments::Shown;
 use serde::Serialize;
 use tauri::State;
@@ -26,6 +28,18 @@ pub async fn attach_files(
         .await
         .unwrap_or_default();
     let paths: Vec<_> = picked.iter().map(|f| f.path().to_path_buf()).collect();
+    join(&ipc, paths).await
+}
+
+/// Files dropped on the window. The paths come from the system's drop, which
+/// the webview hands over as `tauri://drag-drop`; the core reads them as it
+/// reads the picker's, and refuses a folder the same way.
+#[tauri::command]
+pub async fn attach_paths(ipc: State<'_, Ipc>, paths: Vec<PathBuf>) -> Result<Joined, String> {
+    join(&ipc, paths).await
+}
+
+async fn join(ipc: &Ipc, paths: Vec<PathBuf>) -> Result<Joined, String> {
     let core = std::sync::Arc::clone(&ipc.core);
     // Read off the runtime: a PDF is ten megabytes.
     let refused = tauri::async_runtime::spawn_blocking(move || core.attach_files(&paths))

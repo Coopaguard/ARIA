@@ -10,19 +10,70 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+/// Which build of Parakeet the ear loads.
+///
+/// The same model in two precisions, chosen in the settings (2026-12-01): the
+/// full one is 2.5 GB on disk and in memory, too much for a modest machine; the
+/// int8 one is 670 MB. Each has **its own folder**, so switching back costs no
+/// download and an existing install is never touched.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Variant {
+    /// fp32, from `altunenes/parakeet-rs`.
+    #[default]
+    Full,
+    /// int8, from `istupakov/parakeet-tdt-0.6b-v3-onnx` (CC-BY-4.0), whose file
+    /// names `parakeet-rs` already looks for.
+    Int8,
+}
+
+impl Variant {
+    /// The folder under the models root. The full one's name is decision 104's
+    /// and must never change.
+    pub fn folder(self) -> &'static str {
+        match self {
+            Variant::Full => "parakeet-tdt-0.6b-v3",
+            Variant::Int8 => "parakeet-tdt-0.6b-v3-int8",
+        }
+    }
+
+    /// The file whose presence says the model is there.
+    pub fn encoder(self) -> &'static str {
+        match self {
+            Variant::Full => "encoder-model.onnx",
+            Variant::Int8 => "encoder-model.int8.onnx",
+        }
+    }
+}
+
+static VARIANT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Which build the next [`load`] reads. Process-wide, like [`set_gpu`], and for
+/// the same reason: the voice thread sees the change and reloads.
+pub fn set_variant(variant: Variant) {
+    VARIANT.store(variant as u8, Ordering::Relaxed);
+}
+
+pub fn variant() -> Variant {
+    match VARIANT.load(Ordering::Relaxed) {
+        1 => Variant::Int8,
+        _ => Variant::Full,
+    }
+}
+
 /// Where the model lives — outside the repository, because it is 2.4 GB and it
 /// is not ours. `ARIA_ASR_MODEL` overrides it.
 pub fn default_model_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("ARIA_ASR_MODEL") {
         return PathBuf::from(dir);
     }
-    crate::models_root().join("parakeet-tdt-0.6b-v3")
+    crate::models_root().join(variant().folder())
 }
 
 /// Loads the TDT model, with the message that says what to download when it is
 /// not there — the failure a newcomer hits first.
 pub fn load(dir: &Path) -> Result<ParakeetTDT> {
-    if !dir.join("encoder-model.onnx").is_file() {
+    if !dir.join("encoder-model.onnx").is_file() && !dir.join("encoder-model.int8.onnx").is_file() {
         bail!(
             "no model in {}\n\
              Expected: encoder-model.onnx, encoder-model.onnx.data, \
@@ -36,14 +87,20 @@ pub fn load(dir: &Path) -> Result<ParakeetTDT> {
     // the configure hook (decision 131): `parakeet-rs` registers OpenVINO on
     // its default device, the CPU, and every provider without
     // `error_on_failure`. The stack is the loaded runtime's — `runtime.rs`.
-    let mut config = ExecutionConfig::new()
-        .with_environment(environment()?)
-        .with_execution_provider(ExecutionProvider::Cpu);
+    //
+    // And no spinning, wherever it runs (2026-12-01): ORT's threads otherwise
+    // keep a core each busy between runs — see `wake::Detector::load`.
     let stack = crate::runtime::stack();
     let on_card = gpu && crate::runtime::ready();
+    let config = ExecutionConfig::new()
+        .with_environment(environment()?)
+        .with_execution_provider(ExecutionProvider::Cpu)
+        .with_custom_configure(move |builder| {
+            let builder = builder.with_intra_op_spinning(false)?;
+            if on_card { crate::runtime::register(builder, stack) } else { Ok(builder) }
+        });
     let mut device = "le processeur".to_string();
     if on_card {
-        config = config.with_custom_configure(move |builder| crate::runtime::register(builder, stack));
         device = format!("la carte graphique ({stack:?})");
     }
     let started = std::time::Instant::now();
@@ -57,7 +114,8 @@ pub fn load(dir: &Path) -> Result<ParakeetTDT> {
             device = "le processeur, la carte l'ayant refusé".to_string();
             let cpu = ExecutionConfig::new()
                 .with_environment(environment()?)
-                .with_execution_provider(ExecutionProvider::Cpu);
+                .with_execution_provider(ExecutionProvider::Cpu)
+                .with_custom_configure(|builder| Ok(builder.with_intra_op_spinning(false)?));
             ParakeetTDT::from_pretrained(dir, Some(cpu))
                 .map_err(|e| anyhow!("loading the model failed: {e}"))?
         }

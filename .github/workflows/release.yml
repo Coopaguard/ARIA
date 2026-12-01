@@ -132,6 +132,19 @@ jobs:
       - run: npm ci
       - run: npm --prefix ui ci
 
+      # La même étape que dans `ci.yml` : `glslc` compile les shaders Vulkan de
+      # la voix. Seule la compilation en a besoin ; à l'exécution, le pilote de
+      # la carte fournit Vulkan, et sans lui la voix reste sur le processeur.
+      - name: SDK Vulkan
+        shell: bash
+        run: |
+          v=1.4.363.0
+          curl -sSfL -o "$RUNNER_TEMP/vulkansdk.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          echo "94a82d378f7a5e3e54c9db7d2fb7016af136e14ac0a18dbf0f2f67a36352d141  $RUNNER_TEMP/vulkansdk.exe" | sha256sum -c -
+          "$RUNNER_TEMP/vulkansdk.exe" --root "C:\\VulkanSDK\\$v" --accept-licenses --default-answer --confirm-command install
+          echo "C:\\VulkanSDK\\$v\\Bin" >> "$GITHUB_PATH"
+          echo "VULKAN_SDK=C:\\VulkanSDK\\$v" >> "$GITHUB_ENV"
+
       - name: Construire et déposer l'installeur
         uses: tauri-apps/tauri-action@v1
         env:

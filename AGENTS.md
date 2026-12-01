@@ -54,6 +54,10 @@ cargo test -p aria-voice --lib speed   -- --ignored --nocapture   # audio second
 cargo test -p aria-memory -- --ignored --nocapture                # real recall, in French
 ```
 
+**The Vulkan SDK is needed to build** (`winget install KhronosGroup.VulkanSDK`): `glslc` compiles the voice's
+shaders, and Phonon runs on the card through Vulkan when the GPU switch is on. Only the build needs it; a machine
+without Vulkan speaks from the processor.
+
 **Two build settings that matter.** `.cargo/config.toml` sets `target-cpu=x86-64-v3`: `xn` picks its SIMD kernels at
 compile time, and without it speech is produced at half real time. The price is Haswell (2013) or Zen (2017) at
 least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI. And
@@ -97,7 +101,7 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   raises no card for it. The capture is shown as a joined file.
 - Joined files wait in the core and leave with the next turn, typed or spoken. Text is pasted, images and PDFs go as
   blocks to Claude Code, anything else goes as its path, for a session to open.
-- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, the screen tool 170, system prompt 1600.
+- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, the screen tool 170, system prompt 1750.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.
 

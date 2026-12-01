@@ -266,8 +266,21 @@ pub const HOST_ORIGINS: &[&str] = &[
 ///
 /// Deliberately not JSON-RPC: it is a fact about this frame, not a call, and
 /// giving it an id would invite someone to answer it.
+///
+/// # And how tall it is
+///
+/// A second note, `tile.height`, each time the content changes size: the
+/// height of what the body holds, not of the frame. The window cannot read it
+/// across origins, and needs it beside a PDF (2026-12-01): the caption was
+/// given a fifth of the tile whatever it said, three lines over 250 px of
+/// nothing. Measured on a range over the body's contents, because the body
+/// itself is as tall as the frame once the frame is taller.
 const ARRIVED: &str = "<script>try{parent.postMessage(\
-    {aria:\"tile.arrived\"},\"*\")}catch(e){}</script>";
+    {aria:\"tile.arrived\"},\"*\")}catch(e){}\
+    try{var b=document.body,r=document.createRange(),s=function(){r.selectNodeContents(b);\
+    var p=parseFloat(getComputedStyle(b).paddingBottom)||0;\
+    parent.postMessage({aria:\"tile.height\",h:Math.ceil(r.getBoundingClientRect().bottom+scrollY+p)},\"*\")};\
+    new ResizeObserver(s).observe(b);addEventListener(\"load\",s)}catch(e){}</script>";
 
 /// The few characters that must not reach an attribute or a tag.
 ///

@@ -31,7 +31,7 @@
 //!
 //! | Signal | Where | When |
 //! |---|---|---|
-//! | unexplained energy on the microphone | [`super::Barge`], on the capture thread | within [`aria_voice::echo::BARGE_FRAMES`] of the first syllable |
+//! | unexplained voiced energy on the microphone | [`super::Barge`], on the capture thread | 60 to 300 ms into the first syllable, per [`super::Sensitivity`] |
 //! | a transcript at the next pause | [`watch_for_barge_in`], below | certain, and late |
 //!
 //! The fast one cuts directly, because it already holds the [`Silencer`]. The
@@ -156,6 +156,9 @@ enum Told {
     Event(Event, Option<u64>),
     /// The settings changed the voice.
     Retune(Setting),
+    /// The same voice, loaded again: the GPU switch moved, and the voice
+    /// follows it onto the card or off it.
+    Reload,
     /// A voice opened on another thread, for this setting.
     Opened(Setting, anyhow::Result<Box<dyn Voice>>),
 }
@@ -180,6 +183,15 @@ impl Retuner {
                 let _ = tx.send(Told::Retune(setting));
             }
             None => tracing::warn!("aucune voix en marche : le changement attendra le redémarrage"),
+        }
+    }
+
+    /// Load the voice again, where `aria_voice::asr::gpu` now says (2026-12-01):
+    /// GPU off frees the card at once — for a game, say — rather than at the
+    /// next start. The old voice speaks until the new one is in.
+    pub fn reload(&self) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Told::Reload);
         }
     }
 }
@@ -353,6 +365,7 @@ impl Speech {
             match rx.recv_timeout(SETTLE_POLL) {
                 Ok(Told::Event(event, generation)) => self.event(event, generation),
                 Ok(Told::Retune(setting)) => self.retune(setting),
+                Ok(Told::Reload) => self.load(self.wanted.clone()),
                 Ok(Told::Opened(setting, voice)) => self.opened(setting, voice),
                 // Nothing to say: the moment to notice the last sentence has
                 // finished playing. See [`SETTLE_POLL`].
@@ -434,6 +447,11 @@ impl Speech {
             }
         }
         tracing::info!("modèle de voix remplacé : chargement en arrière-plan");
+        self.load(setting);
+    }
+
+    /// Open `setting` on its own thread; [`Speech::opened`] swaps it in.
+    fn load(&mut self, setting: Setting) {
         let tx = self.tx.clone();
         let _ = std::thread::Builder::new()
             .name("aria-voice-load".into())

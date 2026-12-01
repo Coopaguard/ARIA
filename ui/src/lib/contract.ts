@@ -288,11 +288,21 @@ export interface Config {
   voice: VoiceSetting;
   /** Where other programs post hook news: 127.0.0.1 unless opened to the network. Read at start. */
   hooks: { network: boolean; address: string };
+  /** Which Parakeet, and how long a voice must last to cut ARIA off. Both apply at once. */
+  listen: { asr: AsrVariant; interruption: Sensitivity };
+  /** The memory's deep search: off drops its vectoriser, about a gigabyte. */
+  memory: { deep_search: boolean };
   /** Per input device, keyed by its identifier. */
   calibration: Record<string, Calibration>;
   /** The first-run screen has been through (T12). False on a fresh install. */
   welcomed: boolean;
 }
+
+/** `aria_voice::asr::Variant`: the full Parakeet, or its int8 build. */
+export type AsrVariant = "full" | "int8";
+
+/** `crate::voice::Sensitivity`: how readily ARIA lets herself be cut off. */
+export type Sensitivity = "low" | "normal" | "high";
 
 /** A maker's compute stack, or DirectML which runs on any card. */
 export type GpuStack = "cuda" | "rocm" | "oneapi" | "directml";

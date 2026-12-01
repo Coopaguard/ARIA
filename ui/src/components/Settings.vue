@@ -80,6 +80,8 @@ import {
   type PhononVoice,
   type ProviderInfo,
   type VoiceEngine,
+  type AsrVariant,
+  type Sensitivity,
 } from "../lib/contract";
 import { store } from "../lib/store";
 import { checkUpdate, update } from "../lib/update";
@@ -261,6 +263,16 @@ const AGENT_KINDS: { kind: AgentKind; label: string }[] = [
   { kind: "local", label: "modèle vocal local" },
 ];
 const kindOf = (k: EngineKind): AgentKind => (k === "local" ? "local" : "cli");
+
+const SENSITIVITIES: { value: Sensitivity; label: string }[] = [
+  { value: "low", label: "faible" },
+  { value: "normal", label: "normale" },
+  { value: "high", label: "forte" },
+];
+const ASR_VARIANTS: { value: AsrVariant; label: string }[] = [
+  { value: "full", label: "complet" },
+  { value: "int8", label: "léger" },
+];
 function agentChoices(kind: AgentKind): EngineChoice[] {
   return (engineList.value?.voice.choices ?? []).filter((c) => kindOf(c.kind) === kind);
 }
@@ -828,8 +840,9 @@ async function save() {
           <div class="lbl">
             <div class="n">Calcul sur la carte graphique</div>
             <div class="d">
-              ARIA est plus rapide sur la carte graphique. Décoche pour la
-              laisser libre, pendant un jeu par exemple : ARIA sera plus lente.
+              ARIA est plus rapide sur la carte graphique, pour écouter comme
+              pour parler. Décoche pour la laisser libre, pendant un jeu par
+              exemple : ARIA sera plus lente.
               <template v-if="cardLine"><br /><b>{{ cardLine }}</b></template>
               <template
                 v-if="card && !card.installed && DOWNLOAD_SIZE[card.runs] && card.loaded !== card.runs"
@@ -1203,6 +1216,56 @@ async function save() {
           </div>
         </div>
 
+        <!-- 2026-12-01: three voiced frames in a row cut ARIA off, and a
+             headset brushing a cheek made them. `crate::voice::Sensitivity`. -->
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">Sensibilité de l'interruption</div>
+            <div class="d">
+              À quel point ARIA se tait quand tu lui parles dessus. <b>Faible</b>
+              ignore les frottements du micro, mais il faut parler un peu plus
+              longtemps pour la couper.
+            </div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Sensibilité de l'interruption">
+            <button
+              v-for="s in SENSITIVITIES"
+              :key="s.value"
+              role="radio"
+              :aria-checked="draft.listen.interruption === s.value"
+              :data-on="draft.listen.interruption === s.value ? '1' : '0'"
+              @click="draft.listen.interruption = s.value; save()"
+            >
+              {{ s.label }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Parakeet only transcribes for a CLI: a local model hears the
+             audio itself, and nothing here would change. -->
+        <div v-if="agentKind === 'cli'" class="srow">
+          <div class="lbl">
+            <div class="n">Modèle de transcription</div>
+            <div class="d">
+              <b>Complet</b> : le plus précis, 2,5 Go de mémoire.
+              <b>Léger</b> : 670 Mo, pour un ordinateur modeste, un peu moins
+              précis. Téléchargé une fois, puis chargé aussitôt.
+            </div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Modèle de transcription">
+            <button
+              v-for="v in ASR_VARIANTS"
+              :key="v.value"
+              role="radio"
+              :aria-checked="draft.listen.asr === v.value"
+              :data-on="draft.listen.asr === v.value ? '1' : '0'"
+              @click="draft.listen.asr = v.value; save()"
+            >
+              {{ v.label }}
+            </button>
+          </div>
+        </div>
+
         </template>
 
         <template v-if="full">
@@ -1369,6 +1432,25 @@ async function save() {
             :aria-checked="draft.unload_audio_on_sleep"
             aria-label="Décharger les modèles audio en veille"
             @click="draft.unload_audio_on_sleep = !draft.unload_audio_on_sleep; save()"
+          />
+        </div>
+
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">Recherche approfondie dans la mémoire</div>
+            <div class="d">
+              ARIA retrouve ses souvenirs par le sens, pas seulement par les
+              mots. Décoche pour libérer environ 1 Go de mémoire : elle
+              cherchera par mots seulement.
+            </div>
+          </div>
+          <button
+            class="sw"
+            role="switch"
+            :data-on="draft.memory.deep_search ? '1' : '0'"
+            :aria-checked="draft.memory.deep_search"
+            aria-label="Recherche approfondie dans la mémoire"
+            @click="draft.memory.deep_search = !draft.memory.deep_search; save()"
           />
         </div>
 
