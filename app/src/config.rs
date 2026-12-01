@@ -68,8 +68,8 @@ pub struct Config {
     /// - **the microphone's transcription**: Parakeet on DirectML, through
     ///   `aria_voice::asr::set_gpu`. Smart Turn stays on the processor, its
     ///   model is the `-cpu` build;
-    /// - **the voice**, Phonon on Vulkan (2026-12-01), read when the voice
-    ///   loads — at start-up, not when the switch is flipped.
+    /// - **the voice**, Phonon on Vulkan (2026-12-01), reloaded when the switch
+    ///   moves: off, it speaks from the processor.
     ///
     /// Pocket-tts (Kyutai, suspended) is **not** covered: the fork binds the
     /// model to the CPU. See epic 10.

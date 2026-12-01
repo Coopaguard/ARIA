@@ -842,7 +842,7 @@ async function save() {
             <div class="d">
               ARIA est plus rapide sur la carte graphique, pour écouter comme
               pour parler. Décoche pour la laisser libre, pendant un jeu par
-              exemple : ARIA sera plus lente. La voix suit au prochain démarrage.
+              exemple : ARIA sera plus lente.
               <template v-if="cardLine"><br /><b>{{ cardLine }}</b></template>
               <template
                 v-if="card && !card.installed && DOWNLOAD_SIZE[card.runs] && card.loaded !== card.runs"

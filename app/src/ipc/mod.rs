@@ -232,6 +232,11 @@ pub fn set_config(
     // The ear follows on its own: the voice thread sees Parakeet on the wrong
     // side of the switch and reloads it (`Engine::misplaced`).
     aria_voice::asr::set_gpu(aria_voice::gpu::wanted(config.gpu));
+    // And the voice, now rather than at the next start: off must free the
+    // card, and Phonon goes back to the processor.
+    if config.gpu != previous.gpu {
+        voice.reload();
+    }
     // The same way for the build of Parakeet; the interruption is read at
     // each frame.
     aria_voice::asr::set_variant(config.listen.asr);
