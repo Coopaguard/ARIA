@@ -58,5 +58,6 @@ what is already known; delete both when the task is done.
 - [ ] [GPU: AMD and macOS](todos/gpu.md)
 - [ ] Run `cargo fmt --check` and clippy in CI, once the code passes them
 - [ ] Shorten the CI: 2 h 11 without a cache, measured on 2026-11-23
-- [ ] Measure the cost of permanent listening: the whole turn is transcribed again at each pause, so a long turn is quadratic
+- [ ] Measure the cost of a long turn: the whole turn is transcribed again at each pause, so it is quadratic. Idle
+  listening is measured by `wake::tests::idle_cost` (0.3 % of a 10-core i9 on 2026-12-01)
 - [ ] Remove or write the two modules left empty: `orchestrator/`, `actions/`

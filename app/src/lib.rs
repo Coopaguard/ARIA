@@ -143,8 +143,8 @@ pub fn run() {
                 history::attach(&handle, &core);
                 // And its vectoriser, on a thread nobody waits for — decision
                 // 97, which corrected decision 83: an optional model must never
-                // gate the voice.
-                memory::spawn_vectoriser(&handle, Arc::clone(&core));
+                // gate the voice. Not at all when the deep search is off.
+                memory::set_deep_search(&handle, &core, settings.memory.deep_search);
                 // The two `AGENTS.md`, created if they are not there yet.
                 // After the memory and for the same reason it is here at all:
                 // `~` is Tauri's to resolve, and the core only ever receives
@@ -179,6 +179,12 @@ pub fn run() {
                 // coming back. The slow half of the echo defence — see
                 // `aria_voice::echo::SpokenLog`.
                 let spoken = Arc::new(aria_voice::echo::SpokenLog::new());
+                // Before either thread loads a model: Parakeet and the voice
+                // both go on the card or not by this switch, and Parakeet in
+                // the build chosen.
+                aria_voice::asr::set_gpu(aria_voice::gpu::wanted(settings.gpu));
+                aria_voice::asr::set_variant(settings.listen.asr);
+                voice::set_sensitivity(settings.listen.interruption);
                 let retuner = if settings.voice.enabled {
                     voice::speaking::spawn(
                         Arc::clone(&core),
@@ -199,8 +205,6 @@ pub fn run() {
                 // that hears must not load Parakeet only to drop it once the
                 // pilot starts (epic 10).
                 core.set_ear(pilot::ear_for(&settings.agent.engine));
-                // Same reason: Parakeet is loaded once, on the right device.
-                aria_voice::asr::set_gpu(aria_voice::gpu::wanted(settings.gpu));
                 voice::spawn(
                     Arc::clone(&core),
                     settings.calibration_for(&device),

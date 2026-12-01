@@ -69,7 +69,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use ptts::preprocess::Lang;
-use ptts::synth::Synth;
+use ptts::synth::{DeviceKind, Synth};
 
 use super::{Utterance, Voice};
 use crate::runtime::Archive;
@@ -450,15 +450,31 @@ impl PhononVoice {
         let fetched = started.elapsed();
 
         let loading = Instant::now();
-        let mut synth = Synth::builder(
-            ptts::checkpoint::read_config(&config)
-                .map_err(|e| anyhow!("config illisible : {e}"))?,
-            &weights,
-            normalize(&setup.language),
-        )
-        .tokenizer_file(&tokenizer)
-        .build()
-        .map_err(|e| anyhow!("le modèle Phonon ne charge pas : {e}"))?;
+        let build = |device: DeviceKind| {
+            Synth::builder(
+                ptts::checkpoint::read_config(&config)
+                    .map_err(|e| anyhow!("config illisible : {e}"))?,
+                &weights,
+                normalize(&setup.language),
+            )
+            .tokenizer_file(&tokenizer)
+            .device(device)
+            .build()
+            .map_err(|e| anyhow!("le modèle Phonon ne charge pas : {e}"))
+        };
+        // On the card through Vulkan when the GPU switch is on (2026-12-01),
+        // which any maker's driver provides. Measured on an RTX 5070: the
+        // first sound in 19 ms instead of 74, and 19 times real time instead
+        // of 3, for the same audio. A machine without Vulkan, or a card that
+        // refuses, speaks from the processor as before: slower beats mute.
+        let mut synth = if crate::asr::gpu() {
+            build(DeviceKind::Vulkan).or_else(|e| {
+                tracing::warn!("Vulkan refuse Phonon, la voix reste sur le processeur : {e:#}");
+                build(DeviceKind::Cpu)
+            })?
+        } else {
+            build(DeviceKind::Cpu)?
+        };
 
         let (path, voice) = voice_file(&client, chosen, &setup.voice)?;
         register(&mut synth, &path, &voice)?;
@@ -659,6 +675,54 @@ mod tests {
         assert!(voice.name().contains("Noémie"), "{}", voice.name());
         let said = voice.speak("Bonjour, je suis Aria.").expect("speaks");
         assert!(said.samples.len() as u32 > said.sample_rate / 2);
+    }
+
+    /// The same sentences on the processor, then on the card: the first sound
+    /// and the speed, and the audio compared so a fast device that speaks
+    /// wrong is seen. Measured on 2026-12-01 on an RTX 5070 against a 10-core
+    /// i9: first sound 74 → 19 ms, 3 → 19 times real time, same 35.5 s of
+    /// audio.
+    ///
+    /// `cargo test -p aria-voice --lib phonon::tests::card_against_processor -- --ignored --nocapture`
+    #[test]
+    #[ignore = "loads the French model twice"]
+    fn card_against_processor() {
+        let phrases = [
+            "D'accord, je regarde ça tout de suite.",
+            "Il fera beau demain à Lyon, avec dix-huit degrés l'après-midi et un peu de vent.",
+            "J'ai trouvé trois séances ce soir : à vingt heures, vingt heures trente et vingt-deux heures.",
+            "Oui.",
+        ];
+        let mut heard = Vec::new();
+        for gpu in [false, true] {
+            crate::asr::set_gpu(gpu);
+            let setup = Setup { model: String::new(), voice: String::new(), language: "fr".into() };
+            let voice = PhononVoice::open(&setup).expect("opens");
+            voice.stream("Bonjour.", &mut |_| Ok(())).expect("warm-up");
+            let (mut first, mut audio, mut compute) = (0f64, 0f64, 0f64);
+            for phrase in phrases {
+                let started = Instant::now();
+                let mut at = None;
+                voice
+                    .stream(phrase, &mut |u| {
+                        at.get_or_insert(started.elapsed());
+                        audio += u.samples.len() as f64 / u.sample_rate as f64;
+                        Ok(())
+                    })
+                    .expect("speaks");
+                first += at.expect("a first piece").as_secs_f64();
+                compute += started.elapsed().as_secs_f64();
+            }
+            println!(
+                "{} : premier son {:.0} ms, {:.1} fois le temps réel, {:.1} s d'audio",
+                voice.synth.lock().unwrap().device_name(),
+                first / phrases.len() as f64 * 1000.0,
+                audio / compute,
+                audio
+            );
+            heard.push(audio);
+        }
+        assert!((heard[0] - heard[1]).abs() < 0.5, "les deux ne disent pas la même chose : {heard:?}");
     }
 
     /// Outside French, the default is the open model nobody has to accept.

@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use aria_core::store::{Memory, Root};
 use aria_core::Core;
@@ -79,6 +80,30 @@ pub fn attach(app: &AppHandle, core: &Core) {
     }
 }
 
+/// Whether the deep search is wanted, read by the loading thread before it
+/// attaches: switched off while the model loads, it is dropped, not attached.
+static DEEP_SEARCH: AtomicBool = AtomicBool::new(false);
+
+/// Switch the deep search on or off, now (2026-12-01).
+///
+/// Off drops the vectoriser — about a gigabyte of memory, and the forward
+/// passes each write paid — and the lexical half answers alone. On loads it
+/// again, on its own thread, as at start-up.
+pub fn set_deep_search(app: &AppHandle, core: &Arc<Core>, on: bool) {
+    let was = DEEP_SEARCH.swap(on, Ordering::SeqCst);
+    // Its tool too, read at the main agent's next launch.
+    aria_core::mcp::voice::set_deep_search(on);
+    if on && !was {
+        spawn_vectoriser(app, Arc::clone(core));
+    } else if !on {
+        match core.with_memory(|memory| Ok(memory.detach_embedder())) {
+            Ok(true) => tracing::info!("recherche approfondie coupée : vectoriseur déchargé"),
+            Ok(false) => tracing::info!("recherche approfondie coupée"),
+            Err(e) => tracing::warn!("vectoriseur non détaché : {e}"),
+        }
+    }
+}
+
 /// Load the vectoriser on its own thread, then attach it.
 ///
 /// **On its own, and never through the voice's `LoadRegistry`.** Decision 97
@@ -89,7 +114,7 @@ pub fn attach(app: &AppHandle, core: &Core) {
 ///
 /// So the thread is detached and nobody waits for it. Until it finishes, the
 /// lexical half answers alone, which is a degradation and not a failure.
-pub fn spawn_vectoriser(app: &AppHandle, core: Arc<Core>) {
+fn spawn_vectoriser(app: &AppHandle, core: Arc<Core>) {
     let cache = index_dir(app).ok().map(|dir| dir.join("vectors.db"));
     let weights = Some(weights_dir());
 
@@ -115,6 +140,10 @@ pub fn spawn_vectoriser(app: &AppHandle, core: Arc<Core>) {
                     return;
                 }
             };
+            if !DEEP_SEARCH.load(Ordering::SeqCst) {
+                tracing::info!("recherche approfondie coupée pendant le chargement : vectoriseur abandonné");
+                return;
+            }
             if let Err(e) = core.with_memory(|memory| {
                 memory.attach_embedder(model, cache.as_deref())?;
                 Ok(memory.pending_vectors())

@@ -159,6 +159,13 @@ impl Memory {
         Ok(())
     }
 
+    /// Drop the vectoriser: the deep search switched off in the settings. The
+    /// lexical half answers alone, as before one was attached. The vectors on
+    /// disk stay, so switching it back on recomputes nothing.
+    pub fn detach_embedder(&mut self) -> bool {
+        self.deep.take().is_some()
+    }
+
     /// Whether the deep path can answer at all.
     pub fn deep_ready(&self) -> bool {
         self.deep.as_ref().is_some_and(|deep| !deep.vectors.is_empty())

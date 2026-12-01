@@ -96,9 +96,7 @@ pub fn approve(tool: &str) -> bool {
     // The screen's tool too: it asks the user itself, every time, before
     // anything is captured (`super::screen`).
     tool == super::screen::tool_name()
-        || tools::catalogue()
-            .iter()
-            .any(|spec| !unbacked(spec.name) && tool_name(spec.name) == tool)
+        || published().iter().any(|spec| tool_name(spec.name) == tool)
 }
 
 /// [`approve`], for an engine that spells our tools its own way.
@@ -113,7 +111,8 @@ pub fn approve_as(naming: crate::providers::McpToolNaming, tool: &str) -> bool {
             .any(|spec| naming.render(super::SERVER_NAME, spec.name) == tool)
 }
 
-/// The tools the catalogue declares but nothing in the core stands behind yet.
+/// The tools the catalogue declares but nothing in the core stands behind yet
+/// — or that the settings switched off (the deep search).
 ///
 /// `run_action` is the short path, and the short path is
 /// [`crate::actions`] — nine lines of documentation and no executor. Publishing
@@ -138,6 +137,29 @@ fn unbacked(name: &str) -> bool {
     name == tools::RUN_ACTION
 }
 
+/// Kept from the main agent: what nothing stands behind, and the deep search
+/// when it is switched off.
+fn withheld(name: &str, deep: bool) -> bool {
+    unbacked(name) || (name == tools::DEEP_RECALL && !deep)
+}
+
+/// Whether the memory's deep search is on — the settings' switch.
+///
+/// Off, `deep_recall` is withheld from the catalogue (2026-12-01): a tool
+/// whose only honest answer is the lexical one would cost its 285 bytes on
+/// every turn, and tempt the model into a second search that finds nothing
+/// new. Read when the main agent is launched, which is why `app/` relaunches
+/// it when the switch moves.
+static DEEP_SEARCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_deep_search(on: bool) {
+    DEEP_SEARCH.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn deep_search() -> bool {
+    DEEP_SEARCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Everything the main agent is actually served, in the CLI's spelling.
 ///
 /// Goes straight into [`crate::agent::session::Config::allowed_tools`]. It is
@@ -159,9 +181,13 @@ pub fn allowed_tools() -> Vec<String> {
 /// OpenAI-style functions. One filter for both, so `run_action` cannot be
 /// withheld from one post and offered on the other.
 pub fn published() -> Vec<tools::ToolSpec> {
+    published_for(deep_search())
+}
+
+fn published_for(deep: bool) -> Vec<tools::ToolSpec> {
     tools::catalogue()
         .into_iter()
-        .filter(|spec| !unbacked(spec.name))
+        .filter(|spec| !withheld(spec.name, deep))
         .collect()
 }
 
@@ -175,10 +201,7 @@ pub struct VoiceTools {
 impl VoiceTools {
     pub fn new(core: Arc<Core>) -> Self {
         let mut tool_router = ToolRouter::new();
-        for spec in tools::catalogue() {
-            if unbacked(spec.name) {
-                continue;
-            }
+        for spec in published() {
             tool_router.add_route(route(spec));
         }
         // And the relay the CLI asks before running one of them. It is served
@@ -742,6 +765,17 @@ mod tests {
         for tool in ["run_command", "write_file", "mcp__aria__delegate_task", "delegate_task"] {
             assert!(!approve_as(naming, tool), "{tool}");
         }
+    }
+
+    /// The deep search switched off takes its tool out of what the main agent
+    /// is given, and only that tool.
+    #[test]
+    fn the_deep_search_off_withholds_its_tool() {
+        let names = |deep| -> Vec<&str> { published_for(deep).iter().map(|s| s.name).collect() };
+        assert!(names(true).contains(&tools::DEEP_RECALL));
+        assert!(!names(false).contains(&tools::DEEP_RECALL));
+        assert_eq!(names(true).len(), names(false).len() + 1);
+        assert!(!names(true).contains(&tools::RUN_ACTION) && !names(false).contains(&tools::RUN_ACTION));
     }
 
     /// The relay is served but never offered: what the CLI calls internally

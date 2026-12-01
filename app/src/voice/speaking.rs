@@ -31,7 +31,7 @@
 //!
 //! | Signal | Where | When |
 //! |---|---|---|
-//! | unexplained energy on the microphone | [`super::Barge`], on the capture thread | within [`aria_voice::echo::BARGE_FRAMES`] of the first syllable |
+//! | unexplained voiced energy on the microphone | [`super::Barge`], on the capture thread | 60 to 300 ms into the first syllable, per [`super::Sensitivity`] |
 //! | a transcript at the next pause | [`watch_for_barge_in`], below | certain, and late |
 //!
 //! The fast one cuts directly, because it already holds the [`Silencer`]. The

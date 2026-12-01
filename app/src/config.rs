@@ -60,17 +60,19 @@ pub struct Config {
     /// Compute on the graphics card. On by default; off leaves the card to
     /// whatever else wants it, a game for one, at the price of speed.
     ///
-    /// It moves two things, added on 2026-11-18:
+    /// It moves three things, the first two added on 2026-11-18:
     ///
     /// - **the local model** (epic 10): off passes `--device none` to
     ///   `llama-server`, which otherwise offloads every layer it can — it
     ///   already did before this field existed, Vulkan on the winget build;
     /// - **the microphone's transcription**: Parakeet on DirectML, through
     ///   `aria_voice::asr::set_gpu`. Smart Turn stays on the processor, its
-    ///   model is the `-cpu` build.
+    ///   model is the `-cpu` build;
+    /// - **the voice**, Phonon on Vulkan (2026-12-01), read when the voice
+    ///   loads — at start-up, not when the switch is flipped.
     ///
-    /// Pocket-tts is **not** covered: `xn` picks its backend at compile time
-    /// and the fork binds the model to the CPU. See epic 10.
+    /// Pocket-tts (Kyutai, suspended) is **not** covered: the fork binds the
+    /// model to the CPU. See epic 10.
     pub gpu: bool,
 
     /// What ARIA answers to, and the spellings the ASR really produces for it.
@@ -111,6 +113,12 @@ pub struct Config {
 
     /// Where other programs post hook news. Read at start-up.
     pub hooks: HooksInlet,
+
+    /// Which Parakeet, and how readily ARIA lets herself be cut off.
+    pub listen: Listen,
+
+    /// The long-term memory's deep search.
+    pub memory: MemorySettings,
 
     /// The first-run screen has been through (T12).
     ///
@@ -154,6 +162,33 @@ impl HooksInlet {
                 )),
             ),
         }
+    }
+}
+
+/// The ear's two choices, both applied at once (2026-12-01).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Listen {
+    /// The full Parakeet (2.5 GB) or its int8 build (670 MB), for a machine
+    /// short of memory. The voice thread reloads it, downloading it once.
+    pub asr: aria_voice::asr::Variant,
+    /// How long a voice must last before it cuts ARIA off. See
+    /// `crate::voice::Sensitivity`.
+    pub interruption: crate::voice::Sensitivity,
+}
+
+/// The memory's deep search: a vectoriser of about a gigabyte, in memory and
+/// on the processor. Off, it is dropped and the lexical search answers alone —
+/// a degradation the memory already lives with while the model loads.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MemorySettings {
+    pub deep_search: bool,
+}
+
+impl Default for MemorySettings {
+    fn default() -> Self {
+        Self { deep_search: true }
     }
 }
 
@@ -439,6 +474,8 @@ impl Default for Config {
             delegation: Delegation::default(),
             voice: Voice::default(),
             hooks: HooksInlet::default(),
+            listen: Listen::default(),
+            memory: MemorySettings::default(),
             welcomed: false,
         }
     }
@@ -603,6 +640,20 @@ mod tests {
         let config: Config = toml::from_str("[agent.local]\nargs = [\"-t\", \"8\"]").unwrap();
         assert!(config.gpu);
         assert_eq!(config.agent.local.server_args(config.gpu), ["-t", "8"]);
+    }
+
+    /// A file from before these settings keeps the full ear and the deep
+    /// search, and gets the calmer interruption.
+    #[test]
+    fn an_older_file_keeps_the_full_ear_and_the_deep_search() {
+        let config: Config = toml::from_str("profile = \"normal\"").unwrap();
+        assert_eq!(config.listen.asr, aria_voice::asr::Variant::Full);
+        assert_eq!(config.listen.interruption, crate::voice::Sensitivity::Normal);
+        assert!(config.memory.deep_search);
+        let light: Config =
+            toml::from_str("[listen]\nasr = \"int8\"\ninterruption = \"low\"").unwrap();
+        assert_eq!(light.listen.asr, aria_voice::asr::Variant::Int8);
+        assert_eq!(light.listen.interruption, crate::voice::Sensitivity::Low);
     }
 
     #[test]

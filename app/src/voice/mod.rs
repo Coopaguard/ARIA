@@ -170,9 +170,9 @@ struct Barge {
     /// The previous frame, so [`voicing`] sees 40 ms: one period of a low
     /// voice does not fit in 20 with room to compare.
     previous: Vec<f32>,
-    /// Consecutive frames that are both [`echo::Verdict::Barge`] **and**
-    /// voiced. This, not the gate's own count, is what cuts.
-    run: usize,
+    /// Recent frames that were both [`echo::Verdict::Barge`] **and** voiced.
+    /// This, not the gate's own count, is what cuts.
+    onset: Onset,
 }
 
 /// What the gate judged during one stretch of ARIA speaking.
@@ -245,7 +245,7 @@ impl Barge {
             hush_rms: cal.speech_rms * 0.25,
             stretch: Stretch::default(),
             previous: vec![0.0; FRAME],
-            run: 0,
+            onset: Onset::default(),
         }
     }
 
@@ -303,8 +303,7 @@ impl Barge {
                 self.previous.clear();
                 self.previous.extend_from_slice(&frame);
             }
-            self.run = if voiced { self.run + 1 } else { 0 };
-            let cut = self.run == echo::BARGE_FRAMES;
+            let cut = self.onset.push(voiced, sensitivity().window());
             fed.cut |= cut;
             if speaking {
                 self.stretch.note(verdict, self.gate.excess_db());
@@ -321,6 +320,85 @@ impl Barge {
             fed.samples.extend_from_slice(&frame);
         }
         fed
+    }
+}
+
+/// How sure the fast half must be before it cuts ARIA off — a setting since
+/// 2026-12-01.
+///
+/// Three voiced frames in a row, 60 ms, was the only rule until then, and a
+/// headset microphone brushing a cheek made them: friction on the capsule is
+/// loud, the reference cannot explain it, and some of it scores as voiced. A
+/// voice holds for a syllable; a brush does not. So the rule is now **so many
+/// voiced frames within a window**, which a syllable fills and a brush does
+/// not, and which a consonant inside the syllable does not reset.
+///
+/// The slow half, a transcript with words at the next pause, is not concerned:
+/// it still cuts whatever this says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sensitivity {
+    /// 300 ms of voice within 400.
+    Low,
+    /// 160 ms of voice within 240.
+    #[default]
+    Normal,
+    /// 60 ms in a row: the rule before the setting existed.
+    High,
+}
+
+impl Sensitivity {
+    /// Voiced frames needed, and the window they must fall in.
+    fn window(self) -> (usize, usize) {
+        match self {
+            Sensitivity::Low => (15, 20),
+            Sensitivity::Normal => (8, 12),
+            Sensitivity::High => (echo::BARGE_FRAMES, echo::BARGE_FRAMES),
+        }
+    }
+}
+
+static SENSITIVITY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
+
+/// Process-wide, like `aria_voice::asr::set_gpu`: read by the microphone
+/// thread at each frame, so a change applies at once.
+pub fn set_sensitivity(sensitivity: Sensitivity) {
+    SENSITIVITY.store(sensitivity as u8, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn sensitivity() -> Sensitivity {
+    match SENSITIVITY.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => Sensitivity::Low,
+        2 => Sensitivity::High,
+        _ => Sensitivity::Normal,
+    }
+}
+
+/// The voiced frames of the last window, and whether they already cut.
+#[derive(Default)]
+struct Onset {
+    recent: std::collections::VecDeque<bool>,
+    /// Set by a cut, cleared once the window holds no voice: one cut per
+    /// interruption, as the consecutive count gave.
+    fired: bool,
+}
+
+impl Onset {
+    /// True on the frame that completes `needed` voiced frames within `window`.
+    fn push(&mut self, voiced: bool, (needed, window): (usize, usize)) -> bool {
+        self.recent.push_back(voiced);
+        while self.recent.len() > window {
+            self.recent.pop_front();
+        }
+        let count = self.recent.iter().filter(|v| **v).count();
+        if count == 0 {
+            self.fired = false;
+        }
+        if count >= needed && !self.fired {
+            self.fired = true;
+            return true;
+        }
+        false
     }
 }
 
@@ -1190,6 +1268,39 @@ mod meter {
         // A voice with a breath over it is still a voice.
         let mixed: Vec<f32> = vowel(140.0).iter().zip(hiss(3)).map(|(v, h)| v + h * 0.3).collect();
         assert!(voicing(&mixed) >= VOICED, "voice under hiss scored {}", voicing(&mixed));
+    }
+
+    /// Feed a pattern of voiced (`#`) and other (`.`) frames; where it cut.
+    fn cuts(pattern: &str, sensitivity: Sensitivity) -> Vec<usize> {
+        let mut onset = Onset::default();
+        pattern
+            .chars()
+            .enumerate()
+            .filter(|&(_, c)| onset.push(c == '#', sensitivity.window()))
+            .map(|(t, _)| t)
+            .collect()
+    }
+
+    /// 2026-12-01: the microphone brushing a cheek cut ARIA off. A brush is a
+    /// few voiced frames; a syllable is many, with a consonant or two inside.
+    #[test]
+    fn a_brush_does_not_cut_and_a_syllable_does() {
+        let brush = "...###..##.....";
+        assert!(cuts(brush, Sensitivity::Normal).is_empty());
+        assert!(cuts(brush, Sensitivity::Low).is_empty());
+        assert_eq!(cuts(brush, Sensitivity::High), [5], "the old rule, kept as « forte »");
+
+        let syllable = "..#####.####.......";
+        assert_eq!(cuts(syllable, Sensitivity::Normal), [10], "one consonant does not reset it");
+        assert!(cuts(syllable, Sensitivity::Low).is_empty(), "too short for « faible »");
+        assert_eq!(cuts("################...", Sensitivity::Low), [14]);
+    }
+
+    /// One cut per interruption, and the next one is heard again.
+    #[test]
+    fn an_interruption_cuts_once() {
+        let twice = "##########..............##########";
+        assert_eq!(cuts(twice, Sensitivity::Normal), [7, 31]);
     }
 
     /// The slow path's half of the same fault: a pause the ASR wrote down as

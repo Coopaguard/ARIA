@@ -150,6 +150,8 @@ pub struct Engine {
     turn_from: Option<usize>,
     /// Where Parakeet was loaded: [`crate::asr::gpu`] at the time.
     asr_on_gpu: bool,
+    /// Which build of Parakeet was loaded: [`crate::asr::variant`] at the time.
+    asr_variant: crate::asr::Variant,
     /// The wake-word detector ([`crate::wake`]). `None` when it is switched
     /// off or failed to load: the name is then looked for in the transcript
     /// alone, as before.
@@ -230,6 +232,7 @@ impl Engine {
             speculated: None,
             turn_from: None,
             asr_on_gpu: crate::asr::gpu(),
+            asr_variant: crate::asr::variant(),
             wake: None,
             wake_settings: crate::wake::Settings {
                 enabled: false,
@@ -307,10 +310,11 @@ impl Engine {
     }
 
     /// Whether Parakeet sits on the other side of the GPU switch from where
-    /// it was loaded — the voice thread then reloads it. A listener has no
-    /// Parakeet, so it never does.
+    /// it was loaded, or is not the build chosen — the voice thread then
+    /// reloads it. A listener has no Parakeet, so it never does.
     pub fn misplaced(&self) -> bool {
-        self.asr.is_some() && self.asr_on_gpu != crate::asr::gpu()
+        self.asr.is_some()
+            && (self.asr_on_gpu != crate::asr::gpu() || self.asr_variant != crate::asr::variant())
     }
 
     /// Ask both models one question nobody is waiting for.
@@ -509,13 +513,30 @@ impl Engine {
     /// different answer. Repeating the observed frame is the cheapest way to
     /// hand it the ending it would have had.
     fn padded(&self, to: usize) -> Vec<f32> {
-        let mut audio = self.stream[..to].to_vec();
+        let from = self.heard_from().min(to);
+        let mut audio = self.stream[from..to].to_vec();
         let missing = self.segmenter.quiet_needed().saturating_sub(1);
         let tail = &self.stream[to.saturating_sub(FRAME)..to];
         for _ in 0..missing {
             audio.extend_from_slice(tail);
         }
         audio
+    }
+
+    /// Where the audio handed to a model starts: a fifth of a second before
+    /// the first speech of the turn, for an onset the gate caught late.
+    ///
+    /// Not the start of the stream (2026-12-01): it keeps up to
+    /// [`IDLE_SECONDS`] of the room before anyone spoke, and Parakeet
+    /// transcribed all of it at every pause — five seconds of silence ahead of
+    /// a two-second sentence is three times the work, for no word. The
+    /// guess and the confirmed call read the same start, so a guess still
+    /// stands for its pause.
+    fn heard_from(&self) -> usize {
+        self.turn_from
+            .or_else(|| self.segmenter.open_from())
+            .unwrap_or(0)
+            .saturating_sub(crate::wav::SAMPLE_RATE as usize / 5)
     }
 
     /// One call to the ASR, in one place.
@@ -591,7 +612,7 @@ impl Engine {
                 tracing::trace!(voiced_to = guess.voiced_to, "transcription déjà écrite");
                 guess.text
             }
-            None => self.transcribe(self.stream[..end].to_vec())?,
+            None => self.transcribe(self.stream[self.heard_from().min(end)..end].to_vec())?,
         };
 
         let decided = turn::decide(prosody, self.cal.turn_threshold, &transcript);
@@ -874,6 +895,87 @@ mod tests {
             disagreed.join("\n")
         );
         assert!(checked > 0, "no sample produced a pause to speculate on");
+    }
+
+    /// The silence before the first word, cut (2026-12-01): the same words,
+    /// for less work. Each sample gets four seconds of a quiet room ahead of
+    /// it — what the stream holds before [`IDLE_SECONDS`] restarts it — and is
+    /// transcribed whole, then from [`Engine::heard_from`]'s start.
+    ///
+    /// ```powershell
+    /// $env:ARIA_TRIM_WAVS = "C:\...\a folder of 16 kHz phrases"
+    /// cargo test -p aria-voice --lib leading_silence -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "loads the 2.4 GB ASR model and reads a folder of phrases"]
+    fn cutting_the_leading_silence_keeps_the_words() {
+        let dir = std::env::var("ARIA_TRIM_WAVS").expect("ARIA_TRIM_WAVS");
+        let cal = Calibration::default();
+        let mut asr = crate::asr::load(&crate::asr::default_model_dir()).expect("the ASR model");
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .expect("the folder")
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|x| x == "wav"))
+            .collect();
+        files.sort();
+        files.truncate(20);
+
+        let words = |text: &str| -> Vec<String> {
+            text.to_lowercase()
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let (mut whole_ms, mut cut_ms, mut same, mut checked) = (0u128, 0u128, 0usize, 0usize);
+        let (mut whole_empty, mut cut_empty) = (0usize, 0usize);
+        // Warm-up, so the first file does not pay the arena.
+        say(&mut asr, vec![0.0; crate::wav::SAMPLE_RATE as usize]);
+        for path in &files {
+            let phrase = crate::wav::read(path).expect("a readable wav");
+            // A quiet room: noise well under the speech floor.
+            let mut state = 7u32;
+            let mut room = || {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((state >> 8) as f32 / (1u32 << 24) as f32 - 0.5) * cal.speech_rms * 0.3
+            };
+            let mut stream: Vec<f32> = (0..4 * crate::wav::SAMPLE_RATE as usize).map(|_| room()).collect();
+            stream.extend_from_slice(&phrase);
+            stream.extend((0..crate::wav::SAMPLE_RATE as usize).map(|_| room()));
+
+            let mut segmenter = gate::Segmenter::new(cal);
+            let Some(segment) = stream.chunks(FRAME).find_map(|frame| segmenter.push(frame)) else {
+                continue;
+            };
+            let end = segment.to.min(stream.len());
+            let from = segment.from.saturating_sub(crate::wav::SAMPLE_RATE as usize / 5);
+
+            let started = std::time::Instant::now();
+            let whole = say(&mut asr, stream[..end].to_vec());
+            whole_ms += started.elapsed().as_millis();
+            let started = std::time::Instant::now();
+            let cut = say(&mut asr, stream[from..end].to_vec());
+            cut_ms += started.elapsed().as_millis();
+
+            checked += 1;
+            whole_empty += words(&whole).is_empty() as usize;
+            cut_empty += words(&cut).is_empty() as usize;
+            if words(&whole) == words(&cut) {
+                same += 1;
+            } else {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                println!("{name}\n  entier : {whole}\n  coupé  : {cut}");
+            }
+        }
+        println!(
+            "{same}/{checked} identiques ; vides : entier {whole_empty}, coupé {cut_empty} ; \
+             entier {whole_ms} ms, coupé {cut_ms} ms"
+        );
+        assert!(checked > 0, "aucune phrase segmentée dans {dir}");
+        // Measured on 2026-12-01 over twenty « Aria » of the wake corpus: the
+        // whole stream came back empty nine times, the cut one never. The
+        // silence does not only cost time, it drowns a short phrase.
+        assert!(cut_empty <= whole_empty, "couper a fait perdre des mots");
     }
 
     fn say(asr: &mut parakeet_rs::ParakeetTDT, audio: Vec<f32>) -> String {

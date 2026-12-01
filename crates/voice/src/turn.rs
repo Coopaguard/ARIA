@@ -66,8 +66,12 @@ impl Detector {
         // Shared, never built here: ONNX Runtime allows one environment per
         // process and the voice chain loads two models.
         let environment = crate::asr::environment()?;
+        // No spinning: it only runs at pauses, and its threads would otherwise
+        // keep cores busy after each — see `wake::Detector::load`.
         let session = Session::builder(&environment)
             .map_err(|e| anyhow!("cannot build a session: {e}"))?
+            .with_intra_op_spinning(false)
+            .map_err(|e| anyhow!("{e}"))?
             .commit_from_file(path)
             .map_err(|e| anyhow!("cannot load the graph: {e}"))?;
         Ok(Self {
