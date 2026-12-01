@@ -93,9 +93,6 @@ const explained = computed(() => {
   // not a state, so it lives in the hover text of the thing it explains.
   const why = because.value ? `\n\nDernier changement : ${because.value}.` : "";
   if (!switchable.value) return MODE_EXPLAINED[store.mode] + why;
-  // The current policy is named here even when the badge is showing an
-  // activity instead — "parle" tells you nothing about what ARIA is listening
-  // to, and that is exactly what someone reaching for this switch wants.
   return `Écoute : ${MODE_LABEL[store.mode]}. ${
     MODE_EXPLAINED[store.mode]
   }\n\nCliquer pour passer en « ${MODE_LABEL[other.value]} » : ${
@@ -108,22 +105,31 @@ function flip() {
   setListening(other.value === "active");
 }
 
-/** The dot's state, as the mock-up's `data-s` values name it. */
+/**
+ * The dot's state, as the mock-up's `data-s` values name it, and the word
+ * beside it.
+ *
+ * The word is the **mode**, whatever ARIA is doing (2026-12-01). It used to be
+ * the activity — « écoute », « réflexion », « parle » — and the mode only when
+ * idle. Clicked while ARIA heard the user, the switch did change the mode, and
+ * the badge went on saying « écoute »: it read as a button that sometimes does
+ * nothing. The activity stays on the dot's colour. Only the two states that
+ * ask for something — the core gone, a permission waiting — take the word.
+ */
 const badge = computed(() => {
   if (!store.connected) return { key: "error", text: "core injoignable" };
   if (store.pending.length > 0)
     return { key: "awaiting", text: "autorisation requise" };
+  const text = MODE_LABEL[store.mode];
   switch (store.voice) {
     case "listening":
-      return { key: "listening", text: "écoute" };
+      return { key: "listening", text };
     case "thinking":
-      return { key: "thinking", text: "réflexion" };
+      return { key: "thinking", text };
     case "speaking":
-      return { key: "executing", text: "parle" };
-    case "interrupted":
-      return { key: "idle", text: "interrompue" };
+      return { key: "executing", text };
     default:
-      return { key: "idle", text: MODE_LABEL[store.mode] };
+      return { key: "idle", text };
   }
 });
 
