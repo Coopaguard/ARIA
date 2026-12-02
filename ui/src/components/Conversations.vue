@@ -53,6 +53,7 @@ import {
   type Scenario,
 } from "../lib/bridge";
 import type { Conversation, ProjectSession } from "../lib/contract";
+import { lang, locale, tr } from "../lib/i18n";
 import { liveSessions, store } from "../lib/store";
 import HooksPanel from "./HooksPanel.vue";
 import SessionPanel from "./SessionPanel.vue";
@@ -181,7 +182,7 @@ async function forget(one: Conversation) {
 function when(iso: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
-  const time = at.toLocaleTimeString("fr-FR", {
+  const time = at.toLocaleTimeString(locale(), {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -189,9 +190,9 @@ function when(iso: string): string {
     (startOfDay(new Date()).getTime() - startOfDay(at).getTime()) / 86_400_000,
   );
   if (days === 0) return time;
-  if (days === 1) return `hier ${time}`;
-  if (days < 7) return `il y a ${days} jours`;
-  return at.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (days === 1) return lang.value === "en" ? `yesterday ${time}` : `hier ${time}`;
+  if (days < 7) return lang.value === "en" ? `${days} days ago` : `il y a ${days} jours`;
+  return at.toLocaleDateString(locale(), { day: "numeric", month: "short" });
 }
 
 function startOfDay(at: Date): Date {
@@ -263,8 +264,8 @@ async function play(one: Scenario) {
         role="tab"
         :aria-selected="tab === 'settings'"
         :class="{ on: tab === 'settings' }"
-        title="Réglages"
-        aria-label="Réglages"
+        :title="tr({ fr: 'Réglages', en: 'Settings' })"
+        :aria-label="tr({ fr: 'Réglages', en: 'Settings' })"
         @click="tab = 'settings'"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -279,8 +280,8 @@ async function play(one: Scenario) {
         role="tab"
         :aria-selected="tab === 'scenarios'"
         :class="{ on: tab === 'scenarios' }"
-        title="Scénarios de test"
-        aria-label="Scénarios de test"
+        :title="tr({ fr: 'Scénarios de test', en: 'Test scenarios' })"
+        :aria-label="tr({ fr: 'Scénarios de test', en: 'Test scenarios' })"
         @click="tab = 'scenarios'"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -298,16 +299,19 @@ async function play(one: Scenario) {
 
     <div class="sec" v-else-if="tab === 'threads'">
       <button class="fresh" :disabled="switching || !saving" @click="start">
-        + nouvel échange
+        + {{ tr({ fr: "nouvel échange", en: "new exchange" }) }}
       </button>
 
       <div class="muted" v-if="!saving">
-        L'historique n'a pas pu s'ouvrir : cette conversation ne sera pas
-        retrouvée au prochain démarrage. Le journal de l'application dit
-        pourquoi.
+        {{
+          tr({
+            fr: "L'historique n'a pas pu s'ouvrir : cette conversation ne sera pas retrouvée au prochain démarrage. Le journal de l'application dit pourquoi.",
+            en: "The history could not open: this conversation will not be found at the next start. The application's log says why.",
+          })
+        }}
       </div>
       <div class="muted" v-else-if="!threads.length">
-        Rien encore. Le premier mot ouvre le fil.
+        {{ tr({ fr: "Rien encore. Le premier mot ouvre le fil.", en: "Nothing yet. The first word opens the thread." }) }}
       </div>
 
       <div
@@ -320,31 +324,40 @@ async function play(one: Scenario) {
           class="head"
           :disabled="switching"
           @click="reopen(one)"
-          :title="one.id === current ? 'conversation en cours' : 'reprendre'"
+          :title="
+            one.id === current
+              ? tr({ fr: 'conversation en cours', en: 'current conversation' })
+              : tr({ fr: 'reprendre', en: 'resume' })
+          "
         >
-          <span class="t">{{ one.title || "sans titre" }}</span>
+          <span class="t">{{ one.title || tr({ fr: "sans titre", en: "untitled" }) }}</span>
           <span class="meta">
             <span>{{ when(one.last_used_at) }}</span>
             <span class="dot">·</span>
-            <span>{{ one.turns }} tours</span>
+            <span>{{ one.turns }} {{ tr({ fr: "tours", en: "turns" }) }}</span>
             <span class="dot" v-if="one.id === current">·</span>
-            <span class="here" v-if="one.id === current">en cours</span>
+            <span class="here" v-if="one.id === current">{{ tr({ fr: "en cours", en: "current" }) }}</span>
           </span>
         </button>
         <div class="acts">
           <button class="mini" @click="expand(one)">
-            {{ open === one.id ? "masquer" : "sessions" }}
+            {{ open === one.id ? tr({ fr: "masquer", en: "hide" }) : "sessions" }}
           </button>
-          <button class="mini danger" @click="forget(one)">oublier</button>
+          <button class="mini danger" @click="forget(one)">{{ tr({ fr: "oublier", en: "forget" }) }}</button>
         </div>
         <ul class="sessions" v-if="open === one.id">
           <li class="muted small" v-if="!sessions.length">
-            Aucune session de projet. Les tâches jetables ne laissent rien.
+            {{
+              tr({
+                fr: "Aucune session de projet. Les tâches jetables ne laissent rien.",
+                en: "No project session. Throwaway tasks leave nothing behind.",
+              })
+            }}
           </li>
           <li v-for="s in sessions" :key="s.id" :class="{ gone: s.expired }">
             <span class="p">{{ s.project }}</span>
             <span class="d">{{ s.title }}</span>
-            <span class="x" v-if="s.expired">plus reprenable</span>
+            <span class="x" v-if="s.expired">{{ tr({ fr: "plus reprenable", en: "no longer resumable" }) }}</span>
           </li>
         </ul>
       </div>
@@ -352,8 +365,12 @@ async function play(one: Scenario) {
 
     <div class="sec" v-else>
       <div class="muted small">
-        Chacun traverse le vrai core : vrais événements, vraie séquence, vrai
-        rejeu. Seule manque la CLI en sous-processus.
+        {{
+          tr({
+            fr: "Chacun traverse le vrai core : vrais événements, vraie séquence, vrai rejeu. Seule manque la CLI en sous-processus.",
+            en: "Each goes through the real core: real events, real sequence, real replay. Only the CLI subprocess is missing.",
+          })
+        }}
       </div>
       <button
         v-for="one in list"
@@ -363,7 +380,7 @@ async function play(one: Scenario) {
         @click="play(one)"
       >
         <span class="t">{{ one.label }}</span>
-        <span class="a">{{ playing === one.id ? "en cours…" : one.about }}</span>
+        <span class="a">{{ playing === one.id ? tr({ fr: "en cours…", en: "running…" }) : one.about }}</span>
       </button>
     </div>
     </div>
