@@ -9,6 +9,7 @@
 import { ref } from "vue";
 
 import { screenAnswer } from "../lib/bridge";
+import { tr } from "../lib/i18n";
 import { store } from "../lib/store";
 
 const props = defineProps<{ id: string }>();
@@ -29,14 +30,24 @@ async function answer(allowed: boolean) {
 
 <template>
   <div class="ask ring" role="alertdialog" aria-labelledby="screen-ask-title">
-    <div id="screen-ask-title" class="who">ARIA demande à voir ton écran</div>
+    <div id="screen-ask-title" class="who">
+      {{ tr({ fr: "ARIA demande à voir ton écran", en: "ARIA asks to see your screen" }) }}
+    </div>
     <div class="note">
-      Une capture de l'écran où se trouve la souris, cette fois seulement. Les fenêtres d'ARIA
-      s'effacent le temps de la prendre.
+      {{
+        tr({
+          fr: "Une capture de l'écran où se trouve la souris, cette fois seulement. Les fenêtres d'ARIA s'effacent le temps de la prendre.",
+          en: "A capture of the screen the mouse is on, this time only. ARIA's windows step aside while it is taken.",
+        })
+      }}
     </div>
     <div class="acts">
-      <button type="button" class="mini go" :disabled="busy" @click="answer(true)">Autoriser</button>
-      <button type="button" class="mini" :disabled="busy" @click="answer(false)">Refuser</button>
+      <button type="button" class="mini go" :disabled="busy" @click="answer(true)">
+        {{ tr({ fr: "Autoriser", en: "Allow" }) }}
+      </button>
+      <button type="button" class="mini" :disabled="busy" @click="answer(false)">
+        {{ tr({ fr: "Refuser", en: "Refuse" }) }}
+      </button>
     </div>
   </div>
 </template>

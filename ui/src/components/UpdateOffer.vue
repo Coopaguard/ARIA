@@ -7,6 +7,7 @@
  */
 import { computed } from "vue";
 
+import { tr } from "../lib/i18n";
 import { declineUpdate, installUpdate, update } from "../lib/update";
 
 const shown = computed(
@@ -17,23 +18,34 @@ const shown = computed(
 <template>
   <div v-if="shown && update.offer" class="update ring" role="status">
     <div class="what">
-      <b>ARIA {{ update.offer.version }} est disponible</b>
-      <span class="cur">version installée : {{ update.offer.current }}</span>
+      <b>ARIA {{ update.offer.version }} {{ tr({ fr: "est disponible", en: "is available" }) }}</b>
+      <span class="cur">
+        {{ tr({ fr: "version installée :", en: "installed version:" }) }} {{ update.offer.current }}
+      </span>
     </div>
     <p v-if="update.offer.notes && update.percent === null" class="notes">
       {{ update.offer.notes }}
     </p>
-    <div v-if="update.percent !== null" class="bar" :aria-label="`Téléchargement ${update.percent} %`">
+    <div v-if="update.percent !== null" class="bar" :aria-label="`${tr({ fr: 'Téléchargement', en: 'Download' })} ${update.percent} %`">
       <span :style="{ width: `${update.percent}%` }" />
     </div>
     <p v-if="update.percent !== null" class="hint">
-      Téléchargement {{ update.percent }} % — ARIA redémarrera après l'installation,
-      les tâches en cours s'arrêteront.
+      {{ tr({ fr: "Téléchargement", en: "Download" }) }} {{ update.percent }} % —
+      {{
+        tr({
+          fr: "ARIA redémarrera après l'installation, les tâches en cours s'arrêteront.",
+          en: "ARIA will restart after installing, running tasks will stop.",
+        })
+      }}
     </p>
     <p v-if="update.error" class="err">{{ update.error }}</p>
     <div v-if="update.percent === null" class="acts">
-      <button class="hudbtn" @click="declineUpdate">plus tard</button>
-      <button class="hudbtn go" @click="installUpdate">installer</button>
+      <button class="hudbtn" @click="declineUpdate">
+        {{ tr({ fr: "plus tard", en: "later" }) }}
+      </button>
+      <button class="hudbtn go" @click="installUpdate">
+        {{ tr({ fr: "installer", en: "install" }) }}
+      </button>
     </div>
   </div>
 </template>

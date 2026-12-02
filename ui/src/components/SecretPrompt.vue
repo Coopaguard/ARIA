@@ -12,6 +12,7 @@ import { ref } from "vue";
 
 import { secretCancel, secretSubmit } from "../lib/bridge";
 import type { SecretAsk } from "../lib/contract";
+import { tr } from "../lib/i18n";
 
 const props = defineProps<{ ask: SecretAsk }>();
 
@@ -42,7 +43,9 @@ async function cancel() {
 
 <template>
   <form class="secret" autocomplete="off" @submit.prevent="save">
-    <div class="who">Secret pour le hook « {{ ask.hook_name }} »</div>
+    <div class="who">
+      {{ tr({ fr: "Secret pour le hook", en: "Secret for the hook" }) }} « {{ ask.hook_name }} »
+    </div>
     <label class="label" :for="`secret-${ask.id}`">{{ ask.label }}</label>
     <input
       :id="`secret-${ask.id}`"
@@ -53,12 +56,21 @@ async function cancel() {
       :disabled="busy"
     />
     <div class="note">
-      Rangé dans le trousseau du système. Ni ARIA ni ses sessions ne le voient : seul le script le reçoit.
+      {{
+        tr({
+          fr: "Rangé dans le trousseau du système. Ni ARIA ni ses sessions ne le voient : seul le script le reçoit.",
+          en: "Kept in the system's keychain. Neither ARIA nor its sessions see it: only the script receives it.",
+        })
+      }}
     </div>
     <div class="err" v-if="problem">{{ problem }}</div>
     <div class="acts">
-      <button type="submit" class="mini go" :disabled="!value || busy">enregistrer</button>
-      <button type="button" class="mini" :disabled="busy" @click="cancel">annuler</button>
+      <button type="submit" class="mini go" :disabled="!value || busy">
+        {{ tr({ fr: "enregistrer", en: "save" }) }}
+      </button>
+      <button type="button" class="mini" :disabled="busy" @click="cancel">
+        {{ tr({ fr: "annuler", en: "cancel" }) }}
+      </button>
     </div>
   </form>
 </template>

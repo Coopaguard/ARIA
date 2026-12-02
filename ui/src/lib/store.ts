@@ -37,6 +37,7 @@ import type {
 } from "./contract";
 
 import { NOT_LOADING } from "./contract";
+import { tr } from "./i18n";
 
 /** A session with the activity the window has seen for it. */
 export interface SessionView extends Session {
@@ -291,12 +292,12 @@ export function applyEvent(envelope: Envelope): void {
       // Decision 7: the losing invitation withdraws *saying where the answer
       // came from*. Silence here would look like the request vanished.
       if (envelope.by === "voice") {
-        store.notice = "répondu à la voix";
+        store.notice = tr({ fr: "répondu à la voix", en: "answered by voice" });
       } else if (envelope.by === "registry") {
         // Not a withdrawal: nobody was ever invited. Said anyway, because an
         // action that ran without being confirmed is exactly the one someone
         // will later ask about.
-        store.notice = "autorisé par le registre de motifs";
+        store.notice = tr({ fr: "autorisé par le registre de motifs", en: "allowed by the pattern registry" });
       }
       break;
 

@@ -199,6 +199,9 @@ pub fn set_config(
             config.voice.kyutai.voice.clear();
         }
         crate::instructions::attach(&app, &ipc.core);
+        // Both windows redraw in the new language (`ui/src/lib/i18n.ts`).
+        use tauri::Emitter;
+        let _ = app.emit("language", config.lang().tag());
     }
 
     // The voice takes effect at the next sentence (decision 123). It used to

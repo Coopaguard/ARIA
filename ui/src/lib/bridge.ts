@@ -15,6 +15,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { lang } from "./i18n";
 
 import type {
   Attachment,
@@ -78,9 +79,8 @@ export async function connect(): Promise<void> {
         // Said on screen, not only in a console nobody has open. The count
         // distinguishes a core that is still starting — one or two attempts,
         // then it opens — from one that is refusing, which never stops.
-        store.notice = `flux injoignable après ${attempts} essai${
-          attempts > 1 ? "s" : ""
-        } : ${url.replace(/token=[^&]*/, "token=…")}`;
+        const tries = `${attempts} ${lang.value === "en" ? "attempt" : "essai"}${attempts > 1 ? "s" : ""}`;
+        store.notice = `${lang.value === "en" ? "stream unreachable after" : "flux injoignable après"} ${tries} : ${url.replace(/token=[^&]*/, "token=…")}`;
         console.error("event stream will not open", url);
       },
       resync: async ({ asked, oldest }) => {

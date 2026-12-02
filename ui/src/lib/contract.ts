@@ -12,6 +12,8 @@
  * got forgotten.
  */
 
+import { tr, type Texts } from "./i18n";
+
 export type Seq = number;
 
 /** `crates/core/src/permissions/mod.rs` — decision 5. */
@@ -468,42 +470,52 @@ export interface KyutaiStatus {
 /** Which of the three states the shell is in. */
 export type ShellState = "sleeping" | "overview" | "main";
 
-// ---------------------------------------------------------------- French labels
+// ------------------------------------------------------------------- the labels
 //
-// Decision 12: the code is English, what the user reads is French. These are the
-// only place the two meet, and they are tables rather than scattered ternaries
-// so that a missing label is a type error.
+// Decision 12: the code is English, what the user reads is in their language.
+// These are the only place the two meet, and they are tables rather than
+// scattered ternaries so that a missing label is a type error. Each entry is a
+// getter through `tr`, so `MODE_LABEL[mode]` follows the language where it is
+// read.
 
-export const PROFILE_LABEL: Record<Profile, string> = {
-  plan: "plan",
-  strict: "strict",
-  normal: "normal",
-  autonomous: "autonome",
-};
+function localized<K extends string>(texts: Record<K, Texts>): Record<K, string> {
+  const out = {} as Record<K, string>;
+  for (const key of Object.keys(texts) as K[]) {
+    Object.defineProperty(out, key, { get: () => tr(texts[key]), enumerable: true });
+  }
+  return out;
+}
 
-export const SESSION_LABEL: Record<SessionState, string> = {
-  idle: "en attente",
-  thinking: "réflexion",
-  executing: "exécution",
-  awaiting_permission: "autorisation requise",
-  unresponsive: "sans réponse",
-  done: "terminée",
-  failed: "échec",
-  expired: "plus reprenable",
-};
+export const PROFILE_LABEL = localized<Profile>({
+  plan: { fr: "plan", en: "plan" },
+  strict: { fr: "strict", en: "strict" },
+  normal: { fr: "normal", en: "normal" },
+  autonomous: { fr: "autonome", en: "autonomous" },
+});
 
-export const RISK_LABEL: Record<Risk, string> = {
-  read: "lecture",
-  low: "faible",
-  medium: "moyen",
-  high: "élevé",
-};
+export const SESSION_LABEL = localized<SessionState>({
+  idle: { fr: "en attente", en: "waiting" },
+  thinking: { fr: "réflexion", en: "thinking" },
+  executing: { fr: "exécution", en: "running" },
+  awaiting_permission: { fr: "autorisation requise", en: "permission needed" },
+  unresponsive: { fr: "sans réponse", en: "unresponsive" },
+  done: { fr: "terminée", en: "done" },
+  failed: { fr: "échec", en: "failed" },
+  expired: { fr: "plus reprenable", en: "no longer resumable" },
+});
 
-export const MODE_LABEL: Record<AudioMode, string> = {
-  off: "coupé",
-  hybrid: "nommé seulement",
-  active: "à l'écoute",
-};
+export const RISK_LABEL = localized<Risk>({
+  read: { fr: "lecture", en: "read" },
+  low: { fr: "faible", en: "low" },
+  medium: { fr: "moyen", en: "medium" },
+  high: { fr: "élevé", en: "high" },
+});
+
+export const MODE_LABEL = localized<AudioMode>({
+  off: { fr: "coupé", en: "off" },
+  hybrid: { fr: "nommé seulement", en: "name only" },
+  active: { fr: "à l'écoute", en: "listening" },
+});
 
 /**
  * Why the mode moved, as a sentence rather than a word.
@@ -512,15 +524,15 @@ export const MODE_LABEL: Record<AudioMode, string> = {
  * text for both would lose the one thing the user wants to know: whether ARIA
  * stopped because they asked, or because it gave up waiting.
  */
-export const TRIGGER_LABEL: Record<ModeTrigger, string> = {
-  interface: "à la demande",
-  shortcut: "au raccourci",
-  name_heard: "nom reconnu",
-  spoken_sleep: "mise en veille demandée",
-  idle_timeout: "deux minutes sans échange",
-  listen_to_all: "tu as demandé l'écoute complète",
-  named_only: "tu es repassé en écoute nommée",
-};
+export const TRIGGER_LABEL = localized<ModeTrigger>({
+  interface: { fr: "à la demande", en: "on request" },
+  shortcut: { fr: "au raccourci", en: "by the shortcut" },
+  name_heard: { fr: "nom reconnu", en: "name heard" },
+  spoken_sleep: { fr: "mise en veille demandée", en: "asked to sleep" },
+  idle_timeout: { fr: "deux minutes sans échange", en: "two minutes without a word" },
+  listen_to_all: { fr: "tu as demandé l'écoute complète", en: "you asked for full listening" },
+  named_only: { fr: "tu es repassé en écoute nommée", en: "you went back to name only" },
+});
 
 /**
  * What each listening policy does, for the label that appears on hover.
@@ -529,34 +541,45 @@ export const TRIGGER_LABEL: Record<ModeTrigger, string> = {
  * (decision 19), not a convenience, and a switch whose two positions are two
  * words is a switch people flip without knowing what they gave up.
  */
-export const MODE_EXPLAINED: Record<AudioMode, string> = {
-  off: "Micro coupé, modèles déchargés. Rien n'est écouté. Le réveil coûte le rechargement des modèles — environ 3,8 secondes.",
-  hybrid:
-    "ARIA écoute, mais rien ne sort de la machine tant que son nom n'a pas été reconnu. C'est le mode de repos, et c'est ce qui fait du « nommé seulement » une garantie et pas un simple silence.",
-  active:
-    "ARIA répond à tout ce qu'elle entend, sans avoir à être nommée. Tout ce qui est dit dans la pièce lui parvient. Elle revient d'elle-même en mode nommé après deux minutes sans échange.",
-};
+export const MODE_EXPLAINED = localized<AudioMode>({
+  off: {
+    fr: "Micro coupé, modèles déchargés. Rien n'est écouté. Le réveil coûte le rechargement des modèles — environ 3,8 secondes.",
+    en: "Microphone off, models unloaded. Nothing is heard. Waking costs reloading the models — about 3.8 seconds.",
+  },
+  hybrid: {
+    fr: "ARIA écoute, mais rien ne sort de la machine tant que son nom n'a pas été reconnu. C'est le mode de repos, et c'est ce qui fait du « nommé seulement » une garantie et pas un simple silence.",
+    en: "ARIA listens, but nothing leaves the machine until her name has been heard. It is the resting mode, and it is what makes « name only » a guarantee rather than mere silence.",
+  },
+  active: {
+    fr: "ARIA répond à tout ce qu'elle entend, sans avoir à être nommée. Tout ce qui est dit dans la pièce lui parvient. Elle revient d'elle-même en mode nommé après deux minutes sans échange.",
+    en: "ARIA answers everything she hears, without being named. Everything said in the room reaches her. She goes back to name only by herself after two minutes without a word.",
+  },
+});
 
 /** What each engine is called on screen. */
-export const ENGINE_LABEL: Record<VoiceEngine, string> = {
-  kyutai: "Kyutai Pocket TTS",
-  phonon: "Phonon (dans le processus)",
-};
+export const ENGINE_LABEL = localized<VoiceEngine>({
+  kyutai: { fr: "Kyutai Pocket TTS", en: "Kyutai Pocket TTS" },
+  phonon: { fr: "Phonon (dans le processus)", en: "Phonon (in process)" },
+});
 
 /** What choosing one actually means. */
-export const ENGINE_EXPLAINED: Record<VoiceEngine, string> = {
-  phonon:
-    "Le moteur léger : le modèle monte en un quart de seconde et la synthèse arrive en flux, premier morceau en 70 à 140 ms. Chargé dans le processus d'ARIA — ni port, ni sous-processus. En échange : seul son modèle anglais est sous licence ouverte, tous ses modèles français sont en CC-BY-NC et demandent un jeton Hugging Face.",
-  kyutai:
-    "Cent millions de paramètres sur le processeur, environ 200 ms avant le premier son, poids en CC-BY-4.0, et une voix française livrable — « estelle », en CC0. Elle ne prend aucune VRAM : la voix ne dispute plus la carte graphique au cerveau. Chargée dans le processus d'ARIA, en flux elle aussi, donc rien à installer à la main et aucun port. En échange, 400 Mo à télécharger une fois et un modèle qui reste en mémoire.",
-};
+export const ENGINE_EXPLAINED = localized<VoiceEngine>({
+  phonon: {
+    fr: "Le moteur léger : le modèle monte en un quart de seconde et la synthèse arrive en flux, premier morceau en 70 à 140 ms. Chargé dans le processus d'ARIA — ni port, ni sous-processus. En échange : seul son modèle anglais est sous licence ouverte, tous ses modèles français sont en CC-BY-NC et demandent un jeton Hugging Face.",
+    en: "The light engine: the model loads in a quarter of a second and speech streams, first chunk in 70 to 140 ms. Loaded in ARIA's process — no port, no subprocess. In exchange: only its English model has an open licence, all its French models are CC-BY-NC and need a Hugging Face token.",
+  },
+  kyutai: {
+    fr: "Cent millions de paramètres sur le processeur, environ 200 ms avant le premier son, poids en CC-BY-4.0, et une voix française livrable — « estelle », en CC0. Elle ne prend aucune VRAM : la voix ne dispute plus la carte graphique au cerveau. Chargée dans le processus d'ARIA, en flux elle aussi, donc rien à installer à la main et aucun port. En échange, 400 Mo à télécharger une fois et un modèle qui reste en mémoire.",
+    en: "A hundred million parameters on the processor, about 200 ms before the first sound, CC-BY-4.0 weights, and a French voice that can ship — « estelle », CC0. It takes no VRAM: the voice no longer fights the brain for the graphics card. Loaded in ARIA's process, streaming too, so nothing to install by hand and no port. In exchange, 400 MB to download once and a model that stays in memory.",
+  },
+});
 
 /** What each model is called while it is being read. */
-export const LOAD_LABEL: Record<Load, string> = {
-  hearing: "l'oreille",
-  voice: "la voix",
-  agent: "l'agent principal",
-};
+export const LOAD_LABEL = localized<Load>({
+  hearing: { fr: "l'oreille", en: "the ear" },
+  voice: { fr: "la voix", en: "the voice" },
+  agent: { fr: "l'agent principal", en: "the main agent" },
+});
 
 // ------------------------------------------------------------------ the engine
 //
@@ -586,11 +609,11 @@ export type Availability =
 /** A CLI, a model on this machine, or a remote API. What the dropdown groups by. */
 export type EngineKind = "cli" | "local" | "api";
 
-export const ENGINE_KIND: Record<EngineKind, string> = {
-  cli: "CLI",
-  local: "moteur local",
-  api: "API",
-};
+export const ENGINE_KIND = localized<EngineKind>({
+  cli: { fr: "CLI", en: "CLI" },
+  local: { fr: "moteur local", en: "local engine" },
+  api: { fr: "API", en: "API" },
+});
 
 /** One entry in an engine dropdown. */
 export interface EngineChoice {
@@ -610,11 +633,11 @@ export interface EngineChoice {
  */
 export type ModelTier = "fast" | "standard" | "expert";
 
-export const TIER_LABEL: Record<ModelTier, string> = {
-  fast: "rapide",
-  standard: "standard",
-  expert: "expert",
-};
+export const TIER_LABEL = localized<ModelTier>({
+  fast: { fr: "rapide", en: "fast" },
+  standard: { fr: "standard", en: "standard" },
+  expert: { fr: "expert", en: "expert" },
+});
 
 /** One model an engine offers. Asked of the provider, never listed here. */
 export interface ModelChoice {

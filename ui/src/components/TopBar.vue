@@ -33,6 +33,7 @@ import {
   type AudioMode,
   type Profile,
 } from "../lib/contract";
+import { tr } from "../lib/i18n";
 import { liveSessions, store } from "../lib/store";
 
 const emit = defineEmits<{ cycleProfile: []; openSessions: [] }>();
@@ -56,14 +57,17 @@ const busy = computed(() => {
     text:
       count === 1
         ? waiting
-          ? "1 tâche attend ton accord"
-          : "1 tâche en cours"
+          ? tr({ fr: "1 tâche attend ton accord", en: "1 task awaits your approval" })
+          : tr({ fr: "1 tâche en cours", en: "1 task running" })
         : waiting
-          ? `${count} tâches · une attend ton accord`
-          : `${count} tâches en cours`,
+          ? tr({
+              fr: `${count} tâches · une attend ton accord`,
+              en: `${count} tasks · one awaits your approval`,
+            })
+          : tr({ fr: `${count} tâches en cours`, en: `${count} tasks running` }),
     detail: step ? `${latest.title} — ${step.label}` : latest.title,
     title: live
-      .map((s) => `${s.title}${s.state === "awaiting_permission" ? " (attend ton accord)" : ""}`)
+      .map((s) => `${s.title}${s.state === "awaiting_permission" ? tr({ fr: " (attend ton accord)", en: " (awaits your approval)" }) : ""}`)
       .join("\n"),
   };
 });
@@ -91,13 +95,15 @@ const explained = computed(() => {
   // échange »… It used to sit in the strip beside the profile, where the
   // user read it on 2026-11-16 as a control that did nothing. It is a reason,
   // not a state, so it lives in the hover text of the thing it explains.
-  const why = because.value ? `\n\nDernier changement : ${because.value}.` : "";
+  const why = because.value
+    ? `\n\n${tr({ fr: "Dernier changement :", en: "Last change:" })} ${because.value}.`
+    : "";
   if (!switchable.value) return MODE_EXPLAINED[store.mode] + why;
-  return `Écoute : ${MODE_LABEL[store.mode]}. ${
+  const listening = tr({ fr: "Écoute :", en: "Listening:" });
+  const click = tr({ fr: "Cliquer pour passer en", en: "Click to switch to" });
+  return `${listening} ${MODE_LABEL[store.mode]}. ${
     MODE_EXPLAINED[store.mode]
-  }\n\nCliquer pour passer en « ${MODE_LABEL[other.value]} » : ${
-    MODE_EXPLAINED[other.value]
-  }${why}`;
+  }\n\n${click} « ${MODE_LABEL[other.value]} » : ${MODE_EXPLAINED[other.value]}${why}`;
 });
 
 function flip() {
@@ -117,9 +123,9 @@ function flip() {
  * ask for something — the core gone, a permission waiting — take the word.
  */
 const badge = computed(() => {
-  if (!store.connected) return { key: "error", text: "core injoignable" };
+  if (!store.connected) return { key: "error", text: tr({ fr: "core injoignable", en: "core unreachable" }) };
   if (store.pending.length > 0)
-    return { key: "awaiting", text: "autorisation requise" };
+    return { key: "awaiting", text: tr({ fr: "autorisation requise", en: "permission needed" }) };
   const text = MODE_LABEL[store.mode];
   switch (store.voice) {
     case "listening":
@@ -155,7 +161,7 @@ const profileKey = computed<Profile>(() => store.profile);
       :data-live="switchable ? '1' : '0'"
       :disabled="!switchable"
       :title="explained"
-      :aria-label="`Politique d'écoute — ${MODE_LABEL[store.mode]}`"
+      :aria-label="`${tr({ fr: 'Politique d\'écoute', en: 'Listening policy' })} — ${MODE_LABEL[store.mode]}`"
       @click="flip"
     >
       <i class="sdot" />
@@ -170,10 +176,15 @@ const profileKey = computed<Profile>(() => store.profile);
     <button
       class="hudbtn profile ring"
       :data-p="profileKey"
-      title="Profil de permission — ce qu'une session peut faire sans demander"
+      :title="
+        tr({
+          fr: 'Profil de permission — ce qu\'une session peut faire sans demander',
+          en: 'Permission profile — what a session may do without asking',
+        })
+      "
       @click="emit('cycleProfile')"
     >
-      profil · {{ PROFILE_LABEL[profileKey] }}
+      {{ tr({ fr: "profil", en: "profile" }) }} · {{ PROFILE_LABEL[profileKey] }}
     </button>
 
     <span class="spacer" />
@@ -182,7 +193,7 @@ const profileKey = computed<Profile>(() => store.profile);
       v-if="busy"
       class="busy ring"
       :data-waiting="busy.waiting ? '1' : '0'"
-      :title="`${busy.title}\n\nCliquer pour voir les sessions`"
+      :title="`${busy.title}\n\n${tr({ fr: 'Cliquer pour voir les sessions', en: 'Click to see the sessions' })}`"
       @click="emit('openSessions')"
     >
       <i class="sdot" />

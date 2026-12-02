@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 
 import App from "./App.vue";
+import { followLanguage } from "./lib/i18n";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -23,5 +24,6 @@ function snapRing() {
     .addEventListener("change", snapRing, { once: true });
 }
 snapRing();
+followLanguage();
 
 createApp(App).mount("#app");
