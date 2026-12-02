@@ -81,6 +81,8 @@ pub fn run() {
                 let path = config::Config::path(&handle)?;
                 let mut settings = config::Config::load(&path);
                 tracing::info!("settings from {}", path.display());
+                // The language, before anything says, shows or writes a word.
+                aria_core::lang::set(settings.lang());
                 // First start only: the CLI this computer has, before the
                 // engines are attached and the pilot reads the file.
                 if !settings.welcomed

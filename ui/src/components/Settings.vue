@@ -364,6 +364,33 @@ async function loadPhononVoices() {
   }
 }
 
+/** The languages ARIA speaks, in their own words. As `aria_core::lang::Lang`. */
+const LANGUAGES = [
+  { tag: "fr", name: "Français" },
+  { tag: "en", name: "English" },
+] as const;
+
+/** ARIA's language, as its tag. */
+const language = computed(
+  () => draft.value?.voice.language.toLowerCase().split(/[-_]/)[0] ?? "fr",
+);
+
+/**
+ * Switch ARIA's language. The voices chosen were the former language's: each
+ * engine goes back to the new language's own default, which the core does too
+ * when the screen does not.
+ */
+function chooseLanguage(tag: string) {
+  if (!draft.value || language.value === tag) return;
+  const voice = draft.value.voice;
+  voice.language = tag;
+  voice.phonon.model = "";
+  voice.phonon.voice = "";
+  voice.kyutai.voice = "";
+  void save();
+  void checkPhonon();
+}
+
 /** The catalogue's language tags, as the screen says them. */
 const LANGUAGE: Record<string, string> = {
   de: "allemand",
@@ -802,6 +829,32 @@ async function save() {
       </h2>
 
       <template v-if="draft">
+        <!-- ARIA's one language (2026-12-02): the screen, the ear, the voice
+             and the agents. Labelled in both languages until the screen itself
+             is translated, so whoever opens it can find it. -->
+        <div v-if="full" class="srow">
+          <div class="lbl">
+            <div class="n">Langue · Language</div>
+            <div class="d">
+              Ce qu'ARIA entend, dit et écrit. Change la voix et relance l'agent.
+              · What ARIA hears, says and writes. Changes the voice and restarts
+              the agent.
+            </div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Langue · Language">
+            <button
+              v-for="l in LANGUAGES"
+              :key="l.tag"
+              role="radio"
+              :aria-checked="language === l.tag"
+              :data-on="language === l.tag ? '1' : '0'"
+              @click="chooseLanguage(l.tag)"
+            >
+              {{ l.name }}
+            </button>
+          </div>
+        </div>
+
         <!-- Two selectors, because the two posts are two jobs. The one that
              speaks is a dispatcher under a byte budget whose every word is
              spoken; the one that is delegated to does the work. Asked of the

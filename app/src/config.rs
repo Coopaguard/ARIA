@@ -337,7 +337,11 @@ pub struct Voice {
     /// Which engine does the speaking.
     pub engine: Engine,
 
-    /// The language a voice is picked for when none is chosen.
+    /// ARIA's language: what she hears, says and shows — `fr` or `en`.
+    ///
+    /// **The one language setting** (2026-12-02), kept under `voice` where it
+    /// already was, so a settings file written before needs nothing: read
+    /// through `aria_core::lang::Lang`, and an unknown tag is French.
     ///
     /// Shared by both engines on purpose: it is a fact about the user, not
     /// about an engine. Each translates it its own way — Phonon picks its
@@ -508,6 +512,11 @@ impl Config {
         Ok(dir.join("aria.toml"))
     }
 
+    /// ARIA's language, from [`Voice::language`].
+    pub fn lang(&self) -> aria_core::lang::Lang {
+        aria_core::lang::Lang::from_tag_or_default(&self.voice.language)
+    }
+
     /// Read the file, or hand back the defaults.
     ///
     /// A missing file is the normal first run, not an error. A **malformed**
@@ -518,6 +527,8 @@ impl Config {
         match std::fs::read_to_string(path) {
             Ok(text) => match toml::from_str::<Self>(&text) {
                 Ok(mut config) => {
+                    // One of the languages ARIA speaks, as its tag.
+                    config.voice.language = config.lang().tag().into();
                     let engine = config.voice.engine.in_force();
                     if engine != config.voice.engine {
                         tracing::warn!(

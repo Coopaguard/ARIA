@@ -176,9 +176,30 @@ pub fn set_config(
     ipc: State<'_, Ipc>,
     current: State<'_, Mutex<Config>>,
     voice: State<'_, crate::voice::speaking::Retuner>,
-    config: Config,
+    mut config: Config,
 ) -> Result<(), String> {
     let previous = current.lock().unwrap().clone();
+
+    // A change of language reloads everything that speaks or is spoken to
+    // (asked for on 2026-12-02): the voice below, the main agent and the
+    // session kept ready further down, and the instruction files the user
+    // never touched. The ear needs nothing: Parakeet v3 takes no language and
+    // finds it itself, and its word lists hold every language at once.
+    config.voice.language = config.lang().tag().into();
+    let language_changed = config.lang() != previous.lang();
+    if language_changed {
+        aria_core::lang::set(config.lang());
+        tracing::info!(langue = config.lang().tag(), "langue d'ARIA changée");
+        // A voice of the former language, unless one was chosen with the new
+        // language: each engine falls back on the language's own default.
+        if config.voice.phonon == previous.voice.phonon {
+            config.voice.phonon = Default::default();
+        }
+        if config.voice.kyutai.voice == previous.voice.kyutai.voice {
+            config.voice.kyutai.voice.clear();
+        }
+        crate::instructions::attach(&app, &ipc.core);
+    }
 
     // The voice takes effect at the next sentence (decision 123). It used to
     // wait for the next start-up, and « écouter » playing the new voice while
@@ -203,7 +224,7 @@ pub fn set_config(
     // a conversation can outlive the swap. The voice post cannot do that: its
     // process is already running with its model, its prompt and its tools, so
     // its engine is read at start-up and the screen says so on the row itself.
-    if config.delegation != previous.delegation {
+    if config.delegation != previous.delegation || language_changed {
         tracing::info!(
             moteur = %config.delegation.engine,
             "moteur des tâches déléguées remplacé"
@@ -236,7 +257,8 @@ pub fn set_config(
     // And when the deep search moves: its tool is in or out of the agent's
     // list, which is fixed at launch. The thread is replayed into the new one.
     // The model too: the process was launched with it (asked for on 2026-12-02).
-    let restart_agent = config.agent.engine != previous.agent.engine
+    let restart_agent = language_changed
+        || config.agent.engine != previous.agent.engine
         || config.agent.model != previous.agent.model
         || config.memory.deep_search != previous.memory.deep_search
         || (local && (config.agent.local != previous.agent.local || config.gpu != previous.gpu));
@@ -435,8 +457,13 @@ pub fn set_listening(ipc: State<'_, Ipc>, everything: bool) -> Result<AudioMode,
 }
 
 /// What a preview says. Long enough to judge a voice, short enough to sit
-/// through twenty-seven times.
-const PREVIEW: &str = "Bonjour, je suis Aria. Voici à quoi je ressemble.";
+/// through twenty-seven times. In the language the voice is tried for.
+fn preview(lang: aria_core::lang::Lang) -> &'static str {
+    match lang {
+        aria_core::lang::Lang::Fr => "Bonjour, je suis Aria. Voici à quoi je ressemble.",
+        aria_core::lang::Lang::En => "Hello, I'm Aria. This is what I sound like.",
+    }
+}
 
 /// Say one sentence with a voice, to hear it before choosing it.
 ///
@@ -471,7 +498,7 @@ pub async fn try_voice(
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let voice = candidate(engine, &id, &language, &model, quantize)?;
         let player = Player::open(voice).map_err(|e| format!("{e:#}"))?;
-        player.say(PREVIEW).map_err(|e| format!("{e:#}"))?;
+        player.say(preview(aria_core::lang::Lang::from_tag_or_default(&language))).map_err(|e| format!("{e:#}"))?;
         while player.state() == Playing::Speaking {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }

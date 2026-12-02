@@ -163,11 +163,18 @@ impl Name {
 /// and nothing substantive besides it, the name and politeness. That is what
 /// rejects "merci pour la météo, Aria, maintenant ouvre VS Code".
 pub fn asks_for_sleep(transcript: &str, name: &Name) -> bool {
-    const MARKERS: &[&str] = &["veille", "chut", "stop", "dors", "merci"];
+    // French, then English: both are read whichever ARIA speaks, like
+    // `crate::turn::LEADS_ON`, since the ear has no language of its own.
+    const MARKERS: &[&str] = &[
+        "veille", "chut", "stop", "dors", "merci", "sleep", "quiet", "thanks", "thank", "hush",
+        "shush", "goodnight", "bye",
+    ];
     const HARMLESS: &[&str] = &[
         "merci", "mets", "met", "toi", "te", "en", "veille", "chut", "stop", "cest", "bon", "ok",
         "dacord", "a", "plus", "tard", "bonne", "nuit", "dors", "repos", "aurevoir", "salut",
-        "beaucoup", "bien", "la", "le", "tout",
+        "beaucoup", "bien", "la", "le", "tout", "thanks", "thank", "you", "go", "to", "sleep",
+        "be", "quiet", "okay", "good", "night", "goodnight", "bye", "see", "later", "thats",
+        "all", "for", "now", "very", "much", "hush", "shush", "please",
     ];
 
     let said = words(transcript);
@@ -432,6 +439,12 @@ mod tests {
             &aria
         ));
         assert!(!asks_for_sleep("Quelle heure est-il ?", &aria));
+        // And in English.
+        assert!(asks_for_sleep("Thank you, Aria.", &aria));
+        assert!(asks_for_sleep("Aria, go to sleep.", &aria));
+        assert!(asks_for_sleep("Okay, thanks, that's all for now, Aria.", &aria));
+        assert!(!asks_for_sleep("Thanks for the weather, Aria, now open VS Code", &aria));
+        assert!(!asks_for_sleep("What time is it?", &aria));
     }
 
     #[test]

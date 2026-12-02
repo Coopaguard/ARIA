@@ -161,7 +161,11 @@ pub fn looks_unfinished(transcript: &str) -> bool {
 /// gros. » reads as finished and was answered (2026-11-23). These do not make
 /// the turn unfinished — that would wait for ever on someone who really did
 /// stop there — they buy it more silence. See [`patience`].
-const LEADS_ON: [&str; 16] = [
+///
+/// French and English together, whichever ARIA speaks (2026-12-02): the ear
+/// has no language setting, Parakeet finds the language itself, and a word
+/// from the other list said last costs a little patience, never an answer.
+const LEADS_ON: [&str; 29] = [
     "en gros",
     "donc",
     "et",
@@ -178,6 +182,19 @@ const LEADS_ON: [&str; 16] = [
     "ensuite",
     "aussi",
     "par exemple",
+    "and",
+    "but",
+    "so",
+    "because",
+    "like",
+    "then",
+    "also",
+    "basically",
+    "actually",
+    "i mean",
+    "anyway",
+    "for example",
+    "which means",
 ];
 
 /// Whether the last words lead on to more. See [`LEADS_ON`].
@@ -256,6 +273,10 @@ mod tests {
         assert!(leads_on("A garder en mémoire, mais tous mes projets. Aria. En gros."));
         assert!(leads_on("Je veux un renard, et du coup."));
         assert!(leads_on("C'est-à-dire."));
+        assert!(leads_on("I want to rename the project, and."));
+        assert!(leads_on("It's broken. I mean."));
+        assert!(!leads_on("What time is it?"));
+        assert!(!leads_on("Set a timer for ten minutes."));
         assert!(!leads_on("Quelle heure est-il ?"));
         assert!(!leads_on("Mets le minuteur à dix minutes."));
         // A word that merely ends in one of them is not it.

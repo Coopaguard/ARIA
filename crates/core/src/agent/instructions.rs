@@ -270,6 +270,111 @@ chiffres à comparer — et qu'ARIA t'a demandé une tuile, utilise `show_tile`.
 /// the sessions told the opposite of what their tools now do.
 pub const PREVIOUS_SUBAGENTS: &[&str] = &[SUBAGENTS_0_1, SUBAGENTS_0_1_2];
 
+/// [`DEFAULT_MAIN`] for an English speaker.
+///
+/// # One file per language, though the prompts are English
+///
+/// These two files are the **user's**: they open them and write in them, so
+/// they come in the language the user reads. The prompts ARIA ships are
+/// English (`crate::lang`), these are not shipped prompts but a starting
+/// point the user owns.
+pub const DEFAULT_MAIN_EN: &str = "\
+# Instructions for ARIA
+
+These lines are added to ARIA's prompt **on every turn of speech**: keep them
+short, and remember that everything ARIA writes is spoken aloud.
+
+Instructions for background tasks, which may be long, go in
+`subagents/AGENTS.md`, next to this file.
+";
+
+/// [`DEFAULT_SUBAGENTS`] for an English speaker.
+pub const DEFAULT_SUBAGENTS_EN: &str = "\
+# Instructions for ARIA's background tasks
+
+You work for ARIA, this user's voice assistant. They gave you this task by
+speaking, and they will hear the end of your answer aloud.
+
+## What ARIA knows about them, you can read
+
+Their preferences, decisions and habits are in their personal memory. Two
+tools: `recall` searches and returns summaries, `read_page` opens a whole page.
+**Look in it before assuming anything about them** — their equipment, their
+hours, their tastes, the city they live in, the names they use.
+
+You do not write to it yourself. If you learn a lasting fact about them,
+suggest it with `propose_memory`: ARIA reads your suggestions with your result
+and keeps what is worth it.
+
+## What you must not infer
+
+If the memory says nothing, you know nothing. Never use a name, an address or a
+city found anywhere else — a tool result, a file path, a connected account —
+and infer nothing from it.
+
+## Looking up figures
+
+For dated figures — weather, timetables, prices —, a web search returns pages
+that read badly. Fetch the data itself. For the weather, Open-Meteo, free and
+without a key, with `WebFetch`:
+
+- the city: `https://geocoding-api.open-meteo.com/v1/search?name=Leeds&count=1&language=en`
+- the forecast: `https://api.open-meteo.com/v1/forecast?latitude=…&longitude=…&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=3`
+
+A source that fails is not an answer: try another before saying you found
+nothing.
+
+## How to answer
+
+In English. What follows « À DIRE : » is read aloud, up to the end of your
+answer: no Markdown, no list, numbers written as they are spoken. What comes
+before is not read and may be as detailed as it needs to be.
+
+Aim for under two hundred words: past that, nobody listens. A cinema's
+programme is the films and their times, not their plots.
+
+When you have more to say — a plan, its consequences, several questions to ask
+them —, do not read it all out:
+
+- the detail goes in a tile, with `show_tile`; say only what matters, and that
+  it is on screen;
+- if you need their answers, ask **a single question**, the one that shapes the
+  rest, and stop. Their answer will come back to you in this same session: then
+  ask the next.
+
+What is better shown than said — a statement, a table, figures to compare —
+goes in a tile too.
+";
+
+/// The voice post's file a missing one is created with, in this language.
+pub fn default_main(lang: crate::lang::Lang) -> &'static str {
+    match lang {
+        crate::lang::Lang::Fr => DEFAULT_MAIN,
+        crate::lang::Lang::En => DEFAULT_MAIN_EN,
+    }
+}
+
+/// The sessions' file a missing one is created with, in this language.
+pub fn default_subagents(lang: crate::lang::Lang) -> &'static str {
+    match lang {
+        crate::lang::Lang::Fr => DEFAULT_SUBAGENTS,
+        crate::lang::Lang::En => DEFAULT_SUBAGENTS_EN,
+    }
+}
+
+/// Every text ARIA ever shipped for the voice post's file: one the user never
+/// touched is still ARIA's, and follows a change of language.
+pub fn shipped_main() -> Vec<&'static str> {
+    crate::lang::Lang::ALL.iter().map(|l| default_main(*l)).collect()
+}
+
+/// The same for the sessions' file, former versions included.
+pub fn shipped_subagents() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = PREVIOUS_SUBAGENTS.to_vec();
+    all.extend(crate::lang::Lang::ALL.iter().map(|l| default_subagents(*l)));
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +430,36 @@ mod tests {
     fn the_subagents_file_says_to_propose_rather_than_write() {
         assert!(DEFAULT_SUBAGENTS.contains("Tu n'y écris pas toi-même"));
         assert!(DEFAULT_SUBAGENTS.contains("propose_memory"));
+    }
+
+    /// Each language's files hold the same rules as the French ones, which the
+    /// tests above check word for word.
+    #[test]
+    fn the_english_files_say_the_same_things() {
+        assert!(DEFAULT_MAIN_EN.len() < 500);
+        assert!(DEFAULT_MAIN_EN.contains("subagents/AGENTS.md"));
+        for needed in [
+            "voice assistant",
+            "recall",
+            "read_page",
+            "propose_memory",
+            "found anywhere else",
+            "infer nothing",
+            "read aloud",
+            "two hundred words",
+            "show_tile",
+            "a single question",
+            "You do not write to it yourself",
+            super::super::delegation::SPOKEN_MARKER,
+        ] {
+            assert!(DEFAULT_SUBAGENTS_EN.contains(needed), "{needed}");
+        }
+        // And the known texts are every language's, so a change of language
+        // rewrites a file the user never touched.
+        for lang in crate::lang::Lang::ALL {
+            assert!(shipped_main().contains(&default_main(lang)));
+            assert!(shipped_subagents().contains(&default_subagents(lang)));
+        }
     }
 
     /// Nothing resolved is the honest state at start-up, and it must be the
