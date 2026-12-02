@@ -89,7 +89,7 @@ pub enum Role {
 ///
 /// Deliberately flat and dull. It is not an answer, and anything that reads
 /// like one invites the model to repeat it out loud.
-pub const PENDING: &str = "La tâche est lancée. Le résultat arrivera plus tard.";
+pub const PENDING: &str = "The task is launched. The result will come later.";
 
 /// Somewhere an entry is written down as well as held.
 ///
@@ -266,7 +266,7 @@ impl Journal {
                             Entry::Delegated { id: d, task, .. } if d == id => Some(task.as_str()),
                             _ => None,
                         })
-                        .unwrap_or("la tâche");
+                        .unwrap_or("the task");
                     (Role::User, injection(id, task, spoken))
                 }
             };
@@ -304,13 +304,13 @@ impl Journal {
 pub const REPLAY_CEILING: usize = 200_000;
 
 /// How the replay introduces itself to the agent.
-const REPLAY_HEADER: &str = "Reprise d'une conversation précédente. Ce qui suit s'est dit \
-     entre l'utilisateur et toi, et c'est du contexte : n'y réponds pas, ne le répète pas \
-     à voix haute. Attends la prochaine phrase de l'utilisateur.";
+const REPLAY_HEADER: &str = "Resuming an earlier conversation. What follows was said \
+     between the user and you, and it is context: do not answer it, do not repeat it \
+     aloud. Wait for the user's next sentence.";
 
 /// How a replay says the oldest turns were left out.
 const REPLAY_TRUNCATED: &str =
-    "[…] Le début de cette conversation est trop long pour être rappelé ici et n'y figure pas.";
+    "[…] The beginning of this conversation is too long to be recalled here and is left out.";
 
 impl Journal {
     /// The whole thread as one message, for an engine that only takes user
@@ -333,10 +333,10 @@ impl Journal {
             .map(|entry| {
                 let at = clock::stamp(entry.at());
                 match entry {
-                    Entry::Said { text, .. } => format!("{at} Utilisateur : {text}"),
-                    Entry::Answered { text, .. } => format!("{at} Toi : {text}"),
-                    Entry::Delegated { task, .. } => format!("{at} Toi : (tâche déléguée) {task}"),
-                    Entry::Returned { spoken, .. } => format!("{at} Résultat : {spoken}"),
+                    Entry::Said { text, .. } => format!("{at} User: {text}"),
+                    Entry::Answered { text, .. } => format!("{at} You: {text}"),
+                    Entry::Delegated { task, .. } => format!("{at} You: (delegated task) {task}"),
+                    Entry::Returned { spoken, .. } => format!("{at} Result: {spoken}"),
                 }
             })
             .collect();
@@ -370,12 +370,12 @@ impl Journal {
 /// identifier, since 2026-11-23: it is what `delegate_task`'s `follows` takes,
 /// and a model cannot send a follow-up to a task it cannot name.
 fn injection(id: &str, task: &str, spoken: &str) -> String {
-    format!("Résultat de la tâche {id} « {task} » : {spoken}")
+    format!("Result of task {id} « {task} »: {spoken}")
 }
 
 /// What the assistant's side of a hand-off looks like when replayed.
 fn delegated_note(id: &str, task: &str) -> String {
-    format!("J'ai lancé la tâche {id} « {task} ».")
+    format!("I launched task {id} « {task} ».")
 }
 
 
@@ -535,10 +535,10 @@ mod replay_tests {
     #[test]
     fn a_replay_carries_every_turn_with_its_time_and_who_said_it() {
         let replay = a_thread().replay().expect("something to replay");
-        assert!(replay.contains("Utilisateur : quelle heure est-il"));
-        assert!(replay.contains("Toi : il est quatorze heures"));
-        assert!(replay.contains("(tâche déléguée) regarder la météo"));
-        assert!(replay.contains("Résultat : il fait 23 degrés"));
+        assert!(replay.contains("User: quelle heure est-il"));
+        assert!(replay.contains("You: il est quatorze heures"));
+        assert!(replay.contains("(delegated task) regarder la météo"));
+        assert!(replay.contains("Result: il fait 23 degrés"));
         assert!(replay.contains("[2026-11-12 14:35]"), "{replay}");
     }
 
@@ -547,9 +547,9 @@ mod replay_tests {
     #[test]
     fn a_replay_says_it_is_context_and_not_something_to_answer() {
         let replay = a_thread().replay().expect("something to replay");
-        assert!(replay.starts_with("Reprise d'une conversation précédente"));
-        assert!(replay.contains("n'y réponds pas"));
-        assert!(replay.contains("ne le répète pas"));
+        assert!(replay.starts_with("Resuming an earlier conversation"));
+        assert!(replay.contains("do not answer it"));
+        assert!(replay.contains("do not repeat it"));
     }
 
     #[test]
@@ -582,7 +582,7 @@ mod replay_tests {
         );
         assert!(!replay.contains("la toute première phrase"));
         assert!(
-            replay.contains("Le début de cette conversation"),
+            replay.contains("The beginning of this conversation"),
             "un modèle à qui on ne dit rien du trou le comblera tout seul"
         );
     }
@@ -590,7 +590,7 @@ mod replay_tests {
     #[test]
     fn a_thread_under_the_ceiling_keeps_everything_and_says_nothing() {
         let replay = a_thread().replay().expect("something to replay");
-        assert!(!replay.contains("Le début de cette conversation"));
+        assert!(!replay.contains("The beginning of this conversation"));
     }
 
     #[test]

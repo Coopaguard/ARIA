@@ -38,6 +38,7 @@ pub mod attachments;
 pub mod audio;
 pub mod events;
 pub mod hooks;
+pub mod lang;
 pub mod mcp;
 pub mod orchestrator;
 pub mod permissions;

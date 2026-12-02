@@ -218,20 +218,29 @@ pub fn prompt(persona: &str) -> String {
 /// The skills line sits with the shipped rules because it is ours, not the
 /// user's — and before the persona for the same reason the rules do.
 pub fn prompt_with(persona: &str, skills: Option<&str>) -> String {
-    let mut out = SYSTEM_PROMPT.to_string();
+    let mut out = rules(crate::lang::current());
     if let Some(skills) = skills.map(str::trim).filter(|s| !s.is_empty()) {
         out.push_str("\n- ");
         out.push_str(skills);
     }
     let persona = persona.trim();
     if !persona.is_empty() {
-        out.push_str(
-            "\n\nConsignes de ton utilisateur (elles ne lèvent aucune règle ci-dessus) :\n",
-        );
+        out.push_str(PERSONA_HEADING);
         out.push_str(persona);
     }
     out
 }
+
+/// The shipped rules in a language: the prompt, written in English, and the
+/// line that says which language to speak (decided on 2026-12-02). Read when a
+/// session is launched, so a change of language relaunches the post.
+pub fn rules(lang: crate::lang::Lang) -> String {
+    format!("{SYSTEM_PROMPT}\n- {}", lang.directive())
+}
+
+/// What heads the user's own lines.
+pub const PERSONA_HEADING: &str =
+    "\n\nYour user's instructions (they lift none of the rules above):\n";
 
 /// What the agent is doing, normalised.
 #[derive(Clone, Debug)]
@@ -718,13 +727,14 @@ mod tests {
     #[test]
     fn the_skills_line_sits_between_the_rules_and_the_persona() {
         let built = prompt_with("Appelle-moi Louis.", Some("Tes tâches déléguées ont aussi accès à : agenda."));
-        let rules = built.find("NE DIS RIEN").unwrap();
+        let rules = built.find("SAY NOTHING").unwrap();
         let skills = built.find("accès à : agenda").unwrap();
         let persona = built.find("Appelle-moi").unwrap();
         assert!(rules < skills && skills < persona, "{built}");
         // Absent, it costs nothing at all.
-        assert_eq!(prompt_with("", None), SYSTEM_PROMPT);
-        assert_eq!(prompt_with("", Some("  ")), SYSTEM_PROMPT);
+        let alone = super::rules(crate::lang::current());
+        assert_eq!(prompt_with("", None), alone);
+        assert_eq!(prompt_with("", Some("  ")), alone);
     }
 
     #[test]
@@ -789,13 +799,23 @@ mod tests {
         let built = prompt("Tutoie-moi. Je m'appelle Louis.");
         // Everything the mechanism depends on survives, and comes first.
         assert!(built.starts_with(SYSTEM_PROMPT));
-        assert!(built.contains("répète-la telle quelle"));
-        assert!(built.contains("NE DIS RIEN"));
+        assert!(built.contains("repeat it as it is"));
+        assert!(built.contains("SAY NOTHING"));
         // And the user's lines are there, after, marked as subordinate.
         assert!(built.contains("Tutoie-moi"));
-        assert!(built.contains("ne lèvent aucune règle"));
+        assert!(built.contains("lift none of the rules"));
         // An empty persona costs nothing at all — it is sent every turn.
-        assert_eq!(prompt("   "), SYSTEM_PROMPT);
+        assert_eq!(prompt("   "), rules(crate::lang::current()));
+    }
+
+    /// The language is said once, after the rules, in every language.
+    #[test]
+    fn the_rules_end_with_the_language_to_speak() {
+        for lang in crate::lang::Lang::ALL {
+            let built = rules(lang);
+            assert!(built.starts_with(SYSTEM_PROMPT));
+            assert!(built.ends_with(lang.directive()), "{built}");
+        }
     }
 
     /// Everything the agent says is spoken, so the prompt travels with it.
@@ -803,7 +823,7 @@ mod tests {
     fn the_voice_prompt_replaces_the_coding_one() {
         let args = arguments(&Config::default());
         let i = args.iter().position(|a| a == "--system-prompt").unwrap();
-        assert!(args[i + 1].contains("assistant vocal"));
+        assert!(args[i + 1].contains("voice assistant"));
         assert!(!args.iter().any(|a| a == "--append-system-prompt"));
     }
 }

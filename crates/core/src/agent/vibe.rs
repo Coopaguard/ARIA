@@ -64,9 +64,13 @@ pub fn config(core: &Core, command: &str, model: &str, persona: &str) -> Config 
 
 /// What the main agent on Vibe does without ARIA, said once at start.
 pub fn voice_warning() -> String {
-    "Mistral Vibe tient la conversation avec des outils internes qu'on ne peut pas lui \
-     retirer ; ARIA refuse toutes ses demandes sauf ses propres outils vocaux."
-        .into()
+    crate::tr!(
+        fr: "Mistral Vibe tient la conversation avec des outils internes qu'on ne peut pas lui \
+             retirer ; ARIA refuse toutes ses demandes sauf ses propres outils vocaux.",
+        en: "Mistral Vibe holds the conversation with built-in tools that cannot be taken \
+             away from it; ARIA refuses all its requests except its own voice tools.",
+    )
+    .into()
 }
 
 /// Answers the post's requests: ARIA's voice tools, and no others.

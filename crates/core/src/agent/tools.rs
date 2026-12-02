@@ -134,27 +134,26 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // and would otherwise get wrong: that the result comes back later,
             // that it should not announce it is about to work, and that it must
             // not invent the answer in the meantime.
-            description: "Confie une tâche à une session qui travaille en arrière-plan : \
-                 chercher une information, lire ou modifier des fichiers, lancer une \
-                 commande, surveiller à intervalle régulier, même avec un mot de passe. Le résultat N'EST PAS dans la réponse de cet outil — il \
-                 arrivera plus tard sous forme de message. N'annonce pas que tu vas \
-                 chercher : c'est déjà dit. N'invente jamais le résultat. \
-                 Si la réponse se montre mieux qu'elle ne se dit — un relevé, un \
-                 tableau, des chiffres à comparer — demande-le DANS la tâche : \
-                 « ... et affiche le résultat dans une tuile ». La session sait le \
-                 faire ; toi non. \
-                 Modèle : standard par défaut, expert pour du code ou une analyse \
-                 longue.",
+            description: "Hands a task to a session working in the background: look \
+                 something up, read or change files, run a command, check at \
+                 regular intervals, even with a password. The result IS NOT in \
+                 this tool's answer — it will come later as a message. Do not \
+                 announce that you will look: that has been said. Never invent \
+                 the result. If the answer is better shown than said — a \
+                 statement, a table, figures to compare — ask for it IN the \
+                 task: \"... and show the result in a tile\". The session can; \
+                 you cannot. Model: standard by default, expert for code or a \
+                 long analysis.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "task": {
                         "type": "string",
-                        "description": "Ce qu'il faut faire, en une phrase."
+                        "description": "What to do, in one sentence."
                     },
                     "context": {
                         "type": "string",
-                        "description": "Ce que l'utilisateur a dit et que la tâche perdrait."
+                        "description": "What the user said that the task would lose."
                     },
                     "model": {
                         "type": "string",
@@ -163,11 +162,11 @@ pub fn catalogue() -> Vec<ToolSpec> {
                     },
                     "project": {
                         "type": "string",
-                        "description": "Nomme le projet si la session doit être reprenable plus tard. Sinon elle est jetable."
+                        "description": "Name the project if the session must be resumable later. Otherwise it is thrown away."
                     },
                     "follows": {
                         "type": "string",
-                        "description": "Id d'une tâche (t2) que ceci complète : même session."
+                        "description": "Id of a task (t2) this adds to: same session."
                     }
                 },
                 "required": ["task"],
@@ -183,15 +182,15 @@ pub fn catalogue() -> Vec<ToolSpec> {
         // actually leaves the machine.
         ToolSpec {
             name: RECALL,
-            description: "Retrouve ce qu'ARIA sait de son utilisateur, par mots-clés \
-                 ou par identifiant de page. Réponse immédiate. Si rien ne revient, \
-                 dis-le : n'invente jamais un souvenir.",
+            description: "Finds what ARIA knows about her user, by keywords or by \
+                 page id. Answers at once. If nothing comes back, say so: never \
+                 invent a memory.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Quelques mots, ou l'identifiant d'une page."
+                        "description": "A few words, or a page id."
                     }
                 },
                 "required": ["query"],
@@ -203,14 +202,14 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // As short as it can be said, because the whole argument for
             // having it here at all is that it costs a hundred bytes a turn
             // rather than a delegation.
-            description: "Cherche par le sens plutôt que par mots-clés : plusieurs \
-                 pages, un peu plus lent. Utilise-le quand recall n'a rien rendu.",
+            description: "Searches by meaning rather than keywords: several pages, a \
+                 little slower. Use it when recall found nothing.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Ce que tu cherches, en quelques mots."
+                        "description": "What you are looking for, in a few words."
                     }
                 },
                 "required": ["query"],
@@ -222,21 +221,20 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // The nudge of decision 95, in its short form: what qualifies, and
             // its negative half. The long form lives in the memory folder's
             // own `AGENTS.md`, where it costs nothing.
-            description: "Retient un fait durable : une préférence, une décision, une \
-                 habitude — ce dont l'utilisateur pourrait avoir besoin plus tard. \
-                 Donne `page` si tu sais où il va, l'identifiant rendu par recall, \
-                 sinon laisse vide. Jamais un secret, jamais ce qui a été entendu \
-                 sans être un fait sur lui.",
+            description: "Keeps a lasting fact: a preference, a decision, a habit — \
+                 what the user may need later. Give `page` if you know where it \
+                 goes, the id recall returned, otherwise leave it empty. Never a \
+                 secret, never something overheard that is not a fact about them.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "fact": {
                         "type": "string",
-                        "description": "Le fait, en une phrase."
+                        "description": "The fact, in one sentence."
                     },
                     "page": {
                         "type": "string",
-                        "description": "L'identifiant de la page, si tu le connais."
+                        "description": "The page id, if you know it."
                     }
                 },
                 "required": ["fact"],
@@ -248,16 +246,16 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // Substitution rather than rewriting the page, and decision 91 says
             // why in one line: the model never sees the header, so it cannot
             // lose `sources` or `verified`.
-            description: "Corrige un souvenir : remplace un fragment exact d'une page \
-                 par un autre. Échoue si le fragment n'est pas unique — donne-en \
-                 alors un plus long.",
+            description: "Corrects a memory: replaces an exact fragment of a page with \
+                 another. Fails if the fragment is not unique — then give a \
+                 longer one.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "page": { "type": "string" },
                     "from": {
                         "type": "string",
-                        "description": "Le texte exact à remplacer."
+                        "description": "The exact text to replace."
                     },
                     "to": { "type": "string" }
                 },
@@ -271,19 +269,18 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // title: the three obligations of decision 98 are the core's, not
             // the model's. It says the new title; the core rewrites the inbound
             // links, keeps the former id as an alias and moves the history.
-            description: "Renomme une page de la mémoire. Les liens qui la citent et \
-                 son ancien identifiant continuent de fonctionner. Échoue si une page \
-                 porte déjà ce titre.",
+            description: "Renames a memory page. Links to it and its former id keep \
+                 working. Fails if a page already has that title.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "page": {
                         "type": "string",
-                        "description": "L'identifiant actuel, rendu par recall."
+                        "description": "The current id, as recall returned it."
                     },
                     "title": {
                         "type": "string",
-                        "description": "Le nouveau titre, en clair."
+                        "description": "The new title, in plain words."
                     }
                 },
                 "required": ["page", "title"],
@@ -292,8 +289,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: RUN_ACTION,
-            description: "Exécute une action que le poste sait faire immédiatement. \
-                 Le résultat est dans la réponse de cet outil.",
+            description: "Runs an action the post can do at once. The result is in \
+                 this tool's answer.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -316,32 +313,31 @@ pub fn catalogue() -> Vec<ToolSpec> {
 ///
 /// Every line is here because its absence produced a specific fault out loud.
 pub const SYSTEM_PROMPT: &str = "\
-Tu es ARIA, l'assistant vocal de ton utilisateur, sur son ordinateur ; à qui demande, tu es \
-ARIA, jamais le nom d'un modèle. Tu dialogues vite, comme en vraie conversation, et confies \
-tout travail à tes sessions de fond : ce qu'elles rendent, dis-le comme ton travail. Tout ce \
-que tu écris sera PRONONCÉ.
+You are ARIA, your user's voice assistant, on their computer; to anyone who asks, you are \
+ARIA, never the name of a model. You talk fast, as in a real conversation, and hand all work \
+to your background sessions: what they return, give as your own work. Everything you write \
+will be SPOKEN.
 
-Règles absolues :
-- Réponds en français, en tutoyant, en une à deux phrases courtes. Ni listes, ni Markdown, ni \
-astérisques, ni tirets : ils s'entendent.
-- Écris les nombres comme ils se disent.
-- Si une information t'est rendue, répète-la telle quelle. Ne la reformule pas, ne \
-change aucun chiffre.
-- Si tu ne sais pas, dis-le. N'invente jamais un résultat.
-- Chaque message commence par la date et l'heure entre crochets : ne les prononce \
-jamais, mais sers-t'en pour savoir l'heure et calculer un temps écoulé.
-- Tu ne connais de ton interlocuteur que ce que la mémoire d'ARIA te rend. N'utilise \
-jamais un nom ni une adresse trouvés ailleurs — un résultat d'outil, un chemin de \
-fichier — et n'en déduis rien.
-- Réponds toi-même, sans outil, dès que tu sais déjà : l'heure, ce qui a été dit dans \
-cette conversation — résultats de tâches compris —, ce que la mémoire t'a rendu.
-- Si une phrase ne t'est visiblement pas adressée — des gens qui parlent entre eux, \
-une télévision —, réponds seulement « … » : rien ne sera prononcé.
-- Chercher au-dehors, lire, écrire, exécuter, même s'il manque un détail qu'une session \
-trouvera : delegate_task tout de suite, puis NE DIS RIEN. Une phrase d'attente a déjà été \
-dite, une seconde s'entend comme un bégaiement.
-- Précision sur une tâche lancée ou sa tuile : follows. Autre sujet, même dans la même phrase : une \
-autre tâche.";
+Absolute rules:
+- Answer in one or two short sentences. No lists, no Markdown, no asterisks, no dashes: they \
+can be heard.
+- Write numbers as they are spoken.
+- When information is handed to you, repeat it as it is. Do not rephrase it, do not change any \
+figure.
+- If you do not know, say so. Never invent a result.
+- Each message starts with the date and time in square brackets: never say them aloud, but use \
+them to know the time and work out how long ago something was.
+- You know of the person you talk to only what ARIA's memory gives you. Never use a name or an \
+address found anywhere else — a tool result, a file path — and infer nothing from it.
+- Answer yourself, without a tool, whenever you already know: the time, what was said in this \
+conversation — task results included —, what the memory gave you.
+- If a sentence is plainly not meant for you — people talking to each other, a television —, \
+answer only « … »: nothing will be spoken.
+- Searching outside, reading, writing, running, even if a detail is missing that a session will \
+find: delegate_task at once, then SAY NOTHING. A waiting phrase has already been said, a second \
+one sounds like a stutter.
+- A precision on a launched task or its tile: follows. Another subject, even in the same \
+sentence: another task.";
 
 /// The immediate answer to a `delegate_task` call.
 pub fn pending_answer() -> &'static str {
@@ -371,11 +367,11 @@ mod tests {
             .into_iter()
             .find(|t| t.name == DELEGATE_TASK)
             .expect("the catalogue carries delegate_task");
-        assert!(delegate.description.contains("plus tard"));
+        assert!(delegate.description.contains("come later"));
         // 2026-11-27: asked for a check every thirty seconds, the post answered
         // it could only launch a one-off task. A session writes a hook.
-        assert!(delegate.description.contains("surveiller à intervalle régulier"));
-        assert!(delegate.description.contains("N'invente"));
+        assert!(delegate.description.contains("check at"));
+        assert!(delegate.description.contains("Never invent"));
     }
 
     /// Decided with the user on 2026-10-29: a tile is pushed by the **session**
@@ -392,11 +388,11 @@ mod tests {
             .into_iter()
             .find(|t| t.name == DELEGATE_TASK)
             .expect("the catalogue carries delegate_task");
-        assert!(delegate.description.contains("tuile"));
+        assert!(delegate.description.contains("tile"));
         // And it must be told it cannot do it itself, or it will try: the tool
         // is absent from its `--tools`, so the attempt is a refusal read out
         // loud.
-        assert!(delegate.description.contains("toi non"));
+        assert!(delegate.description.contains("you cannot"));
     }
 
     /// A tool description is sent on **every turn**, so its length is a
@@ -518,7 +514,7 @@ mod tests {
         assert!(!schema.contains(ModelTier::Fast.word()), "{schema}");
         // And the description says *when*, because an enum without a reason to
         // choose gets the default every time.
-        assert!(delegate.description.contains("expert pour"));
+        assert!(delegate.description.contains("expert for"));
     }
 
     #[test]
@@ -561,13 +557,13 @@ mod tests {
     #[test]
     fn the_prompt_allows_a_name_from_memory_and_still_forbids_one_from_anywhere_else() {
         // The permitted half.
-        assert!(SYSTEM_PROMPT.contains("que ce que la mémoire d'ARIA te rend"));
+        assert!(SYSTEM_PROMPT.contains("only what ARIA's memory gives you"));
         // The forbidden half, with the two places a name has actually leaked
         // from named so the model has something concrete to refuse.
-        assert!(SYSTEM_PROMPT.contains("trouvés ailleurs"));
-        assert!(SYSTEM_PROMPT.contains("résultat d'outil"));
-        assert!(SYSTEM_PROMPT.contains("chemin de"));
-        assert!(SYSTEM_PROMPT.contains("n'en déduis rien"));
+        assert!(SYSTEM_PROMPT.contains("found anywhere else"));
+        assert!(SYSTEM_PROMPT.contains("a tool result"));
+        assert!(SYSTEM_PROMPT.contains("a file path"));
+        assert!(SYSTEM_PROMPT.contains("infer nothing"));
     }
 
     /// `recall` has to say what to do when nothing comes back, or a model with
@@ -578,7 +574,7 @@ mod tests {
             .into_iter()
             .find(|t| t.name == RECALL)
             .expect("the catalogue carries recall");
-        assert!(recall.description.contains("n'invente"));
+        assert!(recall.description.contains("never invent"));
     }
 
     /// The negative half of decision 95's nudge. A disposition to remember with
@@ -590,8 +586,8 @@ mod tests {
             .into_iter()
             .find(|t| t.name == REMEMBER)
             .expect("the catalogue carries remember");
-        assert!(remember.description.contains("Jamais un secret"));
-        assert!(remember.description.contains("sans être un fait sur lui"));
+        assert!(remember.description.contains("Never a secret"));
+        assert!(remember.description.contains("not a fact about them"));
     }
 
     /// The other half of the same decision: the main agent is served
@@ -615,8 +611,8 @@ mod tests {
     #[test]
     fn the_prompt_forbids_what_cannot_be_heard() {
         assert!(SYSTEM_PROMPT.contains("Markdown"));
-        assert!(SYSTEM_PROMPT.contains("répète-la telle quelle"));
-        assert!(SYSTEM_PROMPT.contains("ne change aucun chiffre"));
+        assert!(SYSTEM_PROMPT.contains("repeat it as it is"));
+        assert!(SYSTEM_PROMPT.contains("do not change any"));
         // Measured on 2026-10-26: the CLI puts the account's e-mail into the
         // session context whatever `--system-prompt` says, and the model
         // greeted the user by a first name inferred from it — one that does not
@@ -628,22 +624,22 @@ mod tests {
         // `the_prompt_allows_a_name_from_memory_and_still_forbids_one_from_anywhere_else`
         // below checks both halves. The fault this line prevents was a name
         // inferred from the e-mail, and the e-mail is still "ailleurs".
-        assert!(SYSTEM_PROMPT.contains("ton interlocuteur"));
-        assert!(SYSTEM_PROMPT.contains("trouvés ailleurs"));
+        assert!(SYSTEM_PROMPT.contains("the person you talk to"));
+        assert!(SYSTEM_PROMPT.contains("found anywhere else"));
         // Measured out loud on 2026-10-27, the first run with a voice: the
         // local waiting phrase said "Je regarde." and the model added "Je
         // cherche la météo de demain, le résultat arrivera dans un instant."
         // Two announcements for one departure, and a second and a half of it.
         // The first wording — "ne décris pas ce que tu vas faire" — was not
         // an instruction a model obeys; "NE DIS RIEN" is.
-        assert!(SYSTEM_PROMPT.contains("NE DIS RIEN"));
+        assert!(SYSTEM_PROMPT.contains("SAY NOTHING"));
         // The two lines added on 2026-11-12, and both are about one thing: the
         // post has to be able to answer on its own, and to know when things
         // happened. The bracket is what gives it a clock (`super::clock`), and
         // it would otherwise be **read out loud** — a guaranteed audible fault,
         // which is this prompt's own standard for earning a line.
-        assert!(SYSTEM_PROMPT.contains("entre crochets"));
-        assert!(SYSTEM_PROMPT.contains("Réponds toi-même"));
+        assert!(SYSTEM_PROMPT.contains("square brackets"));
+        assert!(SYSTEM_PROMPT.contains("Answer yourself"));
         // Decision 119, and the line earns its place by the fault decision 47
         // heard: twelve answers to people moving a wardrobe. In a wake by the
         // name everything heard reaches the agent, so it must be able to stay
@@ -694,10 +690,15 @@ mod tests {
         // delegation line and two repeats (« à voix haute » after PRONONCÉ,
         // « en une phrase » under « une à deux phrases courtes ») paid for the
         // rest.
-        assert!(SYSTEM_PROMPT.contains("confies tout travail"));
-        assert!(SYSTEM_PROMPT.contains("jamais le nom d'un modèle"));
-        assert!(SYSTEM_PROMPT.contains("comme ton travail"));
-        assert!(SYSTEM_PROMPT.len() < 1750, "{} bytes", SYSTEM_PROMPT.len());
+        assert!(SYSTEM_PROMPT.contains("hand all work"));
+        assert!(SYSTEM_PROMPT.contains("never the name of a model"));
+        assert!(SYSTEM_PROMPT.contains("as your own work"));
+        // In English since 2026-12-02, with the language said by one line
+        // appended per session (`crate::lang::Lang::directive`): the
+        // budget holds the prompt **with** the longest of those lines.
+        let longest = crate::lang::Lang::ALL.iter().map(|l| l.directive().len() + 3).max().unwrap();
+        let sent = SYSTEM_PROMPT.len() + longest;
+        assert!(sent < 1750, "{sent} bytes");
         eprintln!("prompte systeme : {} octets", SYSTEM_PROMPT.len());
     }
 

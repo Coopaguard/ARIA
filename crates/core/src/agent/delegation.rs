@@ -46,7 +46,7 @@ pub fn delegated_prompt(call: &DelegateTask) -> String {
     if let Some(context) = &call.context
         && !context.is_empty()
     {
-        prompt.push_str("Contexte : ");
+        prompt.push_str("Context: ");
         prompt.push_str(context);
         prompt.push_str("\n\n");
     }
@@ -54,13 +54,23 @@ pub fn delegated_prompt(call: &DelegateTask) -> String {
     // A target, not a limit (2026-11-27): the user asked for none. Three films
     // and their times fit well under it; a project's questions do not, and
     // `DEFAULT_SUBAGENTS` says what to do then.
-    prompt.push_str(
-        "\n\nQuand tu as terminé, termine ta réponse par « À DIRE : » suivi de ce qui sera \
-         lu à voix haute, jusqu'à la fin : en français, pas de Markdown, pas de liste, les \
-         nombres écrits tels qu'ils se disent. Cela doit se suffire à soi-même. Vise moins \
-         de deux cents mots : au-delà, on n'écoute plus.",
-    );
+    //
+    // In English since 2026-12-02, with the language the user hears named in
+    // it. The marker stays French: it is a token to find, not a word to read,
+    // and an accented capital is what no coding agent writes by accident.
+    prompt.push_str(&finish_line(crate::lang::current()));
     prompt
+}
+
+/// The instruction a delegated task ends with, for the language ARIA speaks.
+pub fn finish_line(lang: crate::lang::Lang) -> String {
+    format!(
+        "\n\nWhen you are done, end your answer with « {SPOKEN_MARKER} » followed by what \
+         will be read aloud, up to the end: in {}, no Markdown, no list, numbers written as \
+         they are spoken. It must stand on its own. Aim for under two hundred words: past \
+         that, nobody listens.",
+        lang.english_name()
+    )
 }
 
 /// The sentence to say, out of whatever the session finished with.
@@ -172,9 +182,7 @@ pub fn proposals_note(proposals: &[MemoryProposal]) -> String {
     if proposals.is_empty() {
         return String::new();
     }
-    let mut note = String::from(
-        " La tâche propose de retenir, sans l'avoir écrit : ",
-    );
+    let mut note = String::from(" The task suggests keeping, without having written it: ");
     let items: Vec<String> = proposals
         .iter()
         .map(|p| {
@@ -183,14 +191,15 @@ pub fn proposals_note(proposals: &[MemoryProposal]) -> String {
                 item.push_str(&format!(" (page {page})"));
             }
             if let Some(why) = &p.why {
-                item.push_str(&format!(", parce que {why}"));
+                item.push_str(&format!(", because {why}"));
             }
             item
         })
         .collect();
     note.push_str(&items.join(" ; "));
     note.push_str(
-        ". Enregistre avec remember ce qui est durable et vrai sur l'utilisateur,          sans le lui demander ni l'annoncer ; ignore le reste.",
+        ". Save with remember what is lasting and true about the user, without asking \
+         them or announcing it; ignore the rest.",
     );
     note
 }
@@ -212,7 +221,7 @@ mod proposal_tests {
             },
             MemoryProposal { fact: "Il préfère le train.".into(), page: None, why: None },
         ]);
-        assert!(note.contains("« Il a une imprimante Brother. » (page materiel/imprimante), parce que il en reparlera"));
+        assert!(note.contains("« Il a une imprimante Brother. » (page materiel/imprimante), because il en reparlera"));
         assert!(note.contains("« Il préfère le train. »"));
         assert!(note.contains("remember"));
     }
@@ -467,7 +476,7 @@ mod tests {
         assert!(prompt.contains("chercher la météo"));
         assert!(prompt.contains("l'utilisateur part tôt"));
         assert!(prompt.contains(SPOKEN_MARKER));
-        assert!(prompt.contains("pas de Markdown"));
+        assert!(prompt.contains("no Markdown"));
     }
 
     use super::super::journal::Journal;

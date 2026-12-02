@@ -458,7 +458,7 @@ impl Conversation {
                             .lock()
                             .expect("journal poisoned")
                             .delegated(clock::now(), id.as_str(), call.task);
-                        return Ok(format!("Tâche {id}, suite de {previous}. {pending}"));
+                        return Ok(format!("Task {id}, follows {previous}. {pending}"));
                     }
                     Err(e) => tracing::warn!(
                         suite_de = previous,
@@ -529,7 +529,7 @@ impl Conversation {
             .delegated(clock::now(), id.as_str(), call.task);
         // The id comes first: it is what `follows` takes, and the model reads
         // it here, at the moment it may want to add to the task.
-        Ok(format!("Tâche {id}. {pending}"))
+        Ok(format!("Task {id}. {pending}"))
     }
 
     /// Turn one broker event into speech, if it is ours to speak.
@@ -551,14 +551,14 @@ impl Conversation {
                 // and sends it with `follows`, instead of opening a session
                 // that would draw a second tile.
                 if !self.core.tiles().shown_by(*session).is_empty() {
-                    returned.inform_agent.push_str(" (Sa tuile est à l'écran.)");
+                    returned.inform_agent.push_str(" (Its tile is on screen.)");
                 }
                 // A session that needs answers asks them one at a time
                 // (2026-11-27), and the answer must reach that session, not
                 // open another. Said here, where it applies, rather than in
                 // the system prompt, which pays for it on every turn.
                 if returned.speak.trim_end().ends_with('?') {
-                    returned.inform_agent.push_str(" (Sa réponse va à cette tâche, avec follows.)");
+                    returned.inform_agent.push_str(" (The answer goes to this task, with follows.)");
                 }
                 let proposals = self.core.take_memory_proposals(*session);
                 returned
@@ -780,8 +780,8 @@ fn with_its_tiles(mut prompt: String, tiles: &[(String, String)]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     prompt.push_str(&format!(
-        "\n\nTes tuiles encore à l'écran : {list}. Si ceci en complète ou en change \
-         une, actualise-la avec refresh_tile au lieu d'en afficher une nouvelle."
+        "\n\nYour tiles still on screen: {list}. If this adds to or changes one, \
+         refresh it with refresh_tile instead of showing a new one."
     ));
     prompt
 }

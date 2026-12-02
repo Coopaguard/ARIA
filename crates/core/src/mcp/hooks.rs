@@ -71,15 +71,15 @@ fn text(body: impl Into<String>) -> Result<CallToolResult, ErrorData> {
 impl Relay {
     #[tool(
         name = "hooks_list",
-        description = "Liste les hooks d'ARIA (~/.aria/hooks) : état, rythme, derniers passages."
+        description = "Lists ARIA's hooks (~/.aria/hooks): state, rhythm, last runs."
     )]
     pub async fn hooks_list(&self) -> Result<CallToolResult, ErrorData> {
         let Some(hooks) = self.core.hooks() else {
-            return Ok(deny("Les hooks ne sont pas disponibles."));
+            return Ok(deny("Hooks are not available."));
         };
         let rows = self.core.hook_list();
         text(format!(
-            "Dossier : {}\n{}",
+            "Folder: {}\n{}",
             hooks.root().display(),
             serde_json::to_string(&rows).unwrap_or_default()
         ))
@@ -87,9 +87,10 @@ impl Relay {
 
     #[tool(
         name = "hook_trial",
-        description = "Essaie un hook devant l'utilisateur et le fait valider : un passage, il juge \
-             le résultat ; s'il convient, un second passage, il juge encore. Deux résultats \
-             conformes valident le hook, qui tourne alors seul. Attend ses réponses."
+        description = "Tries a hook in front of the user and has it approved: one run, they \
+             judge the result; if it suits, a second run, they judge again. Two \
+             results that suit approve the hook, which then runs on its own. Waits \
+             for their answers."
     )]
     pub async fn hook_trial(
         &self,
@@ -97,7 +98,7 @@ impl Relay {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let Some(session) = self.session_of(&context) else {
-            return Ok(deny("ARIA n'a pas pu rattacher cet essai à une session."));
+            return Ok(deny("ARIA could not tie this trial to a session."));
         };
         // The user's cards, whatever the CLI's mode: see `Core::confirm`.
         match self.core.guided_trial(session, &params.id).await {
@@ -108,7 +109,8 @@ impl Relay {
 
     #[tool(
         name = "hook_run",
-        description = "Lance tout de suite un passage d'un hook actif (« vérifie mes mails ») et              rend son résultat. Attend la fin du passage."
+        description = "Runs an active hook once, now (« check my mail »), and returns its \
+             result. Waits for the run to end."
     )]
     pub async fn hook_run(&self, Parameters(params): Parameters<HookId>) -> Result<CallToolResult, ErrorData> {
         match self.core.hook_run_for_session(&params.id).await {
@@ -117,37 +119,39 @@ impl Relay {
         }
     }
 
-    #[tool(name = "hook_set_enabled", description = "Active ou coupe un hook déjà validé.")]
+    #[tool(name = "hook_set_enabled", description = "Turns an approved hook on or off.")]
     pub async fn hook_set_enabled(
         &self,
         Parameters(params): Parameters<HookSwitch>,
     ) -> Result<CallToolResult, ErrorData> {
         match self.core.hook_set_enabled(&params.id, params.enabled) {
-            Ok(()) => text(if params.enabled { "Activé." } else { "Coupé." }),
+            Ok(()) => text(if params.enabled { "On." } else { "Off." }),
             Err(e) => Ok(deny(&e.to_string())),
         }
     }
 
     #[tool(
         name = "ask_secret",
-        description = "Demande à l'utilisateur un secret déclaré par un hook (mot de passe, jeton). \
-             ARIA affiche son propre formulaire : tu ne vois jamais la valeur, le script la reçoit \
-             en ARIA_SECRET_<NOM>. Attend sa réponse."
+        description = "Asks the user for a secret a hook declares (password, token). ARIA \
+             shows its own form: you never see the value, the script receives it \
+             as ARIA_SECRET_<NAME>. Waits for their answer."
     )]
     pub async fn ask_secret(
         &self,
         Parameters(params): Parameters<SecretAsk>,
     ) -> Result<CallToolResult, ErrorData> {
         match self.core.ask_secret(&params.hook, &params.name, &params.label).await {
-            Ok(true) => text(format!("Le secret « {} » est enregistré.", params.name)),
-            Ok(false) => Ok(deny("L'utilisateur a annulé : rien n'est enregistré.")),
+            Ok(true) => text(format!("The secret « {} » is saved.", params.name)),
+            Ok(false) => Ok(deny("The user cancelled: nothing is saved.")),
             Err(e) => Ok(deny(&e.to_string())),
         }
     }
 
     #[tool(
         name = "create_webhook",
-        description = "Crée un hook webhook pour un programme que l'utilisateur écrit lui-même              (n8n, un script à lui) : rend son adresse ; sa clé est affichée à l'utilisateur dans              l'onglet Hooks, jamais à toi."
+        description = "Creates a webhook hook for a program the user writes themselves \
+             (n8n, a script of theirs): returns its address; its key is shown to the user \
+             in the Hooks tab, never to you."
     )]
     pub async fn create_webhook(
         &self,
@@ -155,8 +159,11 @@ impl Relay {
     ) -> Result<CallToolResult, ErrorData> {
         match self.core.hook_webhook_hand(&params.name) {
             Ok((id, url)) => text(format!(
-                "Webhook « {id} » créé. Adresse : {}. Sa clé a été affichée à l'utilisateur dans                  l'onglet Hooks, une seule fois : tu ne la vois pas. Dis-lui de la copier, avec                  l'adresse, dans son programme, qui envoie POST avec l'en-tête Authorization:                  Bearer <clé>. Ses deux premiers envois sont son essai.",
-                url.as_deref().unwrap_or("l'entrée des hooks n'est pas ouverte")
+                "Webhook « {id} » created. Address: {}. Its key was shown to the user in the \
+                 Hooks tab, once: you do not see it. Tell them to copy it, with the address, \
+                 into their program, which sends POST with the header Authorization: Bearer \
+                 <key>. Its first two posts are its trial.",
+                url.as_deref().unwrap_or("the hooks inlet is not open")
             )),
             Err(e) => Ok(deny(&e.to_string())),
         }
@@ -164,7 +171,7 @@ impl Relay {
 
     #[tool(
         name = "hook_delete",
-        description = "Supprime un hook, son dossier et ses secrets, après accord de l'utilisateur."
+        description = "Deletes a hook, its folder and its secrets, once the user agrees."
     )]
     pub async fn hook_delete(
         &self,
@@ -172,7 +179,7 @@ impl Relay {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let Some(session) = self.session_of(&context) else {
-            return Ok(deny("ARIA n'a pas pu rattacher cette suppression à une session."));
+            return Ok(deny("ARIA could not tie this deletion to a session."));
         };
         let name = self
             .core
@@ -192,10 +199,10 @@ impl Relay {
             decision,
             crate::permissions::Decision::Allow | crate::permissions::Decision::AllowAlways { .. }
         ) {
-            return Ok(deny("L'utilisateur a refusé : le hook est gardé."));
+            return Ok(deny("The user refused: the hook is kept."));
         }
         match self.core.hook_delete(&params.id) {
-            Ok(_) => text(format!("Le hook {} est supprimé.", params.id)),
+            Ok(_) => text(format!("The hook {} is deleted.", params.id)),
             Err(e) => Ok(deny(&e.to_string())),
         }
     }

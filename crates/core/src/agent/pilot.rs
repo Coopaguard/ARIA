@@ -59,16 +59,23 @@ use crate::audio::VoiceState;
 /// the bottom of a log. Seen on 2026-11-27, with a window that said nothing.
 pub fn agent_fault(error: &str) -> String {
     if needs_login(error) {
-        return "Claude Code demande une nouvelle connexion : lance « claude auth login » \
-                dans un terminal, puis Réessayer."
-            .into();
+        return crate::tr!(
+            fr: "Claude Code demande une nouvelle connexion : lance « claude auth login » \
+                 dans un terminal, puis Réessayer.",
+            en: "Claude Code asks for a new login: run « claude auth login » in a \
+                 terminal, then Retry.",
+        )
+        .into();
     }
     let first = error.lines().next().unwrap_or(error).trim();
     let mut short: String = first.chars().take(160).collect();
     if short.len() < first.len() {
         short.push('…');
     }
-    format!("L'agent principal ne répond pas : {short}")
+    match crate::lang::current() {
+        crate::lang::Lang::Fr => format!("L'agent principal ne répond pas : {short}"),
+        crate::lang::Lang::En => format!("The main agent is not answering: {short}"),
+    }
 }
 
 /// The CLI's login ran out, or was never made.
@@ -734,9 +741,12 @@ async fn read(
                 if cut.is_none() {
                     conversation
                         .say(if needs_login(&message) {
-                            "Je n'ai pas pu répondre : Claude Code demande une nouvelle connexion."
+                            crate::tr!(
+                                fr: "Je n'ai pas pu répondre : Claude Code demande une nouvelle connexion.",
+                                en: "I couldn't answer: Claude Code asks for a new login.",
+                            )
                         } else {
-                            "Je n'ai pas pu répondre."
+                            crate::tr!(fr: "Je n'ai pas pu répondre.", en: "I couldn't answer.")
                         })
                         .await;
                 }

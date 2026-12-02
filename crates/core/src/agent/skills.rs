@@ -36,12 +36,12 @@ const HOSTED_PREFIX: &str = "claude.ai ";
 /// unlisted connector keeps its own name — which is never wrong, merely less
 /// helpful.
 const PLAIN_WORDS: &[(&str, &str)] = &[
-    ("gmail", "mail (lire, rédiger, envoyer)"),
-    ("outlook", "mail (lire, rédiger, envoyer)"),
-    ("calendar", "agenda"),
-    ("agenda", "agenda"),
+    ("gmail", "mail (read, write, send)"),
+    ("outlook", "mail (read, write, send)"),
+    ("calendar", "calendar"),
+    ("agenda", "calendar"),
     ("drive", "Google Drive"),
-    ("context7", "documentation de code"),
+    ("context7", "code documentation"),
 ];
 
 /// One skill per connected connector, deduplicated, in the engine's order.
@@ -79,10 +79,10 @@ pub fn prompt_line(connectors: &[Connector]) -> Option<String> {
         .collect::<Vec<_>>()
         .join(", ");
     if skills.len() > MAX_SKILLS {
-        named.push_str(", et d'autres services");
+        named.push_str(", and other services");
     }
     Some(format!(
-        "Tes tâches déléguées ont aussi accès à : {named}. Ce qui les touche se délègue aussi."
+        "Your delegated tasks can also reach: {named}. What touches them is delegated too."
     ))
 }
 
@@ -108,12 +108,12 @@ mod tests {
             on("claude.ai Google Calendar"),
         ])
         .expect("five connectors say something");
-        assert!(line.contains("mail (lire, rédiger, envoyer)"), "{line}");
-        assert!(line.contains("agenda"), "{line}");
+        assert!(line.contains("mail (read, write, send)"), "{line}");
+        assert!(line.contains("calendar"), "{line}");
         assert!(line.contains("Google Drive"), "{line}");
         // Where a connector comes from is not what it does.
         assert!(!line.contains("claude.ai"), "{line}");
-        assert!(line.contains("se délègue"), "{line}");
+        assert!(line.contains("is delegated too"), "{line}");
         eprintln!("ligne des compétences : {} octets", line.len());
         assert!(line.len() < 300, "{} octets", line.len());
     }
@@ -129,7 +129,7 @@ mod tests {
             },
         ])
         .unwrap();
-        assert!(!line.contains("agenda"), "{line}");
+        assert!(!line.contains("calendar"), "{line}");
     }
 
     #[test]
@@ -148,7 +148,7 @@ mod tests {
     fn two_mail_connectors_are_one_skill() {
         assert_eq!(
             skills(&[on("claude.ai Gmail"), on("Outlook")]),
-            vec!["mail (lire, rédiger, envoyer)"]
+            vec!["mail (read, write, send)"]
         );
     }
 
@@ -159,6 +159,6 @@ mod tests {
         let line = prompt_line(&many).unwrap();
         assert!(line.contains("service5"));
         assert!(!line.contains("service6"));
-        assert!(line.contains("et d'autres"));
+        assert!(line.contains("and other"));
     }
 }

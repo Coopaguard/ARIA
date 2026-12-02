@@ -53,36 +53,54 @@ const TRANSCRIPT_SLOT: u32 = 1;
 
 /// What the model is told after announcing work it did not start. Written as
 /// the system talking, so the history does not read as the user insisting.
-const NUDGE: &str = "[Note d'ARIA, pas de l'utilisateur] Tu viens d'annoncer ou de refuser \
-                     une tâche sans appeler delegate_task : rien n'a été lancé. Appelle \
-                     delegate_task maintenant, avec la demande de l'utilisateur telle quelle \
-                     dans task. Si ce n'était pas une tâche, réponds seulement « … ».";
+const NUDGE: &str = "[Note from ARIA, not from the user] You just announced or refused a \
+                     task without calling delegate_task: nothing was launched. Call \
+                     delegate_task now, with the user's request as it is in task. If it was \
+                     not a task, answer only « … ».";
 
 /// Whether an answer promises or refuses work instead of doing it.
 ///
 /// Short answers only: a story or a joke may well start with « je vais », and
-/// is the answer, not a promise. « Je vais bien » is small talk.
+/// is the answer, not a promise. « Je vais bien » is small talk. Every
+/// language is looked for whichever is set: a model told to speak French that
+/// slips into English promises in English.
 fn announces_work(text: &str) -> bool {
     let text = text.trim().to_lowercase().replace('’', "'");
     if text.is_empty() || text.chars().count() > 220 {
         return false;
     }
-    if text.starts_with("je vais bien") || text.starts_with("je vais très bien") {
+    const SMALL_TALK: [&str; 4] = ["je vais bien", "je vais très bien", "i'm fine", "i'm doing well"];
+    if SMALL_TALK.iter().any(|s| text.starts_with(s)) {
         return false;
     }
-    const PROMISES: [&str; 4] = ["je vais ", "je m'en occupe", "je lance ", "je cherche "];
-    const REFUSALS: [&str; 4] = [
+    const PROMISES: [&str; 9] = [
+        "je vais ",
+        "je m'en occupe",
+        "je lance ",
+        "je cherche ",
+        "i'll ",
+        "i will ",
+        "i'm on it",
+        "i'm looking",
+        "i'm going to ",
+    ];
+    const REFUSALS: [&str; 9] = [
         "je ne peux pas",
         "je n'ai pas accès",
         "je ne suis pas en mesure",
         "je n'ai pas la possibilité",
+        "i can't",
+        "i cannot",
+        "i don't have access",
+        "i'm not able",
+        "i am unable",
     ];
     PROMISES.iter().any(|p| text.starts_with(p)) || REFUSALS.iter().any(|r| text.contains(r))
 }
 
 /// What the model is told when asked for a transcript.
-const TRANSCRIBE: &str = "Transcris mot pour mot ce message audio, dans sa langue, \
-                          sans rien ajouter ni répondre.";
+const TRANSCRIBE: &str = "Transcribe this audio message word for word, in its own language, \
+                          without adding or answering anything.";
 
 /// A loaded local model, before it is wired in.
 pub struct LocalAgent {
@@ -1011,11 +1029,16 @@ mod tests {
             "Je ne peux pas faire un topo sur la météo à Montpellier demain."
         ));
         assert!(announces_work("Je n’ai pas accès à internet."));
+        // And the same two faults in English.
+        assert!(announces_work("I'll look up tomorrow's weather in Leeds."));
+        assert!(announces_work("Sorry, I don’t have access to the internet."));
     }
 
     #[test]
     fn small_talk_and_stories_are_left_alone() {
         assert!(!announces_work("Je vais bien, merci !"));
+        assert!(!announces_work("I'm fine, thanks!"));
+        assert!(!announces_work("It is three in the afternoon."));
         assert!(!announces_work("Il est quinze heures."));
         assert!(!announces_work("Je ne sais pas ce que vous voulez dire."));
         let story = format!("Je vais te raconter une histoire. {}", "Il était une fois. ".repeat(15));

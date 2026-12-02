@@ -520,7 +520,7 @@ async fn the_model_is_told_which_waiting_phrase_the_user_heard() {
         "la phrase est nommée : {said}"
     );
     assert!(
-        said.contains("Ne le redis pas"),
+        said.contains("Do not say it again"),
         "et l'instruction suit : {said}"
     );
 
