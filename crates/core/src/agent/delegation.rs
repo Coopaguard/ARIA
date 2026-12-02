@@ -83,6 +83,18 @@ pub fn spoken_from(summary: &str) -> String {
         }
     }
 
+    // The marker inside a line: Codex wrote « …aria-voice. À DIRE : Le
+    // workspace… » on 2026-12-02, and the whole answer was read aloud. Not when
+    // it is quoted, « À DIRE : », which is the instruction recopied.
+    if let Some(at) = summary.rfind(SPOKEN_MARKER)
+        && !summary[..at].trim_end().ends_with('«')
+    {
+        let said = clean(&summary[at + SPOKEN_MARKER.len()..]);
+        if !said.is_empty() {
+            return said;
+        }
+    }
+
     // No marker. Fall back to the last paragraph that has words in it, cleaned
     // of everything that would be read aloud as punctuation noise.
     // `rsplit`, not `split().rev()`: splitting on a multi-character pattern
@@ -393,6 +405,16 @@ mod tests {
              Voilà qui est fait.\n\
              À DIRE : Trois factures sont en retard.";
         assert_eq!(spoken_from(summary), "Trois factures sont en retard.");
+    }
+
+    /// As Codex wrote it: the marker after a sentence, on the same line.
+    #[test]
+    fn a_marker_inside_a_line_still_marks() {
+        let summary = "4 membres : aria, aria-core. À DIRE : Le workspace compte quatre membres.";
+        assert_eq!(spoken_from(summary), "Le workspace compte quatre membres.");
+        // The instruction quoted is not a marker.
+        let quoted = "On m'a demandé de finir par « À DIRE : ».\n\nTrois factures.";
+        assert_eq!(spoken_from(quoted), "Trois factures.");
     }
 
     /// Without the marker nothing is invented — what was written is cleaned.

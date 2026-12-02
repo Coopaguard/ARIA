@@ -79,13 +79,17 @@ pub fn needs_login(error: &str) -> bool {
 
 /// The half of the agent the pilot speaks through, whichever engine it is.
 ///
-/// An enum and not a trait object: there are two, the pilot is the only
+/// An enum and not a trait object: there are five, the pilot is the only
 /// caller, and a `match` says plainly what differs — which is very little.
 enum Mouth {
     Cli(Speaker),
     Local(local::Input),
     /// An ACP engine — Antigravity CLI. See [`super::acp`].
     Acp(super::acp::Voice),
+    /// Codex CLI, through its app server. See [`super::codex`].
+    Codex(super::codex::Voice),
+    /// Mistral Vibe, over ACP. See [`super::vibe`].
+    Vibe(super::vibe::Voice),
 }
 
 impl Mouth {
@@ -109,6 +113,8 @@ impl Mouth {
             // turn carries its stamp beside the audio rather than in a string.
             Mouth::Local(input) => input.say(told).await,
             Mouth::Acp(voice) => voice.say(&told.for_agent()).await,
+            Mouth::Codex(voice) => voice.say(&told.for_agent()).await,
+            Mouth::Vibe(voice) => voice.say(&told.for_agent()).await,
         }
     }
 
@@ -120,6 +126,8 @@ impl Mouth {
             Mouth::Cli(speaker) => speaker.interrupt().await,
             Mouth::Local(_) => Ok(()),
             Mouth::Acp(voice) => voice.interrupt().await,
+            Mouth::Codex(voice) => voice.interrupt().await,
+            Mouth::Vibe(voice) => voice.interrupt().await,
         }
     }
 
@@ -128,6 +136,8 @@ impl Mouth {
             Mouth::Cli(speaker) => speaker.stderr().await,
             Mouth::Local(input) => input.stderr().await,
             Mouth::Acp(voice) => voice.stderr(),
+            Mouth::Codex(voice) => voice.stderr(),
+            Mouth::Vibe(voice) => voice.stderr(),
         }
     }
 
@@ -139,6 +149,8 @@ impl Mouth {
             // Dropping the input kills `llama-server`; nothing to wait for.
             Mouth::Local(_) => {}
             Mouth::Acp(voice) => voice.stop().await,
+            Mouth::Codex(voice) => voice.stop().await,
+            Mouth::Vibe(voice) => voice.stop().await,
         }
     }
 }
@@ -193,6 +205,20 @@ impl Pilot {
         let (voice, speech) = super::acp::start(config).await?;
         tracing::info!("agent principal prêt (Antigravity)");
         Ok(Self::wire(core, Mouth::Acp(voice), speech, None))
+    }
+
+    /// The same post on Codex CLI, through its app server. See [`super::codex`].
+    pub async fn start_codex(core: Arc<Core>, config: super::codex::Config) -> Result<Self> {
+        let (voice, speech) = super::codex::start(config).await?;
+        tracing::info!("agent principal prêt (Codex)");
+        Ok(Self::wire(core, Mouth::Codex(voice), speech, None))
+    }
+
+    /// The same post on Mistral Vibe, over ACP. See [`super::vibe`].
+    pub async fn start_vibe(core: Arc<Core>, config: super::vibe::Config) -> Result<Self> {
+        let (voice, speech) = super::vibe::start(config).await?;
+        tracing::info!("agent principal prêt (Vibe)");
+        Ok(Self::wire(core, Mouth::Vibe(voice), speech, None))
     }
 
     fn wire(

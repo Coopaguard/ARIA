@@ -214,6 +214,15 @@ pub fn set_config(
             &config.delegation,
             app.path().home_dir().ok().as_deref(),
         );
+        // The session kept ready was launched on the old engine: it goes now,
+        // and one on the new engine is prepared once its models are known.
+        ipc.core.supervisor().drop_ready();
+        let core = Arc::clone(&ipc.core);
+        let settings = config.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::engines::detect_models(&settings, core.home().subagents_dir, true).await;
+            aria_core::agent::conversation::keep_one_ready(&core);
+        });
     }
 
     // The main agent's engine takes effect **now** too, since epic 10. It used
@@ -226,7 +235,9 @@ pub fn set_config(
     let local = aria_core::agent::local::find(&config.agent.engine).is_some();
     // And when the deep search moves: its tool is in or out of the agent's
     // list, which is fixed at launch. The thread is replayed into the new one.
+    // The model too: the process was launched with it (asked for on 2026-12-02).
     let restart_agent = config.agent.engine != previous.agent.engine
+        || config.agent.model != previous.agent.model
         || config.memory.deep_search != previous.memory.deep_search
         || (local && (config.agent.local != previous.agent.local || config.gpu != previous.gpu));
     // The ear follows on its own: the voice thread sees Parakeet on the wrong
@@ -342,9 +353,17 @@ pub async fn provider_info(ipc: State<'_, Ipc>) -> Result<Option<ProviderInfo>, 
 /// `selected` is the **resolved** id, not the one in the file: `aria.toml` is
 /// hand-edited, and a screen showing an engine that is not the one running is
 /// worse than no screen at all.
+///
+/// Codex and Vibe list their models only once asked: a post just switched to
+/// one of them is asked here, so the dropdown is not empty.
 #[tauri::command]
-pub fn engines(config: State<'_, Mutex<Config>>) -> crate::engines::Engines {
-    crate::engines::listing(&config.lock().unwrap())
+pub async fn engines(
+    ipc: State<'_, Ipc>,
+    config: State<'_, Mutex<Config>>,
+) -> Result<crate::engines::Engines, String> {
+    let settings = config.lock().unwrap().clone();
+    crate::engines::detect_models(&settings, ipc.core.home().subagents_dir, true).await;
+    Ok(crate::engines::listing(&settings))
 }
 
 /// Delegate a task to the engine.

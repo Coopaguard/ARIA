@@ -55,6 +55,8 @@
 //! longer would be a chance to rephrase something.
 
 pub mod acp;
+pub mod codex;
+pub mod vibe;
 pub mod clock;
 pub mod conversation;
 pub mod delegation;

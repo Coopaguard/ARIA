@@ -54,20 +54,40 @@ pub struct Engine {
     pub args: Vec<String>,
     /// The `modeId` for a profile, sent with `session/set_mode`.
     pub mode: fn(Profile) -> &'static str,
+    /// Set on the process: Vibe reads its settings from `VIBE_*`, which
+    /// changes nothing in the user's own files.
+    pub env: Vec<(String, String)>,
+    /// How the model is chosen. See [`ModelSetting`].
+    pub model: ModelSetting,
+    /// Put in front of the first message: instructions, for an engine that
+    /// takes no system prompt from its client (Vibe).
+    pub preamble: Option<String>,
 }
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
+/// How an engine is told its model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ModelSetting {
+    /// `session/set_model`, with the id whole: `agy`'s slugs carry the
+    /// thinking level (`gemini-3.8-flash-low`).
+    #[default]
+    SetModel,
+    /// `session/set_config_option`: `model`, then `thinking` from an id
+    /// written `model:thinking`. Vibe 3.2.0, measured on 2026-12-02.
+    ConfigOptions,
+}
+
+pub(super) type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
 /// The write half, shared by the session, the turn task and the reader.
 #[derive(Clone)]
-struct Wire {
-    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
-    pending: Pending,
-    next: Arc<AtomicU64>,
+pub(super) struct Wire {
+    pub(super) stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
+    pub(super) pending: Pending,
+    pub(super) next: Arc<AtomicU64>,
 }
 
 impl Wire {
-    async fn write(&self, message: &Value) -> anyhow::Result<()> {
+    pub(super) async fn write(&self, message: &Value) -> anyhow::Result<()> {
         let mut guard = self.stdin.lock().await;
         let stdin = guard
             .as_mut()
@@ -80,7 +100,7 @@ impl Wire {
     }
 
     /// A request, and its answer. An error answer becomes an error.
-    async fn call(&self, method: &str, params: Value) -> anyhow::Result<Value> {
+    pub(super) async fn call(&self, method: &str, params: Value) -> anyhow::Result<Value> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
@@ -96,19 +116,19 @@ impl Wire {
         }
     }
 
-    async fn notify(&self, method: &str, params: Value) -> anyhow::Result<()> {
+    pub(super) async fn notify(&self, method: &str, params: Value) -> anyhow::Result<()> {
         self.write(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
             .await
     }
 
-    async fn reply(&self, id: Value, result: Value) {
+    pub(super) async fn reply(&self, id: Value, result: Value) {
         let message = json!({ "jsonrpc": "2.0", "id": id, "result": result });
         if let Err(e) = self.write(&message).await {
             tracing::debug!("réponse ACP non écrite : {e}");
         }
     }
 
-    async fn refuse(&self, id: Value, code: i64, message: &str) {
+    pub(super) async fn refuse(&self, id: Value, code: i64, message: &str) {
         let answer = json!({
             "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message }
         });
@@ -125,6 +145,9 @@ impl Wire {
 struct Turn {
     text: String,
     thinking: bool,
+    /// Each tool call as announced, by id: Vibe's permission request carries
+    /// only the id.
+    calls: HashMap<String, Value>,
 }
 
 pub struct AcpSession {
@@ -228,6 +251,7 @@ pub async fn open(
 
     let mut child = crate::process::tokio_command(&engine.command)
         .args(&engine.args)
+        .envs(engine.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .current_dir(&cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -279,7 +303,7 @@ pub async fn open(
     ));
 
     let mode = (engine.mode)(spec.profile);
-    let native_id = match handshake(&wire, &spec, mode, system_prompt, &cwd, &replaying).await {
+    let native_id = match handshake(&wire, &spec, mode, engine.model, system_prompt, &cwd, &replaying).await {
         Ok(id) => id,
         Err(e) => {
             let _ = child.kill().await;
@@ -297,7 +321,14 @@ pub async fn open(
     }
 
     let (prompts, queue) = mpsc::unbounded_channel();
-    tokio::spawn(run_turns(queue, wire.clone(), weak, turn, native_id.clone()));
+    tokio::spawn(run_turns(
+        queue,
+        wire.clone(),
+        weak,
+        turn,
+        native_id.clone(),
+        engine.preamble.clone(),
+    ));
 
     if !spec.prompt.trim().is_empty() {
         let _ = prompts.send(spec.prompt.clone());
@@ -321,6 +352,7 @@ async fn handshake(
     wire: &Wire,
     spec: &LaunchSpec,
     mode: &str,
+    setting: ModelSetting,
     system_prompt: Option<String>,
     cwd: &std::path::Path,
     replaying: &AtomicBool,
@@ -377,17 +409,40 @@ async fn handshake(
     if let Some(model) = &spec.model {
         // A model refused costs the choice, not the session: it runs on the
         // engine's default.
-        if let Err(e) = wire
-            .call(
-                "session/set_model",
-                json!({ "sessionId": session_id, "modelId": model }),
-            )
-            .await
-        {
-            tracing::warn!("modèle {model} refusé, défaut du moteur : {e:#}");
+        for (method, params) in model_calls(setting, &session_id, model) {
+            if let Err(e) = wire.call(method, params).await {
+                tracing::warn!("modèle {model} refusé, défaut du moteur : {e:#}");
+            }
         }
     }
     Ok(session_id)
+}
+
+/// The calls that set a model, in the engine's way.
+fn model_calls(setting: ModelSetting, session: &str, model: &str) -> Vec<(&'static str, Value)> {
+    match setting {
+        ModelSetting::SetModel => vec![(
+            "session/set_model",
+            json!({ "sessionId": session, "modelId": model }),
+        )],
+        ModelSetting::ConfigOptions => {
+            let (slug, thinking) = match model.rsplit_once(':') {
+                Some((slug, thinking)) if !slug.is_empty() => (slug, Some(thinking)),
+                _ => (model, None),
+            };
+            let mut calls = vec![(
+                "session/set_config_option",
+                json!({ "sessionId": session, "configId": "model", "value": slug }),
+            )];
+            if let Some(thinking) = thinking {
+                calls.push((
+                    "session/set_config_option",
+                    json!({ "sessionId": session, "configId": "thinking", "value": thinking }),
+                ));
+            }
+            calls
+        }
+    }
 }
 
 /// Run queued prompts one at a time.
@@ -397,9 +452,14 @@ async fn run_turns(
     events: mpsc::WeakSender<ProviderEvent>,
     turn: Arc<Mutex<Turn>>,
     session_id: String,
+    mut preamble: Option<String>,
 ) {
     while let Some(text) = queue.recv().await {
         *turn.lock().unwrap() = Turn::default();
+        let text = match preamble.take() {
+            Some(preamble) => format!("{preamble}\n\n{text}"),
+            None => text,
+        };
         let answer = wire
             .call(
                 "session/prompt",
@@ -469,7 +529,8 @@ async fn read(
                 if method == "session/request_permission" {
                     let wire = wire.clone();
                     let asker = asker.clone();
-                    let params = message.get("params").cloned().unwrap_or(Value::Null);
+                    let mut params = message.get("params").cloned().unwrap_or(Value::Null);
+                    complete_call(&mut params["toolCall"], &turn.lock().unwrap().calls);
                     tokio::spawn(async move {
                         let answer = permission_answer(&params, asker.as_ref()).await;
                         wire.reply(id, answer).await;
@@ -524,6 +585,9 @@ fn translate(update: &Value, turn: &mut Turn) -> Vec<ProviderEvent> {
         }
         "tool_call" => {
             turn.thinking = false;
+            if let Some(id) = update["toolCallId"].as_str() {
+                turn.calls.insert(id.to_string(), update.clone());
+            }
             vec![ProviderEvent::ToolUse {
                 name: tool_name(update),
                 command: command_of(update),
@@ -554,10 +618,27 @@ fn translate(update: &Value, turn: &mut Turn) -> Vec<ProviderEvent> {
     }
 }
 
-/// The tool's own name. `agy` adds `name` (`run_command`, `mcp_aria_ping`);
+/// A permission request's call, filled from its announcement when it carries
+/// only an id (Vibe 3.2.0).
+fn complete_call(call: &mut Value, calls: &HashMap<String, Value>) {
+    let Some(known) = call["toolCallId"].as_str().and_then(|id| calls.get(id)) else {
+        return;
+    };
+    let (Some(call), Some(known)) = (call.as_object_mut(), known.as_object()) else {
+        return;
+    };
+    for (key, value) in known {
+        call.entry(key.clone()).or_insert_with(|| value.clone());
+    }
+}
+
+/// The tool's own name. Vibe puts it in `_meta.tool_name` (`bash`,
+/// `mcp_aria.ping`), `agy` in `name` (`run_command`, `mcp_aria_ping`);
 /// plain ACP has only a `title`.
 fn tool_name(call: &Value) -> String {
-    call.get("name")
+    call["_meta"]
+        .get("tool_name")
+        .or_else(|| call.get("name"))
         .or_else(|| call.get("title"))
         .and_then(Value::as_str)
         .unwrap_or("outil")
@@ -710,6 +791,36 @@ mod tests {
     async fn without_an_asker_the_answer_is_no() {
         let answer = permission_answer(&request("run_command", json!({})), None).await;
         assert_eq!(answer["outcome"]["optionId"], "deny");
+    }
+
+    /// Vibe 3.2.0: the request carries the id, the announcement the rest.
+    #[test]
+    fn a_request_with_only_an_id_is_filled_from_its_announcement() {
+        let mut turn = Turn::default();
+        let announced = json!({ "sessionUpdate": "tool_call", "toolCallId": "e-1",
+            "title": "bash: git --version", "kind": "execute", "status": "in_progress",
+            "rawInput": { "command": "git --version" }, "_meta": { "tool_name": "bash" } });
+        translate(&announced, &mut turn);
+        let mut call = json!({ "toolCallId": "e-1" });
+        complete_call(&mut call, &turn.calls);
+        assert_eq!(tool_name(&call), "bash");
+        assert_eq!(command_of(&call).as_deref(), Some("git --version"));
+        let mut unknown = json!({ "toolCallId": "e-2" });
+        complete_call(&mut unknown, &turn.calls);
+        assert_eq!(unknown, json!({ "toolCallId": "e-2" }));
+    }
+
+    #[test]
+    fn a_model_is_set_the_engines_way() {
+        let agy = model_calls(ModelSetting::SetModel, "s", "gemini-3.8-flash-low");
+        assert_eq!(agy[0].0, "session/set_model");
+        assert_eq!(agy[0].1["modelId"], "gemini-3.8-flash-low");
+        let vibe = model_calls(ModelSetting::ConfigOptions, "s", "zai-glm-5-3-flash-vibe-free:low");
+        assert_eq!(vibe[0].1["configId"], "model");
+        assert_eq!(vibe[0].1["value"], "zai-glm-5-3-flash-vibe-free");
+        assert_eq!(vibe[1].1["configId"], "thinking");
+        assert_eq!(vibe[1].1["value"], "low");
+        assert_eq!(model_calls(ModelSetting::ConfigOptions, "s", "mistral-medium-latest").len(), 1);
     }
 
     #[test]

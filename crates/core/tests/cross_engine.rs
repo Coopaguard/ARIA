@@ -1,6 +1,6 @@
 //! One engine holds the conversation, the other does the work, both ways round:
 //! Antigravity delegating to Claude Code, then Claude Code on Haiku delegating
-//! to Antigravity. Each test checks that the voice post called
+//! to Antigravity; the same with Codex and with Mistral Vibe (2026-12-02). Each test checks that the voice post called
 //! `delegate_task`, that the session came back with a result, and that the
 //! result was said.
 //!
@@ -26,6 +26,8 @@ use aria_core::permissions::{Channel, Decision};
 use aria_core::providers::AgentProvider;
 use aria_core::providers::antigravity::{self, Antigravity};
 use aria_core::providers::claude_code::ClaudeCode;
+use aria_core::providers::codex::{self, Codex};
+use aria_core::providers::vibe::{self, Vibe};
 use aria_core::transport::{self, SessionToken};
 
 const DEADLINE: Duration = Duration::from_secs(300);
@@ -36,6 +38,34 @@ fn agy() -> String {
         .filter(|path| path.is_file())
         .map(|path| path.display().to_string())
         .unwrap_or_else(|| antigravity::DEFAULT_COMMAND.into())
+}
+
+fn codex_command() -> String {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|local| {
+            PathBuf::from(local)
+                .join("Programs")
+                .join("OpenAI")
+                .join("Codex")
+                .join("bin")
+                .join("codex.exe")
+        })
+        .filter(|path| path.is_file())
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| codex::DEFAULT_COMMAND.into())
+}
+
+fn vibe_command() -> String {
+    std::env::var_os("USERPROFILE")
+        .map(|home| PathBuf::from(home).join(".local").join("bin").join("vibe-acp.exe"))
+        .filter(|path| path.is_file())
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| vibe::DEFAULT_COMMAND.into())
+}
+
+/// Where Vibe's throwaway session opens to list the models.
+fn detect_dir() -> PathBuf {
+    std::env::temp_dir().join("aria-vibe-detect")
 }
 
 /// A question the voice post cannot answer itself: the answer is in a file,
@@ -185,6 +215,73 @@ async fn claude_code_on_haiku_speaks_and_antigravity_does_the_work() {
     let mut config = pilot::config(&core);
     config.model = session::MODEL.into();
     assert!(config.model.contains("haiku"), "{}", config.model);
+    let pilot = Pilot::start(Arc::clone(&core), config)
+        .await
+        .expect("Claude Code n'a pas démarré");
+
+    let got = exchange(&core, pilot).await;
+    assert_came_back(&got);
+}
+
+#[tokio::test]
+#[ignore = "consomme du quota : Codex et Claude Code tournent pour de vrai"]
+async fn codex_speaks_and_claude_code_does_the_work() {
+    let core = core_delegating_to(Arc::new(ClaudeCode::new())).await;
+    let models = codex::detect_models(&codex_command()).await;
+    let fast = aria_core::providers::fastest(&models).map(|m| m.id.clone()).unwrap_or_default();
+    println!("  Codex sur « {fast} »");
+    let config = aria_core::agent::codex::config(&core, &codex_command(), &fast, "");
+    let pilot = Pilot::start_codex(Arc::clone(&core), config)
+        .await
+        .expect("Codex n'a pas démarré");
+
+    let got = exchange(&core, pilot).await;
+    assert_came_back(&got);
+}
+
+#[tokio::test]
+#[ignore = "consomme du quota : Claude Code et Codex tournent pour de vrai"]
+async fn claude_code_on_haiku_speaks_and_codex_does_the_work() {
+    let command = codex_command();
+    // The delegated session runs at `standard`: the tiers must be known.
+    let models = codex::detect_models(&command).await;
+    println!("  modèles Codex : {:?}", models.iter().map(|m| &m.id).collect::<Vec<_>>());
+    let core = core_delegating_to(Arc::new(Codex::new().with_command(command))).await;
+    let mut config = pilot::config(&core);
+    config.model = session::MODEL.into();
+    let pilot = Pilot::start(Arc::clone(&core), config)
+        .await
+        .expect("Claude Code n'a pas démarré");
+
+    let got = exchange(&core, pilot).await;
+    assert_came_back(&got);
+}
+
+#[tokio::test]
+#[ignore = "consomme du quota : Vibe et Claude Code tournent pour de vrai"]
+async fn vibe_speaks_and_claude_code_does_the_work() {
+    let core = core_delegating_to(Arc::new(ClaudeCode::new())).await;
+    let models = vibe::detect_models(&vibe_command(), &detect_dir()).await;
+    let fast = aria_core::providers::fastest(&models).map(|m| m.id.clone()).unwrap_or_default();
+    println!("  Vibe sur « {fast} »");
+    let config = aria_core::agent::vibe::config(&core, &vibe_command(), &fast, "");
+    let pilot = Pilot::start_vibe(Arc::clone(&core), config)
+        .await
+        .expect("Vibe n'a pas démarré");
+
+    let got = exchange(&core, pilot).await;
+    assert_came_back(&got);
+}
+
+#[tokio::test]
+#[ignore = "consomme du quota : Claude Code et Vibe tournent pour de vrai"]
+async fn claude_code_on_haiku_speaks_and_vibe_does_the_work() {
+    let command = vibe_command();
+    let models = vibe::detect_models(&command, &detect_dir()).await;
+    println!("  modèles Vibe : {:?}", models.iter().map(|m| &m.id).collect::<Vec<_>>());
+    let core = core_delegating_to(Arc::new(Vibe::new().with_command(command))).await;
+    let mut config = pilot::config(&core);
+    config.model = session::MODEL.into();
     let pilot = Pilot::start(Arc::clone(&core), config)
         .await
         .expect("Claude Code n'a pas démarré");

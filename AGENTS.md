@@ -154,7 +154,7 @@ The CI (`ci.yml`) runs on every pull request, on Windows. Its job `Typage et tes
 `develop`: do not rename it. The steps run in `bash`, since PowerShell only reports the last command.
 
 1. Set the version in `app/tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `package.json`, `ui/package.json` and both
-   lock files. Write `docs/releases/vX.Y.Z.md`, the list of changes in French: it heads the release notes.
+   lock files. Write `docs/releases/vX.Y.Z.md`, the list of changes **in English, always**: it heads the release notes.
    Merge into `develop`.
 2. Tag a commit of `develop`:
 

@@ -163,9 +163,10 @@ pub enum Load {
     /// system voice registers nothing, which is correct rather than an
     /// omission: there is no wait to show.
     Voice,
-    /// A local main agent (epic 10): its weights downloaded if missing,
-    /// `llama-server` started, the model read into memory **and** warmed by a
-    /// first request. The CLI registers nothing — it has no model to load.
+    /// The main agent. A local one (epic 10): its weights downloaded if
+    /// missing, `llama-server` started, the model read into memory **and**
+    /// warmed by a first request. A CLI: its models detected and its process
+    /// started, since 2026-12-02 — a change of engine is seconds of silence.
     Agent,
 }
 

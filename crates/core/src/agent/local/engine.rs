@@ -27,7 +27,7 @@ use super::client::{Call, Client};
 use super::sidecar::Sidecar;
 use super::{HEARD_PLACEHOLDER, LocalConfig, LocalModel, wav};
 use crate::Core;
-use crate::agent::clock;
+use crate::agent::clock::{self, is_stamp, strip_stamp};
 use crate::agent::conversation::Told;
 use crate::agent::session::Speech;
 use crate::mcp::voice::VoiceTools;
@@ -777,27 +777,6 @@ fn parse_keywords(body: &str) -> Option<serde_json::Map<String, Value>> {
         };
         map.insert(key, value);
     }
-}
-
-/// `2026-11-18 18:57`, and nothing a sentence would contain.
-fn is_stamp(inside: &str) -> bool {
-    inside.len() >= 10
-        && inside.chars().next().is_some_and(|c| c.is_ascii_digit())
-        && inside
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '-' | ':' | ' '))
-}
-
-/// The same, on a whole text.
-fn strip_stamp(text: &str) -> &str {
-    let start = text.trim_start();
-    if let Some(inner) = start.strip_prefix('[')
-        && let Some(end) = inner.find(']')
-        && is_stamp(&inner[..end])
-    {
-        return inner[end + 1..].trim_start();
-    }
-    text
 }
 
 /// The content of a heard turn: the stamp, then the audio.

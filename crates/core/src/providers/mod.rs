@@ -21,10 +21,13 @@
 
 pub mod acp;
 pub mod antigravity;
+pub mod app_server;
 pub mod claude_code;
+pub mod codex;
 #[cfg(debug_assertions)]
 pub mod echo;
 pub mod engine;
+pub mod vibe;
 
 use std::path::PathBuf;
 use std::sync::Arc;
