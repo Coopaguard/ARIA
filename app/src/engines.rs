@@ -30,6 +30,8 @@ use std::sync::Arc;
 
 use aria_core::providers::antigravity::{self, Antigravity};
 use aria_core::providers::claude_code::ClaudeCode;
+use aria_core::providers::codex::{self, Codex};
+use aria_core::providers::vibe::{self, Vibe};
 use aria_core::providers::{
     AgentProvider, EngineChoice, ModelChoice, ModelTier, Post, engine, model_for,
 };
@@ -70,6 +72,8 @@ pub fn delegation(settings: &Delegation, home: Option<&Path>) -> Arc<dyn AgentPr
             }
             Arc::new(provider)
         }
+        codex::ID => Arc::new(Codex::new().with_command(codex_command(&settings.command))),
+        vibe::ID => Arc::new(Vibe::new().with_command(vibe_command(&settings.command))),
         // Claude Code, and the arm every unknown id has already been folded
         // into by `resolve`.
         _ => Arc::new(ClaudeCode::new().with_command(claude_command(&settings.command))),
@@ -78,36 +82,56 @@ pub fn delegation(settings: &Delegation, home: Option<&Path>) -> Arc<dyn AgentPr
 
 /// At first start, the CLI this computer has.
 ///
-/// Claude Code stays the default when it is there. Without it and with `agy`,
-/// both posts go to Antigravity, on its fastest model for the voice: asked for
-/// by the user on 2026-11-28. Returns whether anything changed.
+/// Claude Code stays the default when it is there. Without it, both posts go to
+/// Antigravity when `agy` is there (asked for by the user on 2026-11-28), else
+/// to Codex, else to Vibe. The voice gets the engine's fastest model; Codex's
+/// and Vibe's are detected at start, so their field is left empty. Returns whether anything changed.
 pub async fn first_engine(config: &mut crate::config::Config) -> bool {
     let claude = ClaudeCode::new().with_command(claude_command(&config.agent.command));
     if claude.availability().await.can_launch() {
         return false;
     }
     let agy = Antigravity::new().with_command(agy_command(""));
-    if !agy.availability().await.can_launch() {
+    let (id, model) = if agy.availability().await.can_launch() {
+        let model = aria_core::providers::fastest(&agy.models()).map(|model| model.id.clone());
+        (antigravity::ID, model.unwrap_or_default())
+    } else if Codex::new()
+        .with_command(codex_command(""))
+        .availability()
+        .await
+        .can_launch()
+    {
+        (codex::ID, String::new())
+    } else if Vibe::new()
+        .with_command(vibe_command(""))
+        .availability()
+        .await
+        .can_launch()
+    {
+        (vibe::ID, String::new())
+    } else {
         return false;
-    }
-    tracing::info!("Claude Code absent, Antigravity présent : choisi pour les deux postes");
-    config.agent.engine = antigravity::ID.into();
+    };
+    tracing::info!(moteur = id, "Claude Code absent : choisi pour les deux postes");
+    config.agent.engine = id.into();
     config.agent.command.clear();
-    config.agent.model = aria_core::providers::fastest(&agy.models())
-        .map(|model| model.id.clone())
-        .unwrap_or_default();
-    config.delegation.engine = antigravity::ID.into();
+    config.agent.model = model;
+    config.delegation.engine = id.into();
     config.delegation.command.clear();
     true
 }
 
-/// The `claude` binary: the command as set, unless it is empty or an `agy`
-/// left over from Antigravity.
+/// The `claude` binary: the command as set, unless it is empty or another
+/// engine's left over (`agy`, `codex`, `vibe`).
 pub fn claude_command(command: &str) -> String {
-    let named_agy = Path::new(command.trim())
+    let named_other = Path::new(command.trim())
         .file_stem()
-        .is_some_and(|stem| stem.eq_ignore_ascii_case("agy"));
-    if command.trim().is_empty() || named_agy {
+        .is_some_and(|stem| {
+            ["agy", "codex", "vibe", "vibe-acp"]
+                .iter()
+                .any(|other| stem.eq_ignore_ascii_case(other))
+        });
+    if command.trim().is_empty() || named_other {
         return aria_core::providers::claude_code::DEFAULT_COMMAND.to_string();
     }
     command.trim().to_string()
@@ -135,6 +159,99 @@ pub fn agy_command(command: &str) -> String {
         .filter(|path| path.is_file())
         .map(|path| path.display().to_string())
         .unwrap_or_else(|| antigravity::DEFAULT_COMMAND.to_string())
+}
+
+/// The `codex` binary.
+///
+/// As for `agy`: anything that is not a `codex` is ignored, a path to one is
+/// the user's, and a bare name prefers the installed program, which ARIA may
+/// have started before its folder reached `PATH`.
+pub fn codex_command(command: &str) -> String {
+    let path = Path::new(command.trim());
+    let named_codex = path
+        .file_stem()
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("codex"));
+    if named_codex && path.parent().is_some_and(|dir| !dir.as_os_str().is_empty()) {
+        return command.trim().to_string();
+    }
+    std::env::var_os("LOCALAPPDATA")
+        .map(|local| {
+            PathBuf::from(local)
+                .join("Programs")
+                .join("OpenAI")
+                .join("Codex")
+                .join("bin")
+                .join("codex.exe")
+        })
+        .filter(|path| path.is_file())
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| codex::DEFAULT_COMMAND.to_string())
+}
+
+/// The command of whichever post runs on Codex, for detecting its models.
+pub fn codex_in_use(config: &crate::config::Config) -> Option<String> {
+    if config.agent.engine == codex::ID {
+        return Some(codex_command(&config.agent.command));
+    }
+    (config.delegation.engine == codex::ID).then(|| codex_command(&config.delegation.command))
+}
+
+/// The `vibe-acp` binary: Vibe's ACP entry point.
+///
+/// A `vibe` or `vibe-acp` path is the user's, and a `vibe` becomes the
+/// `vibe-acp` beside it. Anything else is another engine's: the installed
+/// one in `~/.local/bin`, where its installer puts it.
+pub fn vibe_command(command: &str) -> String {
+    let path = Path::new(command.trim());
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    if let (Some(stem), Some(dir)) = (stem.as_deref(), path.parent())
+        && !dir.as_os_str().is_empty()
+    {
+        match stem {
+            "vibe-acp" => return command.trim().to_string(),
+            "vibe" => return dir.join("vibe-acp.exe").display().to_string(),
+            _ => {}
+        }
+    }
+    std::env::var_os("USERPROFILE")
+        .map(|home| PathBuf::from(home).join(".local").join("bin").join("vibe-acp.exe"))
+        .filter(|path| path.is_file())
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| vibe::DEFAULT_COMMAND.to_string())
+}
+
+/// The command of whichever post runs on Vibe, for detecting its models.
+pub fn vibe_in_use(config: &crate::config::Config) -> Option<String> {
+    if config.agent.engine == vibe::ID {
+        return Some(vibe_command(&config.agent.command));
+    }
+    (config.delegation.engine == vibe::ID).then(|| vibe_command(&config.delegation.command))
+}
+
+/// Ask Codex and Vibe which models the account has, for the posts that run on
+/// them, both at once.
+///
+/// `only_missing` skips an engine whose models are already known: what the
+/// settings screen and a change of engine want. The start of the main agent
+/// asks again, since the account may have changed plan.
+pub async fn detect_models(
+    config: &crate::config::Config,
+    subagents: Option<PathBuf>,
+    only_missing: bool,
+) {
+    let codex = codex_in_use(config).filter(|_| !only_missing || Codex::new().models().is_empty());
+    let vibe = vibe_in_use(config).filter(|_| !only_missing || Vibe::new().models().is_empty());
+    let codex = async {
+        if let Some(command) = codex {
+            codex::detect_models(&command).await;
+        }
+    };
+    let vibe = async {
+        if let (Some(command), Some(dir)) = (vibe, subagents) {
+            vibe::detect_models(&command, &dir).await;
+        }
+    };
+    tokio::join!(codex, vibe);
 }
 
 /// An id this build can honour, falling back to the first choice.
@@ -212,6 +329,9 @@ fn ask(post: Post, id: &str, command: &str) -> Vec<ModelChoice> {
         #[cfg(debug_assertions)]
         aria_core::providers::echo::ID => aria_core::providers::echo::Echo.models(),
         antigravity::ID => Antigravity::new().models(),
+        // What was detected at start; empty before.
+        codex::ID => Codex::new().models(),
+        vibe::ID => Vibe::new().models(),
         _ => ClaudeCode::new()
             .with_command(command.to_string())
             .models(),
@@ -310,12 +430,12 @@ mod tests {
     #[test]
     fn the_second_engine_is_selectable_for_delegation_in_debug() {
         let listing = listing(&crate::config::Config::default());
-        // Claude Code, Antigravity, and the two local models of epic 10.
-        assert_eq!(listing.voice.choices.len(), 4);
-        // Claude Code, Antigravity, and the echo in debug.
+        // The four CLIs, and the two local models of epic 10.
+        assert_eq!(listing.voice.choices.len(), 6);
+        // The four CLIs, and the echo in debug.
         assert_eq!(
             listing.delegation.choices.len(),
-            if cfg!(debug_assertions) { 3 } else { 2 }
+            if cfg!(debug_assertions) { 5 } else { 4 }
         );
         // And what is selected is a real choice in both lists.
         for post in [&listing.voice, &listing.delegation] {
@@ -338,10 +458,32 @@ mod tests {
         assert_eq!(agy_command("D:\\outils\\agy.exe"), "D:\\outils\\agy.exe");
     }
 
-    /// And back: an `agy` left in the field never runs as Claude Code.
+    /// Codex never runs another engine's binary, and finds its own.
+    #[test]
+    fn codex_never_runs_another_binary() {
+        for other in ["claude", "agy", "", "C:\\bin\\agy.exe"] {
+            assert!(codex_command(other).to_lowercase().contains("codex"), "{other}");
+        }
+        assert_eq!(codex_command("D:\\outils\\codex.exe"), "D:\\outils\\codex.exe");
+    }
+
+    /// Vibe runs its ACP entry point, never another engine's binary.
+    #[test]
+    fn vibe_runs_its_acp_entry_point() {
+        for other in ["claude", "agy", "codex", ""] {
+            assert!(vibe_command(other).to_lowercase().contains("vibe-acp"), "{other}");
+        }
+        assert_eq!(vibe_command("D:\\outils\\vibe-acp.exe"), "D:\\outils\\vibe-acp.exe");
+        assert_eq!(vibe_command("D:\\outils\\vibe.exe"), "D:\\outils\\vibe-acp.exe");
+        assert_eq!(claude_command("vibe-acp"), "claude");
+    }
+
+    /// And back: an `agy` or a `codex` left in the field never runs as Claude Code.
     #[test]
     fn claude_code_never_runs_the_agy_binary() {
         assert_eq!(claude_command("agy"), "claude");
+        assert_eq!(claude_command("codex"), "claude");
+        assert_eq!(claude_command("C:\\x\\codex.exe"), "claude");
         assert_eq!(claude_command("C:\\bin\\agy.exe"), "claude");
         assert_eq!(claude_command(""), "claude");
         assert_eq!(claude_command("D:\\outils\\claude.exe"), "D:\\outils\\claude.exe");

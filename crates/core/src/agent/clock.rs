@@ -77,6 +77,32 @@ pub fn stamped(at: Stamp, text: &str) -> String {
     format!("{} {text}", stamp(at))
 }
 
+/// The inside of a stamp: `2026-11-18 18:57`, and nothing a sentence would
+/// contain.
+///
+/// A model that sees one on every message may copy it at the head of its
+/// answer: Gemma 4 did (2026-11-18), and so did Codex's `gpt-6-luna`
+/// (2026-12-02). Read aloud, it is a date nobody asked for.
+pub(crate) fn is_stamp(inside: &str) -> bool {
+    inside.len() >= 10
+        && inside.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && inside
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '-' | ':' | ' '))
+}
+
+/// A whole text without the stamp it was copied with.
+pub(crate) fn strip_stamp(text: &str) -> &str {
+    let start = text.trim_start();
+    if let Some(inner) = start.strip_prefix('[')
+        && let Some(end) = inner.find(']')
+        && is_stamp(&inner[..end])
+    {
+        return inner[end + 1..].trim_start();
+    }
+    text
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

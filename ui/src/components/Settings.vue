@@ -246,6 +246,9 @@ function pickEngine(post: "voice" | "delegation", event: Event | string) {
   const target = post === "voice" ? draft.value.agent : draft.value.delegation;
   target.engine = id;
   target.command = "";
+  // The previous engine's model means nothing to the next one: back to "the
+  // fastest", which the core resolves once the new engine's models are known.
+  if (post === "voice") draft.value.agent.model = "";
   void save().then(() => {
     void providerInfo().then((info) => (provider.value = info));
     void engines().then((list) => (engineList.value = list));
@@ -897,8 +900,8 @@ async function save() {
           <div class="lbl">
             <div class="n">Modèle</div>
             <div class="d">
-              Le plus rapide suffit pour la conversation. Pris en compte au
-              prochain démarrage.
+              Le plus rapide suffit pour la conversation. L'agent principal
+              redémarre aussitôt avec le modèle choisi.
             </div>
           </div>
           <select
@@ -907,6 +910,7 @@ async function save() {
             class="txt wide"
             aria-label="Modèle de l'agent principal"
           >
+            <option value="">le plus rapide (automatique)</option>
             <option v-for="m in voiceModels" :key="m.id" :value="m.id">
               {{ m.display_name }} — {{ TIER_LABEL[m.tier] }}
             </option>
@@ -1179,43 +1183,6 @@ async function save() {
           </div>
         </template>
 
-        </template>
-
-        <template v-if="show('listen')">
-        <h3 v-if="full" class="grp">Écoute</h3>
-
-        <!-- Calibration. First tier: the noise floor, which is the one number
-             that depends on the room rather than on the voice. -->
-        <div class="srow col">
-          <div class="lbl">
-            <div class="n">Calibrer le micro</div>
-            <div class="d">
-              ARIA écoute six secondes de silence pour régler la sensibilité
-              du micro. À refaire si elle t'entend mal ou réagit au bruit.
-              <b v-if="store.mode === 'off'">Active d'abord le micro.</b>
-            </div>
-          </div>
-          <div class="pair">
-            <button
-              class="hudbtn"
-              :disabled="measuring || store.mode === 'off'"
-              @click="measure"
-            >
-              {{ measuring ? "ne dis rien…" : "mesurer" }}
-            </button>
-          </div>
-          <div v-if="noise" class="result">
-            <p>{{ noise.verdict }}</p>
-            <div class="pair">
-              <button class="hudbtn" @click="applyNoise">appliquer</button>
-              <button class="hudbtn" @click="noise = null">ignorer</button>
-            </div>
-            <p class="tiny-note">
-              Réglage propre à ce micro : {{ noise.device }}.
-            </p>
-          </div>
-        </div>
-
         <!-- 2026-12-01: three voiced frames in a row cut ARIA off, and a
              headset brushing a cheek made them. `crate::voice::Sensitivity`. -->
         <div class="srow">
@@ -1263,6 +1230,43 @@ async function save() {
             >
               {{ v.label }}
             </button>
+          </div>
+        </div>
+
+        </template>
+
+        <template v-if="show('listen')">
+        <h3 v-if="full" class="grp">Écoute</h3>
+
+        <!-- Calibration. First tier: the noise floor, which is the one number
+             that depends on the room rather than on the voice. -->
+        <div class="srow col">
+          <div class="lbl">
+            <div class="n">Calibrer le micro</div>
+            <div class="d">
+              ARIA écoute six secondes de silence pour régler la sensibilité
+              du micro. À refaire si elle t'entend mal ou réagit au bruit.
+              <b v-if="store.mode === 'off'">Active d'abord le micro.</b>
+            </div>
+          </div>
+          <div class="pair">
+            <button
+              class="hudbtn"
+              :disabled="measuring || store.mode === 'off'"
+              @click="measure"
+            >
+              {{ measuring ? "ne dis rien…" : "mesurer" }}
+            </button>
+          </div>
+          <div v-if="noise" class="result">
+            <p>{{ noise.verdict }}</p>
+            <div class="pair">
+              <button class="hudbtn" @click="applyNoise">appliquer</button>
+              <button class="hudbtn" @click="noise = null">ignorer</button>
+            </div>
+            <p class="tiny-note">
+              Réglage propre à ce micro : {{ noise.device }}.
+            </p>
           </div>
         </div>
 

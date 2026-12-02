@@ -134,7 +134,7 @@ pub async fn start(config: Config) -> Result<(Voice, mpsc::Receiver<Speech>)> {
 }
 
 /// Provider events, as the pilot reads them.
-async fn speak(mut events: mpsc::Receiver<ProviderEvent>, out: mpsc::Sender<Speech>) {
+pub(super) async fn speak(mut events: mpsc::Receiver<ProviderEvent>, out: mpsc::Sender<Speech>) {
     while let Some(event) = events.recv().await {
         let Some(speech) = speech(event) else { continue };
         if out.send(speech).await.is_err() {
@@ -143,7 +143,7 @@ async fn speak(mut events: mpsc::Receiver<ProviderEvent>, out: mpsc::Sender<Spee
     }
 }
 
-fn speech(event: ProviderEvent) -> Option<Speech> {
+pub(super) fn speech(event: ProviderEvent) -> Option<Speech> {
     Some(match event {
         ProviderEvent::Started { native_id, tools, .. } => Speech::Started { native_id, tools },
         ProviderEvent::TextDelta(text) => Speech::Delta(text),

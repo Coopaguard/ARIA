@@ -555,7 +555,7 @@ export const ENGINE_EXPLAINED: Record<VoiceEngine, string> = {
 export const LOAD_LABEL: Record<Load, string> = {
   hearing: "l'oreille",
   voice: "la voix",
-  agent: "le modèle local",
+  agent: "l'agent principal",
 };
 
 // ------------------------------------------------------------------ the engine

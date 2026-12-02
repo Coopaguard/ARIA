@@ -25,6 +25,8 @@ use aria_core::audio::{Ear, Load};
 use aria_core::events::Part;
 use aria_core::providers::AgentProvider;
 use aria_core::providers::antigravity::{self, Antigravity};
+use aria_core::providers::codex::{self, Codex};
+use aria_core::providers::vibe::{self, Vibe};
 use tauri::{AppHandle, Manager};
 
 /// The main agent, when there is one.
@@ -98,6 +100,25 @@ async fn skills_line(app: &AppHandle, core: &Core) -> Option<String> {
 /// picks up an engine or a model changed in the meantime without a second path
 /// through which they could disagree.
 pub async fn start(app: AppHandle, core: Arc<Core>) {
+    // A CLI shows the loader too (asked for on 2026-12-02): detecting its
+    // models and starting it take seconds after a change of engine. A local
+    // model runs the loader itself, through its download and warm-up.
+    let engine = app.state::<Mutex<crate::config::Config>>().lock().unwrap().agent.engine.clone();
+    let cli = aria_core::agent::local::find(&engine).is_none();
+    if cli {
+        core.begin_load(Load::Agent);
+    }
+    start_engine(app, Arc::clone(&core)).await;
+    if cli {
+        core.finished_load(Load::Agent);
+    }
+}
+
+async fn start_engine(app: AppHandle, core: Arc<Core>) {
+    // Codex's and Vibe's models depend on the account: asked before one is
+    // chosen, for either post.
+    let settings = app.state::<Mutex<crate::config::Config>>().lock().unwrap().clone();
+    crate::engines::detect_models(&settings, core.home().subagents_dir, false).await;
     let (agent, model) = {
         let settings = app.state::<Mutex<crate::config::Config>>();
         let settings = settings.lock().unwrap();
@@ -127,6 +148,14 @@ pub async fn start(app: AppHandle, core: Arc<Core>) {
     }
     if agent.engine == antigravity::ID {
         start_antigravity(app, core, agent, model, skills).await;
+        return;
+    }
+    if agent.engine == codex::ID {
+        start_codex(app, core, agent, model, skills).await;
+        return;
+    }
+    if agent.engine == vibe::ID {
+        start_vibe(app, core, agent, model, skills).await;
         return;
     }
 
@@ -172,6 +201,77 @@ async fn start_antigravity(
         core.set_fault(Part::Main, Some(said));
     }
     installed(&app, &core, started, "agent principal Antigravity indisponible");
+}
+
+/// The main agent on Codex CLI, through its app server.
+///
+/// On the fastest model detected for this account, unless one was chosen by
+/// hand. See `aria_core::agent::codex` for what Codex keeps and what ARIA
+/// refuses.
+async fn start_codex(
+    app: AppHandle,
+    core: Arc<Core>,
+    agent: crate::config::Agent,
+    model: String,
+    skills: Option<String>,
+) {
+    let model = voice_model(&model, &Codex::new().models(), CODEX_FOREIGN);
+    let command = crate::engines::codex_command(&agent.command);
+    let mut config = aria_core::agent::codex::config(&core, &command, &model, &agent.persona);
+    config.skills = skills;
+    let started = Pilot::start_codex(Arc::clone(&core), config).await;
+    installed(&app, &core, started, "agent principal Codex indisponible");
+}
+
+/// The main agent on Mistral Vibe, over ACP.
+///
+/// On the fastest model detected for this account, unless one was chosen by
+/// hand. Its warning goes under the orb, as Antigravity's: see
+/// `aria_core::agent::vibe`.
+async fn start_vibe(
+    app: AppHandle,
+    core: Arc<Core>,
+    agent: crate::config::Agent,
+    model: String,
+    skills: Option<String>,
+) {
+    let model = voice_model(&model, &Vibe::new().models(), VIBE_FOREIGN);
+    let command = crate::engines::vibe_command(&agent.command);
+    let mut config = aria_core::agent::vibe::config(&core, &command, &model, &agent.persona);
+    config.skills = skills;
+    let started = Pilot::start_vibe(Arc::clone(&core), config).await;
+    if started.is_ok() {
+        let said = aria_core::agent::vibe::voice_warning();
+        tracing::warn!("{said}");
+        core.set_fault(Part::Main, Some(said));
+    }
+    installed(&app, &core, started, "agent principal Vibe indisponible");
+}
+
+/// Families another engine may have left in the model field.
+const CODEX_FOREIGN: &[&str] = &["claude", "gemini", "zai", "mistral", "deepseek"];
+const VIBE_FOREIGN: &[&str] = &["claude", "gemini", "gpt"];
+
+/// The model the voice post runs on Codex or Vibe.
+///
+/// The field keeps what another engine left in it (Claude Haiku is its shipped
+/// default): a model of another family is replaced by the fastest detected. A
+/// model of this engine set by hand stays.
+fn voice_model(
+    set: &str,
+    detected: &[aria_core::providers::ModelChoice],
+    foreign: &[&str],
+) -> String {
+    let foreign = foreign
+        .iter()
+        .any(|family| set.trim().to_lowercase().starts_with(family));
+    if set.trim().is_empty() || foreign {
+        aria_core::providers::fastest(detected)
+            .map(|m| m.id.clone())
+            .unwrap_or_default()
+    } else {
+        set.trim().to_string()
+    }
 }
 
 /// Hand a started agent to [`Running`], or say on screen why there is none.
@@ -355,4 +455,38 @@ async fn load_local(
 pub async fn restart(app: AppHandle, core: Arc<Core>) {
     app.state::<Running>().replace(None);
     start(app, core).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aria_core::providers::{ModelChoice, ModelTier};
+
+    fn detected() -> Vec<ModelChoice> {
+        ["gpt-6-luna:low", "gpt-6-luna:medium"]
+            .into_iter()
+            .zip([ModelTier::Fast, ModelTier::Standard])
+            .map(|(id, tier)| ModelChoice {
+                id: id.into(),
+                display_name: id.into(),
+                tier,
+                note: String::new(),
+            })
+            .collect()
+    }
+
+    /// Another engine's model is replaced; a Codex one chosen by hand stays.
+    #[test]
+    fn the_codex_voice_runs_on_the_fastest_unless_chosen() {
+        let fastest = "gpt-6-luna:low";
+        assert_eq!(voice_model(aria_core::agent::session::MODEL, &detected(), CODEX_FOREIGN), fastest);
+        assert_eq!(voice_model("gemini-3.8-flash-low", &detected(), CODEX_FOREIGN), fastest);
+        assert_eq!(voice_model("", &detected(), CODEX_FOREIGN), fastest);
+        assert_eq!(voice_model("gpt-5.6-luna", &detected(), CODEX_FOREIGN), "gpt-5.6-luna");
+        // A Vibe model left over is foreign to Codex, and the reverse.
+        assert_eq!(voice_model("zai-glm-5-3-flash-vibe-free:low", &detected(), CODEX_FOREIGN), fastest);
+        assert_eq!(voice_model("gpt-6-luna:low", &[], VIBE_FOREIGN), "");
+        // Nothing detected: the engine's own default.
+        assert_eq!(voice_model("", &[], CODEX_FOREIGN), "");
+    }
 }

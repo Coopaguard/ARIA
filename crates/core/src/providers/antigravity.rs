@@ -69,6 +69,9 @@ impl Antigravity {
             command: self.command.clone(),
             args: vec!["acp".into()],
             mode: mode,
+            env: Vec::new(),
+            model: acp::ModelSetting::SetModel,
+            preamble: None,
         }
     }
 }

@@ -12,8 +12,8 @@
  * **The steps are the settings themselves**, one group at a time
  * (`<Settings only="…">`), never a copy — AGENTS.md's first invariant. What is
  * here and nowhere else is what a newcomer needs before anything works: is
- * a CLI installed — Antigravity is chosen at start when it is there and
- * Claude Code is not, `engines::first_engine` — and — for a gated voice model, which the
+ * a CLI installed — without Claude Code, Antigravity, Codex then Vibe is
+ * chosen at start when it is there, `engines::first_engine` — and — for a gated voice model, which the
  * French one no longer is — a Hugging Face token. The last step embeds
  * `only="startup"`: the switch that starts ARIA at login.
  *
@@ -182,8 +182,9 @@ async function finish() {
               Installe Claude Code en suivant
               <a href="https://claude.com/claude-code" @click.prevent="openLink('https://claude.com/claude-code')">claude.com/claude-code</a>,
               puis connecte-toi en lançant <code>claude</code> une fois dans un
-              terminal. Antigravity CLI (<code>agy</code>) convient aussi :
-              relance alors ARIA pour qu'elle le choisisse.
+              terminal. Antigravity CLI (<code>agy</code>), Codex CLI
+              (<code>codex</code>) et Mistral Vibe (<code>vibe</code>) conviennent
+              aussi : relance alors ARIA pour qu'elle les trouve.
               <button class="hudbtn" :disabled="checking" @click="checkCli">
                 {{ checking ? "…" : "vérifier à nouveau" }}
               </button>

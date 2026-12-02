@@ -8,7 +8,7 @@ Un assistant vocal qui tourne sur votre machine. Vous parlez, il répond à voix
 | | Aujourd'hui | Prévu |
 |---|---|---|
 | **Langue** | français | [anglais, puis d'autres](../todos/other-languages.md) |
-| **Agent** | Claude Code, Antigravity CLI ; Gemma ou Voxtral sur votre machine, par `llama-server` | [la CLI d'agent de votre choix](../todos/other-engines.md) : opencode, Gemini, Mistral Vibe, Codex |
+| **Agent** | Claude Code, Antigravity CLI, Codex CLI, Mistral Vibe ; Gemma ou Voxtral sur votre machine, par `llama-server` | [la CLI d'agent de votre choix](../todos/other-engines.md) : opencode, Gemini |
 | **Système** | Windows | [Linux](../todos/linux.md) |
 
 ![ARIA répond à voix haute, un tableau météo à côté](../images/conversation.webp)
@@ -19,7 +19,7 @@ Pour le moment, il faut Windows x64, un processeur de 2013 ou plus récent (Inte
 disque et un compte Claude qui donne accès à Claude Code.
 
 1. **Installez [Claude Code](https://claude.com/claude-code)**, puis lancez `claude` une fois dans un terminal
-   pour vous connecter. Antigravity CLI (`agy`) convient aussi.
+   pour vous connecter. Antigravity CLI (`agy`), Codex CLI (`codex`) et Mistral Vibe (`vibe`) conviennent aussi.
 2. **Téléchargez et lancez [le dernier installeur d'ARIA](https://github.com/Coopaguard/ARIA/releases/latest).**
    Il n'est pas encore signé, donc Windows annonce un éditeur inconnu : *Informations complémentaires*, puis
    *Exécuter quand même*.

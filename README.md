@@ -8,7 +8,7 @@ sessions that you can see and authorise.
 | | Today | Planned |
 |---|---|---|
 | **Language** | French | [English, then others](docs/todos/other-languages.md) |
-| **Agent** | Claude Code, Antigravity CLI; Gemma or Voxtral on your machine, through `llama-server` | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini, Mistral Vibe, Codex |
+| **Agent** | Claude Code, Antigravity CLI, Codex CLI, Mistral Vibe; Gemma or Voxtral on your machine, through `llama-server` | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini |
 | **System** | Windows | [Linux](docs/todos/linux.md) |
 
 ![ARIA answering aloud, with a weather table beside it](docs/images/conversation.webp)
@@ -19,7 +19,7 @@ For now you need Windows x64, a processor from 2013 or later (Intel Haswell, AMD
 disk and a Claude account that can use Claude Code.
 
 1. **Install [Claude Code](https://claude.com/claude-code)**, then run `claude` once in a terminal to sign in.
-   Antigravity CLI (`agy`) works too.
+   Antigravity CLI (`agy`), Codex CLI (`codex`) and Mistral Vibe (`vibe`) work too.
 2. **Download and run [the latest ARIA installer](https://github.com/Coopaguard/ARIA/releases/latest).** It is
    not signed yet, so Windows announces an unknown publisher: *More info*, then *Run anyway*.
 3. **Follow the first-start screen.** It checks Claude Code, downloads the models (about 3.8 GB, and 1.3 GB more

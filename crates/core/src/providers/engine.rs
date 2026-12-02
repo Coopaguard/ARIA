@@ -22,6 +22,9 @@
 //! | Copilot CLI | `-p` | `--output-format json` (JSONL) | `--additional-mcp-config` | none — `--allow-all-tools` / `--deny-tool` |
 //! | Codex | `codex exec` | `--json` | `config.toml` + `-c` | none — `exec` is `approval_policy = never` |
 //!
+//! Since then, Codex's app server was measured asking (2026-12-02, `docs/cli/codex-cli.md`),
+//! as ACP engines do: both declare `relays_permissions`.
+//!
 //! **Claude Code is the only one of the four that can ask.** The others offer
 //! static policy: a list fixed at launch, a coarse mode, or nothing. ARIA's
 //! whole permission architecture rests on the relay — a request that does not
@@ -116,6 +119,9 @@ pub enum McpToolNaming {
     /// `mcp_server_tool` — Antigravity CLI, measured on 1.5.19 on 2026-11-28
     /// (`docs/cli/antigravity-cli.md`): our `ping` came back as `mcp_aria_ping`.
     SingleUnderscore,
+    /// `mcp_server.tool` — Mistral Vibe, measured on 3.2.0 on 2026-12-02
+    /// (`docs/cli/mistral-vibe-cli.md`): our `ping` came back as `mcp_aria.ping`.
+    Dotted,
 }
 
 impl McpToolNaming {
@@ -124,6 +130,7 @@ impl McpToolNaming {
         match self {
             McpToolNaming::DoubleUnderscore => format!("mcp__{server}__{tool}"),
             McpToolNaming::SingleUnderscore => format!("mcp_{server}_{tool}"),
+            McpToolNaming::Dotted => format!("mcp_{server}.{tool}"),
         }
     }
 
@@ -346,6 +353,14 @@ mod tests {
         assert!(!naming.matches("mcp__aria__ping", "aria", "ping"));
     }
 
+    #[test]
+    fn vibe_names_a_tool_with_a_dot() {
+        let naming = McpToolNaming::Dotted;
+        assert_eq!(naming.render("aria", "ping"), "mcp_aria.ping");
+        assert!(naming.matches("mcp_aria_screen.capture_screen", "aria_screen", "capture_screen"));
+        assert!(!naming.matches("mcp_aria_screen.capture_screen", "aria", "capture_screen"));
+    }
+
     /// Off by default, and the comment on `Default` says why in one line: a
     /// relay wrongly assumed present is a session that asked with nobody
     /// listening.
@@ -449,11 +464,22 @@ pub fn choices(post: Post) -> Vec<EngineChoice> {
         display_name: "Antigravity CLI".to_string(),
         kind: EngineKind::Cli,
     };
+    let codex = EngineChoice {
+        id: crate::providers::codex::ID.to_string(),
+        display_name: "Codex CLI".to_string(),
+        kind: EngineKind::Cli,
+    };
+    let vibe = EngineChoice {
+        id: crate::providers::vibe::ID.to_string(),
+        display_name: "Mistral Vibe".to_string(),
+        kind: EngineKind::Cli,
+    };
     match post {
         // Claude Code first: the default again since 2026-11-19 (decision
         // 127), and an unknown id falls back to the first entry. Antigravity
-        // over ACP (`agent::acp`), then the local models that hear (epic 10).
-        Post::Voice => [claude, antigravity]
+        // over ACP (`agent::acp`), Codex over its app server
+        // (`agent::codex`), then the local models that hear (epic 10).
+        Post::Voice => [claude, antigravity, codex, vibe]
             .into_iter()
             .chain(
                 crate::agent::local::models()
@@ -466,7 +492,7 @@ pub fn choices(post: Post) -> Vec<EngineChoice> {
             )
             .collect(),
         Post::Delegation => {
-            let mut all = vec![claude, antigravity];
+            let mut all = vec![claude, antigravity, codex, vibe];
             // Epic 03's exit condition, selectable rather than merely
             // compiled — and debug-only, because an engine that repeats your
             // words is a proof and not a feature. See `super::echo`.
@@ -495,34 +521,41 @@ mod catalogue_tests {
     use super::*;
 
     /// Claude Code first — the default again since 2026-11-19 (decision 127),
-    /// and an unknown id falls back to the first entry — then Antigravity, then
-    /// the local models.
+    /// and an unknown id falls back to the first entry — then Antigravity and
+    /// Codex, then the local models.
     #[test]
     fn the_voice_post_offers_the_clis_then_the_local_models() {
         let voice = choices(Post::Voice);
-        assert_eq!(voice.len(), 4);
+        assert_eq!(voice.len(), 6);
         assert_eq!(voice[0].id, crate::providers::claude_code::ID);
         assert_eq!(voice[1].id, crate::providers::antigravity::ID);
-        assert_eq!(voice[1].kind, EngineKind::Cli);
-        for choice in &voice[2..] {
+        assert_eq!(voice[2].id, crate::providers::codex::ID);
+        assert_eq!(voice[3].id, crate::providers::vibe::ID);
+        assert_eq!(voice[3].kind, EngineKind::Cli);
+        for choice in &voice[4..] {
             assert_eq!(choice.kind, EngineKind::Local);
             assert!(crate::agent::local::find(&choice.id).is_some());
         }
     }
 
-    /// Claude Code first, then Antigravity; the echo only in a debug build.
+    /// Claude Code first, then Antigravity and Codex; the echo only in a debug
+    /// build.
     #[test]
-    fn delegation_offers_claude_then_antigravity() {
+    fn delegation_offers_claude_then_antigravity_then_codex() {
         let delegation = choices(Post::Delegation);
         assert_eq!(delegation[0].id, crate::providers::claude_code::ID);
         assert_eq!(delegation[1].id, crate::providers::antigravity::ID);
-        assert!(is_known(Post::Delegation, crate::providers::antigravity::ID));
-        assert!(is_known(Post::Voice, crate::providers::antigravity::ID));
+        assert_eq!(delegation[2].id, crate::providers::codex::ID);
+        assert_eq!(delegation[3].id, crate::providers::vibe::ID);
+        for post in [Post::Voice, Post::Delegation] {
+            assert!(is_known(post, crate::providers::antigravity::ID));
+            assert!(is_known(post, crate::providers::codex::ID));
+        }
         if cfg!(debug_assertions) {
-            assert_eq!(delegation.len(), 3, "{delegation:?}");
+            assert_eq!(delegation.len(), 5, "{delegation:?}");
             assert!(is_known(Post::Delegation, "echo"));
         } else {
-            assert_eq!(delegation.len(), 2, "{delegation:?}");
+            assert_eq!(delegation.len(), 4, "{delegation:?}");
             assert!(!is_known(Post::Delegation, "echo"));
         }
     }
