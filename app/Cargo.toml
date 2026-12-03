@@ -57,6 +57,8 @@ tauri-plugin-updater = "2"
 # executable. Called from Rust behind `ipc::autostart`, like the rest, so the
 # capability file stays `core:default`.
 tauri-plugin-autostart = "2"
+# One ARIA at a time: launching it again shows the window of the one running.
+tauri-plugin-single-instance = "2"
 # The configuration file. TOML rather than the YAML sketched in the original specification —
 # see `config.rs` for the two reasons and for what that settles.
 toml = "1"

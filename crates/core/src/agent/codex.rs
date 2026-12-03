@@ -152,6 +152,7 @@ fn options(config: &Config) -> app_server::Options {
             config.skills.as_deref(),
         )),
         config: features(),
+        hold_commentary: true,
     }
 }
 

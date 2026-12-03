@@ -1,8 +1,9 @@
 //! Windows, tray, global shortcut, and the states.
 //!
-//! Sleep and main window. The configurable shortcut toggles between the two;
-//! closing the main window goes to sleep rather than quitting, and unloads the
-//! audio models only.
+//! Hidden and main window. The configurable shortcut toggles between the two;
+//! closing the main window hides it rather than quitting, and unloads nothing.
+//! Only sleep asked for (the overview's wedge) unloads the audio models, and
+//! only if the setting says so; the orb turning listening off unloads them too.
 //!
 //! **The floating overview is disabled** (decision 128, 2026-11-20): the user
 //! wants the shortcut to bring the main window back, not a detour through the
@@ -18,7 +19,7 @@
 //! # The state machine
 //!
 //! ```text
-//!     SLEEPING <--shortcut / X--> MAIN
+//!     SLEEPING (hidden) <--shortcut / X--> MAIN
 //! ```
 //!
 //! # Sleep is not shutdown
@@ -154,15 +155,23 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
     *shell.state.lock().unwrap() = ShellState::Main;
 }
 
-/// Hide every window. The core keeps working.
-pub fn sleep<R: Runtime>(app: &AppHandle<R>) {
-    let shell = app.state::<Arc<Shell>>();
-
+/// Hide every window, and nothing else: the voices stay loaded and ARIA keeps
+/// listening. What the X, the shortcut and a start at login do.
+pub fn hide<R: Runtime>(app: &AppHandle<R>) {
     for label in ["main", "overview"] {
         if let Some(w) = window(app, label) {
             let _ = w.hide();
         }
     }
+    *app.state::<Arc<Shell>>().state.lock().unwrap() = ShellState::Sleeping;
+}
+
+/// Go to sleep: hide every window and, if the setting says so, unload the audio
+/// models. Asked for, never the side effect of closing a window. The core keeps
+/// working.
+pub fn sleep<R: Runtime>(app: &AppHandle<R>) {
+    let shell = app.state::<Arc<Shell>>();
+    hide(app);
 
     // Only the audio models, and only if the setting says so.
     let unload = app
@@ -180,8 +189,6 @@ pub fn sleep<R: Runtime>(app: &AppHandle<R>) {
             let _ = core.apply_audio(ModeTrigger::Interface);
         }
     }
-
-    *shell.state.lock().unwrap() = ShellState::Sleeping;
 }
 
 /// Put listening back the way it was before sleep, if sleep had cut it.
@@ -222,7 +229,9 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) {
     tracing::debug!("shortcut: {from:?} -> {:?}", from.after_shortcut());
     match from.after_shortcut() {
         ShellState::Main => show_main(app),
-        ShellState::Sleeping => sleep(app),
+        // Hidden, not asleep: a key that shows and hides a window must not
+        // cost four seconds of loading the next time.
+        ShellState::Sleeping => hide(app),
         // `after_shortcut` no longer returns this (decision 128); matching it
         // exhaustively means it has to be thought about here if it comes back.
         ShellState::Overview => show_overview(app),

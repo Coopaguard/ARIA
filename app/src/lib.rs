@@ -45,6 +45,13 @@ pub fn run() {
     let shell = Arc::new(shell::Shell::new());
 
     let mut builder = tauri::Builder::default()
+        // First, so a second launch goes no further: the running ARIA shows
+        // its window and the new process exits. Without it, the second one
+        // opened a window, found the ports taken and died, which looked like
+        // the window flashing and going back to the tray.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            shell::show_main(app);
+        }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -220,12 +227,12 @@ pub fn run() {
                 app.manage(Mutex::new(settings));
 
                 shell::install_tray(&handle)?;
-                // Started at login: straight to sleep, in the tray, the wake
-                // word listening. Not before the first run is done, which needs
-                // the window.
+                // Started at login: straight to the tray, the wake word
+                // listening. Not before the first run is done, which needs the
+                // window.
                 let welcomed = app.state::<Mutex<config::Config>>().lock().unwrap().welcomed;
                 if ipc::autostart::launched_at_login() && welcomed {
-                    shell::sleep(&handle);
+                    shell::hide(&handle);
                 }
                 // A request that never expires has to have somewhere to appear.
                 shell::watch_for_permission_requests(handle.clone(), Arc::clone(&core));
@@ -367,11 +374,11 @@ pub fn run() {
                 return;
             }
 
-            // Otherwise the X is a route to sleep, not a way out. Quitting is
-            // the tray menu, which is a deliberate gesture rather than the
-            // reflex of closing a window.
+            // Otherwise the X hides the window, and nothing else: the voices
+            // stay loaded and ARIA keeps listening. Quitting is the tray menu,
+            // a deliberate gesture rather than the reflex of closing a window.
             api.prevent_close();
-            shell::sleep(app);
+            shell::hide(app);
         });
 
     // `generate_handler!` takes a plain list — an attribute inside it does not
