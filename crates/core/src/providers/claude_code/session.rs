@@ -54,7 +54,7 @@ impl AgentSession for ClaudeSession {
         let stdin = self
             .stdin
             .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("la session est fermée"))?;
+            .ok_or_else(|| anyhow::anyhow!(crate::tr!(fr: "la session est fermée", en: "the session is closed")))?;
         let line = protocol::user_message(text);
         stdin.write_all(line.as_bytes()).await?;
         stdin.write_all(b"\n").await?;
@@ -228,7 +228,12 @@ pub async fn launch(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| anyhow::anyhow!("`{command}` n'a pas pu être lancé : {e}"))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                crate::tr!(fr: format!("`{command}` n'a pas pu être lancé : {e}"), en: format!("`{command}` could not be started: {e}"))
+            )
+        })?;
 
     let stdin = child.stdin.take().expect("stdin was piped");
     let stdout = child.stdout.take().expect("stdout was piped");

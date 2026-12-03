@@ -120,7 +120,7 @@ impl Input {
         self.tx
             .send(told.clone())
             .await
-            .map_err(|_| anyhow!("la conversation locale est arrêtée"))
+            .map_err(|_| anyhow!(crate::tr!(fr: "la conversation locale est arrêtée", en: "the local conversation has stopped")))
     }
 
     /// What `llama-server` last wrote, for an error message.
@@ -181,7 +181,7 @@ impl LocalAgent {
             .client
             .stream(self.brain.request(&messages, 1), |_| {})
             .await
-            .map_err(|e| anyhow!("le tour de chauffe a échoué : {e:#}"))?;
+            .map_err(|e| anyhow!("{}", crate::tr!(fr: format!("le tour de chauffe a échoué : {e:#}"), en: format!("the warm-up turn failed: {e:#}"))))?;
         tracing::info!(
             modele = self.brain.model.display_name,
             ms = started.elapsed().as_millis(),
@@ -458,7 +458,7 @@ impl Brain {
             Ok(Value::Object(map)) => map,
             // Said to the model, which can retry; a 4B model writes broken
             // JSON now and then, and silence would end its turn.
-            _ => return "Les arguments de l'appel ne sont pas un objet JSON valide.".to_string(),
+            _ => return "The call's arguments are not a valid JSON object.".to_string(),
         };
         tool_text(&self.voice_tools.call(name, arguments).await)
     }

@@ -98,19 +98,19 @@ pub fn mapping() -> Vec<ProfileSupport> {
     vec![
         row(
             Profile::Plan,
-            "Vibe n'a pas de mode plan : comme Strict, chaque action est demandée",
+            crate::tr!(fr: "Vibe n'a pas de mode plan : comme Strict, chaque action est demandée", en: "Vibe has no plan mode: like Strict, each action is asked"),
         ),
         row(
             Profile::Strict,
-            "commandes, outils et écritures de fichiers sont tous demandés",
+            crate::tr!(fr: "commandes, outils et écritures de fichiers sont tous demandés", en: "commands, tools and file writes are all asked"),
         ),
         row(
             Profile::Normal,
-            "les écritures de fichiers passent ; les commandes et les outils sont demandés",
+            crate::tr!(fr: "les écritures de fichiers passent ; les commandes et les outils sont demandés", en: "file writes pass; commands and tools are asked"),
         ),
         row(
             Profile::Autonomous,
-            "un classifieur de Vibe laisse passer ce qui est sûr et demande le reste",
+            crate::tr!(fr: "un classifieur de Vibe laisse passer ce qui est sûr et demande le reste", en: "a Vibe classifier lets through what is safe and asks the rest"),
         ),
     ]
 }
@@ -178,10 +178,10 @@ pub fn tiers(listed: &[Listed]) -> Vec<ModelChoice> {
     let choice = |model: &Listed, want: &str, tier: ModelTier, note: &str| {
         let thinking = model.thinking(want);
         let words = match thinking.as_deref() {
-            Some("none" | "off" | "minimal" | "low") => "réflexion courte",
-            Some("medium") => "réflexion moyenne",
-            Some(_) => "réflexion poussée",
-            None => "réflexion par défaut",
+            Some("none" | "off" | "minimal" | "low") => crate::tr!(fr: "réflexion courte", en: "short thinking"),
+            Some("medium") => crate::tr!(fr: "réflexion moyenne", en: "medium thinking"),
+            Some(_) => crate::tr!(fr: "réflexion poussée", en: "deep thinking"),
+            None => crate::tr!(fr: "réflexion par défaut", en: "default thinking"),
         };
         let name = if model.name.is_empty() { &model.id } else { &model.name };
         ModelChoice {
@@ -195,14 +195,9 @@ pub fn tiers(listed: &[Listed]) -> Vec<ModelChoice> {
         }
     };
     vec![
-        choice(fast, "low", ModelTier::Fast, "Le plus rapide : le choix du poste vocal."),
-        choice(
-            standard,
-            "medium",
-            ModelTier::Standard,
-            "Le choix par défaut d'une tâche déléguée ordinaire.",
-        ),
-        choice(expert, "max", ModelTier::Expert, "Pour du code et les analyses longues."),
+        choice(fast, "low", ModelTier::Fast, crate::tr!(fr: "Le plus rapide : le choix du poste vocal.", en: "The fastest: the voice post's choice.")),
+        choice(standard, "medium", ModelTier::Standard, crate::tr!(fr: "Le choix par défaut d'une tâche déléguée ordinaire.", en: "The default for an ordinary delegated task.")),
+        choice(expert, "max", ModelTier::Expert, crate::tr!(fr: "Pour du code et les analyses longues.", en: "For code and long analyses.")),
     ]
 }
 
@@ -344,15 +339,24 @@ impl AgentProvider for Vibe {
                 match super::codex::parse_version(&text) {
                     Some(version) => Availability::Ready { version },
                     None => Availability::Missing {
-                        reason: format!("version illisible dans « {} »", text.trim()),
+                        reason: crate::tr!(
+                            fr: format!("version illisible dans « {} »", text.trim()),
+                            en: format!("unreadable version in « {} »", text.trim()),
+                        ),
                     },
                 }
             }
             Ok(output) => Availability::Missing {
-                reason: format!("`{} --version` a échoué : {}", self.command, output.status),
+                reason: crate::tr!(
+                    fr: format!("`{} --version` a échoué : {}", self.command, output.status),
+                    en: format!("`{} --version` failed: {}", self.command, output.status),
+                ),
             },
             Err(e) => Availability::Missing {
-                reason: format!("`{}` n'a pas pu être lancé : {e}", self.command),
+                reason: crate::tr!(
+                    fr: format!("`{}` n'a pas pu être lancé : {e}", self.command),
+                    en: format!("`{}` could not be started: {e}", self.command),
+                ),
             },
         }
     }

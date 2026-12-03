@@ -129,7 +129,7 @@ pub async fn serve_events(core: Arc<Core>, token: SessionToken) -> anyhow::Resul
 pub fn bind_events() -> anyhow::Result<std::net::TcpListener> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], EVENTS_PORT));
     let listener = std::net::TcpListener::bind(addr)
-        .with_context(|| format!("le port {EVENTS_PORT} est pris — ARIA tourne déjà ?"))?;
+        .with_context(|| crate::tr!(fr: format!("le port {EVENTS_PORT} est pris — ARIA tourne déjà ?"), en: format!("port {EVENTS_PORT} is taken — is ARIA already running?")))?;
     tracing::info!("flux d'événements sur ws://{addr}/events");
     Ok(listener)
 }

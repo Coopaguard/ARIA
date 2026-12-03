@@ -254,16 +254,13 @@ impl Capabilities {
             );
         }
         if !self.mcp_per_session {
-            said.push(
-                "n'accepte pas les outils d'ARIA pour une seule session : \
-                 ni tuiles, ni lecture de la mémoire",
-            );
+            said.push(crate::tr!(fr: "n'accepte pas les outils d'ARIA pour une seule session : ni tuiles, ni lecture de la mémoire", en: "does not take ARIA's tools for a single session: no tiles, no memory reading"));
         }
         if !self.instructions_flag && !self.discovers_instructions_in_cwd {
-            said.push("ne lit pas les consignes de ~/.aria/subagents/AGENTS.md");
+            said.push(crate::tr!(fr: "ne lit pas les consignes de ~/.aria/subagents/AGENTS.md", en: "does not read the instructions in ~/.aria/subagents/AGENTS.md"));
         }
         if !self.resumes {
-            said.push("ne sait pas reprendre une session interrompue");
+            said.push(crate::tr!(fr: "ne sait pas reprendre une session interrompue", en: "cannot resume an interrupted session"));
         }
         said
     }

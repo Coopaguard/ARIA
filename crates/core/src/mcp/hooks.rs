@@ -191,7 +191,7 @@ impl Relay {
                 session,
                 "hook_delete",
                 params.id.clone(),
-                format!("supprimer le hook « {name} », son dossier et ses secrets"),
+                crate::tr!(fr: format!("supprimer le hook « {name} », son dossier et ses secrets"), en: format!("delete the hook « {name} », its folder and its secrets")),
                 crate::permissions::Risk::High,
             )
             .await;

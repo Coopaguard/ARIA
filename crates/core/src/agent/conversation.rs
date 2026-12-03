@@ -1014,12 +1014,12 @@ mod tests {
 
         let told = channels.to_agent.recv().await.unwrap();
         assert_eq!(told.attached().len(), 1);
-        assert!(told.for_agent_as(Media::Blocks).contains("« capture.png » : l'image suit"));
-        assert!(told.for_agent().contains("ne reçoit pas les images"));
+        assert!(told.for_agent_as(Media::Blocks).contains("« capture.png »: the image follows"));
+        assert!(told.for_agent().contains("does not receive images"));
 
         let journal = conversation.journal.lock().unwrap();
         let said = format!("{:?}", journal.entries());
-        assert!(said.contains("pièces jointes : capture.png"), "{said}");
+        assert!(said.contains("attachments: capture.png"), "{said}");
         assert!(!said.contains("iVBO"), "no base64 in the journal: {said}");
     }
 }

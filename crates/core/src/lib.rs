@@ -861,11 +861,11 @@ impl Core {
         } else if crate::mcp::hooks::is_unasked(naming, tool) {
             // Reading the hooks, and asking for a secret through ARIA's own
             // form, which is itself the user's answer (`mcp::hooks`).
-            permissions::registry::Verdict::by_tool(permissions::Risk::Low, "hooks d'ARIA")
+            permissions::registry::Verdict::by_tool(permissions::Risk::Low, crate::tr!(fr: "hooks d'ARIA", en: "ARIA's hooks"))
         } else if crate::mcp::screen::is_tool(naming, tool) {
             // The screen asks the user itself, every time (`crate::screen`):
             // a card here would be the same question twice.
-            permissions::registry::Verdict::by_tool(permissions::Risk::Low, "capture d'écran d'ARIA")
+            permissions::registry::Verdict::by_tool(permissions::Risk::Low, crate::tr!(fr: "capture d'écran d'ARIA", en: "ARIA's screen capture"))
         } else if crate::mcp::subagent::is_read_tool(naming, tool) {
             // Decision 106. Reading ARIA's memory is answered without asking,
             // and for the same two reasons the tile tool is: the registry
@@ -880,7 +880,7 @@ impl Core {
             // door left open for them.
             permissions::registry::Verdict::by_tool(
                 permissions::Risk::Low,
-                "lecture de la mémoire d'ARIA",
+                crate::tr!(fr: "lecture de la mémoire d'ARIA", en: "reading ARIA's memory"),
             )
         } else {
             match &command {
@@ -953,8 +953,8 @@ impl Core {
             // ended with questions open, and the journal should read that way.
             self.record_decision(
                 Some(session),
-                "session abandonnée",
-                Some(format!("{} demande(s) encore ouverte(s)", ids.len())),
+                crate::tr!(fr: "session abandonnée", en: "session abandoned"),
+                Some(crate::tr!(fr: format!("{} demande(s) encore ouverte(s)", ids.len()), en: format!("{} request(s) still open", ids.len()))),
                 permissions::Risk::Low,
                 Decision::Deny,
                 Channel::Registry,
@@ -1342,7 +1342,7 @@ impl Core {
     ) -> anyhow::Result<SessionId> {
         let provider = self
             .provider()
-            .ok_or_else(|| anyhow::anyhow!("aucun fournisseur attaché"))?;
+            .ok_or_else(|| anyhow::anyhow!(crate::tr!(fr: "aucun fournisseur attaché", en: "no provider attached")))?;
         self.supervisor
             .launch(self, provider.as_ref(), title, spec)
             .await
@@ -1410,7 +1410,7 @@ impl Core {
             );
         };
         let Some(provider) = self.provider() else {
-            anyhow::bail!("aucun moteur n'est attaché : la session ne peut pas être reprise");
+            anyhow::bail!(crate::tr!(fr: "aucun moteur n'est attaché : la session ne peut pas être reprise", en: "no engine is attached: the session cannot be resumed"));
         };
 
         let title = self

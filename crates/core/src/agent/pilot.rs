@@ -732,7 +732,7 @@ async fn read(
                 }
                 core.mark(Mark::TurnFinished {
                     aloud: turn.is_aloud(),
-                    text: format!("échec : {message}"),
+                    text: crate::tr!(fr: format!("échec : {message}"), en: format!("failed: {message}")),
                 });
                 // Said out loud, because the alternative is a user waiting for
                 // an answer that will never come. Not the reason — that is a

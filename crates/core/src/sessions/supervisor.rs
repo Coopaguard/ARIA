@@ -73,7 +73,7 @@ impl Supervisor {
         // after the first call could arrive.
         let id = core.open_session(title, Some(spec.profile));
         self.start(core, provider, id, spec).await.inspect_err(|e| {
-            core.fail_session(id, format!("le lancement a échoué : {e}"));
+            core.fail_session(id, crate::tr!(fr: format!("le lancement a échoué : {e}"), en: format!("the launch failed: {e}")));
         })?;
         Ok(id)
     }
@@ -106,7 +106,10 @@ impl Supervisor {
                 // caller launch cold.
                 tracing::warn!("la session prête ne répond plus : {e:#}");
                 self.discard(ready.id);
-                core.fail_session(ready.id, "la session prête ne répondait plus : relancée");
+                core.fail_session(
+                    ready.id,
+                    crate::tr!(fr: "la session prête ne répondait plus : relancée", en: "the ready session no longer answered: launched again"),
+                );
                 None
             }
         }
@@ -280,7 +283,10 @@ impl Supervisor {
                 .iter()
                 .any(|s| s.id == id && s.state.is_live())
             {
-                core.fail_session(id, "le processus s'est terminé sans rendre de résultat");
+                core.fail_session(
+                    id,
+                    crate::tr!(fr: "le processus s'est terminé sans rendre de résultat", en: "the process ended without giving a result"),
+                );
             }
             // The endpoint goes with the process, and so do any requests still
             // open against it: whatever would have acted on an approval is
@@ -302,7 +308,7 @@ impl Supervisor {
             .lock()
             .unwrap()
             .remove(&id)
-            .ok_or_else(|| anyhow::anyhow!("aucune session vivante pour {id}"))?;
+            .ok_or_else(|| anyhow::anyhow!("{}", crate::tr!(fr: format!("aucune session vivante pour {id}"), en: format!("no live session for {id}"))))?;
         let result = session.send(text).await;
         self.live.lock().unwrap().insert(id, session);
         result

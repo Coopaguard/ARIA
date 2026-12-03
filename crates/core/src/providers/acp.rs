@@ -91,7 +91,7 @@ impl Wire {
         let mut guard = self.stdin.lock().await;
         let stdin = guard
             .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("la session est fermée"))?;
+            .ok_or_else(|| anyhow::anyhow!(crate::tr!(fr: "la session est fermée", en: "the session is closed")))?;
         let mut line = message.to_string();
         line.push('\n');
         stdin.write_all(line.as_bytes()).await?;
@@ -112,7 +112,10 @@ impl Wire {
         match rx.await {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(message)) => anyhow::bail!("{method} : {message}"),
-            Err(_) => anyhow::bail!("{method} : le processus s'est arrêté avant de répondre"),
+            Err(_) => anyhow::bail!(
+                "{method}{}",
+                crate::tr!(fr: " : le processus s'est arrêté avant de répondre", en: ": the process stopped before answering")
+            ),
         }
     }
 
@@ -182,9 +185,14 @@ impl AgentSession for AcpSession {
     async fn send(&mut self, text: &str) -> anyhow::Result<()> {
         self.prompts
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("la session est fermée"))?
+            .ok_or_else(|| anyhow::anyhow!(crate::tr!(fr: "la session est fermée", en: "the session is closed")))?
             .send(text.to_string())
-            .map_err(|_| anyhow::anyhow!("la session {} est terminée", self.label))
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "{}",
+                    crate::tr!(fr: format!("la session {} est terminée", self.label), en: format!("the session {} has ended", self.label))
+                )
+            })
     }
 
     /// Cancel the turn, close stdin, then kill if it lingers.
@@ -258,7 +266,12 @@ pub async fn open(
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| anyhow::anyhow!("`{}` n'a pas pu être lancé : {e}", engine.command))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                crate::tr!(fr: format!("`{}` n'a pas pu être lancé : {e}", engine.command), en: format!("`{}` could not be started: {e}", engine.command))
+            )
+        })?;
 
     let stdin = child.stdin.take().expect("stdin was piped");
     let stdout = child.stdout.take().expect("stdout was piped");
@@ -395,7 +408,7 @@ async fn handshake(
             opened
                 .get("sessionId")
                 .and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("session/new n'a pas rendu d'identifiant"))?
+                .ok_or_else(|| anyhow::anyhow!("session/new returned no id"))?
                 .to_string()
         }
     };
@@ -517,7 +530,7 @@ async fn read(
                     Some(error) => Err(error
                         .get("message")
                         .and_then(Value::as_str)
-                        .unwrap_or("erreur sans message")
+                        .unwrap_or(crate::tr!(fr: "erreur sans message", en: "error without a message"))
                         .to_string()),
                     None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 };
@@ -705,7 +718,7 @@ fn turn_ended(result: &Value, said: String) -> ProviderEvent {
     match result.get("stopReason").and_then(Value::as_str) {
         Some("cancelled") => ProviderEvent::Interrupted { said },
         Some("refusal") => ProviderEvent::Failed {
-            message: "le modèle a refusé de répondre".into(),
+            message: crate::tr!(fr: "le modèle a refusé de répondre", en: "the model refused to answer").into(),
         },
         _ => ProviderEvent::Finished {
             summary: said,

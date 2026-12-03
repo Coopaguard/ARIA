@@ -89,26 +89,55 @@ impl Quiet {
     }
 }
 
-#[derive(Debug, thiserror::Error, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum ManifestError {
-    #[error("hook.toml illisible : {0}")]
     Toml(String),
-    #[error("rythme « {0} » invalide : une durée comme 30s, 30m, 6h ou 1d, de vingt secondes au moins")]
     Every(String),
-    #[error("délai « {0} » invalide : une durée de dix minutes au plus")]
     Timeout(String),
-    #[error("heures calmes « {0} » invalides : HH:MM-HH:MM")]
     Quiet(String),
-    #[error("script « {0} » invalide : un nom de fichier du dossier du hook")]
     Script(String),
-    #[error("secret « {0} » invalide : lettres minuscules, chiffres et _, 32 au plus")]
     Secret(String),
-    #[error("source « {0} » invalide : script ou webhook")]
     Source(String),
-    #[error("un hook webhook n'a ni script, ni rythme, ni délai, ni secret : « {0} » est de trop")]
     Webhook(&'static str),
-    #[error("le nom du hook est vide")]
     Name,
+}
+
+impl std::error::Error for ManifestError {}
+
+/// Shown in the tab, and read by the session that wrote the file: the user's
+/// language, which the session reads too.
+impl std::fmt::Display for ManifestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fr = crate::lang::current() == crate::lang::Lang::Fr;
+        match self {
+            Self::Toml(e) if fr => write!(f, "hook.toml illisible : {e}"),
+            Self::Toml(e) => write!(f, "hook.toml unreadable: {e}"),
+            Self::Every(v) if fr => write!(
+                f,
+                "rythme « {v} » invalide : une durée comme 30s, 30m, 6h ou 1d, de vingt secondes au moins"
+            ),
+            Self::Every(v) => write!(f, "invalid rhythm « {v} »: a duration like 30s, 30m, 6h or 1d, twenty seconds at least"),
+            Self::Timeout(v) if fr => write!(f, "délai « {v} » invalide : une durée de dix minutes au plus"),
+            Self::Timeout(v) => write!(f, "invalid timeout « {v} »: a duration of ten minutes at most"),
+            Self::Quiet(v) if fr => write!(f, "heures calmes « {v} » invalides : HH:MM-HH:MM"),
+            Self::Quiet(v) => write!(f, "invalid quiet hours « {v} »: HH:MM-HH:MM"),
+            Self::Script(v) if fr => write!(f, "script « {v} » invalide : un nom de fichier du dossier du hook"),
+            Self::Script(v) => write!(f, "invalid script « {v} »: a file name in the hook's folder"),
+            Self::Secret(v) if fr => {
+                write!(f, "secret « {v} » invalide : lettres minuscules, chiffres et _, 32 au plus")
+            }
+            Self::Secret(v) => write!(f, "invalid secret « {v} »: lowercase letters, digits and _, 32 at most"),
+            Self::Source(v) if fr => write!(f, "source « {v} » invalide : script ou webhook"),
+            Self::Source(v) => write!(f, "invalid source « {v} »: script or webhook"),
+            Self::Webhook(v) if fr => write!(
+                f,
+                "un hook webhook n'a ni script, ni rythme, ni délai, ni secret : « {v} » est de trop"
+            ),
+            Self::Webhook(v) => write!(f, "a webhook hook has no script, rhythm, timeout or secret: « {v} » is one too many"),
+            Self::Name if fr => f.write_str("le nom du hook est vide"),
+            Self::Name => f.write_str("the hook's name is empty"),
+        }
+    }
 }
 
 #[derive(Deserialize)]

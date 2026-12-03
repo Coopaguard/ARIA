@@ -78,10 +78,10 @@ impl Refused {
 
     fn message(&self) -> String {
         match self {
-            Refused::Key => "clé absente ou invalide".into(),
-            Refused::NoSuchHook => "aucun hook à cette adresse".into(),
+            Refused::Key => "missing or invalid key".into(),
+            Refused::NoSuchHook => "no hook at this address".into(),
             Refused::Conflict(why) => why.clone(),
-            Refused::TooMany => "trop d'envois : réessaie plus tard".into(),
+            Refused::TooMany => "too many posts: try again later".into(),
         }
     }
 }
@@ -181,7 +181,7 @@ async fn receive(
         tracing::warn!(hook = %id, "envoi refusé : il vient d'une page web");
         return answer(
             StatusCode::FORBIDDEN,
-            serde_json::json!({ "error": "une page web ne peut pas écrire à ARIA" }),
+            serde_json::json!({ "error": "a web page cannot write to ARIA" }),
         );
     }
     let key = headers
@@ -196,7 +196,7 @@ async fn receive(
     let Some(hooks) = core.hooks() else {
         return answer(
             StatusCode::SERVICE_UNAVAILABLE,
-            serde_json::json!({ "error": "les hooks ne sont pas encore prêts" }),
+            serde_json::json!({ "error": "the hooks are not ready yet" }),
         );
     };
     let event = match std::str::from_utf8(&body).map_err(|e| e.to_string()).and_then(|text| {

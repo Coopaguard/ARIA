@@ -45,18 +45,34 @@ pub enum Outcome {
     Event(Event),
 }
 
-#[derive(Debug, thiserror::Error, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum OutputError {
-    #[error("ce n'est pas un objet JSON : {0}")]
     NotJson(String),
-    #[error("plusieurs lignes en sortie : un seul événement JSON, ou rien")]
     Several,
-    #[error("l'événement est vide")]
     Empty,
-    #[error("« why » est vide")]
     NoWhy,
-    #[error("« {0} » est trop long ({1} caractères)")]
     TooLong(&'static str, usize),
+}
+
+impl std::error::Error for OutputError {}
+
+/// Shown in the tab as a run's failure: the user's language.
+impl std::fmt::Display for OutputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fr = crate::lang::current() == crate::lang::Lang::Fr;
+        match self {
+            Self::NotJson(e) if fr => write!(f, "ce n'est pas un objet JSON : {e}"),
+            Self::NotJson(e) => write!(f, "not a JSON object: {e}"),
+            Self::Several if fr => f.write_str("plusieurs lignes en sortie : un seul événement JSON, ou rien"),
+            Self::Several => f.write_str("several lines of output: one JSON event, or nothing"),
+            Self::Empty if fr => f.write_str("l'événement est vide"),
+            Self::Empty => f.write_str("the event is empty"),
+            Self::NoWhy if fr => f.write_str("« why » est vide"),
+            Self::NoWhy => f.write_str("« why » is empty"),
+            Self::TooLong(field, n) if fr => write!(f, "« {field} » est trop long ({n} caractères)"),
+            Self::TooLong(field, n) => write!(f, "« {field} » is too long ({n} characters)"),
+        }
+    }
 }
 
 #[derive(Deserialize)]

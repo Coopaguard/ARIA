@@ -525,14 +525,14 @@ pub fn command_in(input: &serde_json::Value) -> Option<String> {
     None
 }
 
-/// What the user is shown, in French.
+/// What the user is shown, in their language.
 pub fn describe(tool: &str, command: Option<&str>, risk: Risk) -> String {
     let what = match command {
         Some(command) => format!("{tool} — {command}"),
         None => tool.to_string(),
     };
     match risk {
-        Risk::High => format!("{what} (irréversible)"),
+        Risk::High => crate::tr!(fr: format!("{what} (irréversible)"), en: format!("{what} (irreversible)")),
         _ => what,
     }
 }

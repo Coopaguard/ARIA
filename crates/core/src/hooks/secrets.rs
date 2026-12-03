@@ -71,15 +71,22 @@ impl Core {
             .manifest
             .map_err(|e| HookError::Broken(hook.into(), e))?;
         if !manifest::is_secret_name(name) || !manifest.secrets.iter().any(|s| s == name) {
-            return Err(HookError::Secret(format!(
-                "le hook « {hook} » ne déclare pas le secret « {name} » : ajoute-le à `secrets` \
-                 dans hook.toml d'abord"
+            return Err(HookError::Secret(crate::tr!(
+                fr: format!(
+                    "le hook « {hook} » ne déclare pas le secret « {name} » : ajoute-le à `secrets` \
+                     dans hook.toml d'abord"
+                ),
+                en: format!(
+                    "the hook « {hook} » does not declare the secret « {name} »: add it to `secrets` \
+                     in hook.toml first"
+                ),
             )));
         }
         let label = label.trim();
         if label.is_empty() || label.chars().count() > LABEL_MAX {
-            return Err(HookError::Secret(format!(
-                "le libellé doit dire quoi saisir, en {LABEL_MAX} caractères au plus"
+            return Err(HookError::Secret(crate::tr!(
+                fr: format!("le libellé doit dire quoi saisir, en {LABEL_MAX} caractères au plus"),
+                en: format!("the label must say what to type, in {LABEL_MAX} characters at most"),
             )));
         }
         let ask = Ask {
@@ -93,8 +100,9 @@ impl Core {
         {
             let mut pending = self.secret_desk.pending.lock().unwrap();
             if pending.values().any(|(a, _)| a.hook == ask.hook && a.name == ask.name) {
-                return Err(HookError::Secret(format!(
-                    "le secret « {name} » est déjà demandé à l'utilisateur"
+                return Err(HookError::Secret(crate::tr!(
+                    fr: format!("le secret « {name} » est déjà demandé à l'utilisateur"),
+                    en: format!("the secret « {name} » is already being asked of the user"),
                 )));
             }
             pending.insert(ask.id.clone(), (ask.clone(), Some(tx)));
@@ -120,10 +128,13 @@ impl Core {
     /// neither logged nor published.
     pub fn submit_secret(&self, id: &str, value: &str) -> Result<(), String> {
         if value.is_empty() {
-            return Err("Rien n'a été saisi.".into());
+            return Err(crate::tr!(fr: "Rien n'a été saisi.", en: "Nothing was typed.").into());
         }
         if value.chars().count() > VALUE_MAX {
-            return Err(format!("{VALUE_MAX} caractères au plus."));
+            return Err(crate::tr!(
+                fr: format!("{VALUE_MAX} caractères au plus."),
+                en: format!("{VALUE_MAX} characters at most."),
+            ));
         }
         let ask = self
             .secret_desk

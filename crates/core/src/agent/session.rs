@@ -420,11 +420,14 @@ impl MainAgent {
         while let Some(event) = self.next().await {
             match event {
                 Speech::Finished { .. } => return Ok(()),
-                Speech::Failed(message) => bail!("le tour de chauffe a échoué : {message}"),
+                Speech::Failed(message) => bail!(
+                    "{}",
+                    crate::tr!(fr: format!("le tour de chauffe a échoué : {message}"), en: format!("the warm-up turn failed: {message}"))
+                ),
                 _ => {}
             }
         }
-        bail!("le processus s'est arrêté pendant le tour de chauffe")
+        bail!(crate::tr!(fr: "le processus s'est arrêté pendant le tour de chauffe", en: "the process stopped during the warm-up turn"))
     }
 
     /// Say something to it. One process holds every turn.
