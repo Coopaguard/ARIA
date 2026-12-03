@@ -28,25 +28,25 @@ pub fn autostart(app: AppHandle) -> Result<Option<bool>, String> {
     app.autolaunch()
         .is_enabled()
         .map(Some)
-        .map_err(|e| format!("Impossible de lire le démarrage automatique : {e}"))
+        .map_err(|e| aria_core::tr!(fr: format!("Impossible de lire le démarrage automatique : {e}"), en: format!("Cannot read the start at login: {e}")))
 }
 
 /// Turn the start at login on or off, and say what the registry now holds.
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, on: bool) -> Result<bool, String> {
     if cfg!(debug_assertions) {
-        return Err("Le démarrage automatique n'est disponible que dans ARIA installée.".into());
+        return Err(aria_core::tr!(fr: "Le démarrage automatique n'est disponible que dans ARIA installée.", en: "Start at login is only available in installed ARIA.").into());
     }
     let manager = app.autolaunch();
     let done = if on { manager.enable() } else { manager.disable() };
     done.map_err(|e| {
         if on {
-            format!("Impossible d'activer le démarrage automatique : {e}")
+            aria_core::tr!(fr: format!("Impossible d'activer le démarrage automatique : {e}"), en: format!("Cannot turn on the start at login: {e}"))
         } else {
-            format!("Impossible de désactiver le démarrage automatique : {e}")
+            aria_core::tr!(fr: format!("Impossible de désactiver le démarrage automatique : {e}"), en: format!("Cannot turn off the start at login: {e}"))
         }
     })?;
     manager
         .is_enabled()
-        .map_err(|e| format!("Impossible de lire le démarrage automatique : {e}"))
+        .map_err(|e| aria_core::tr!(fr: format!("Impossible de lire le démarrage automatique : {e}"), en: format!("Cannot read the start at login: {e}")))
 }

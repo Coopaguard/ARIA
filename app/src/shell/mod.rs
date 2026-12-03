@@ -239,7 +239,12 @@ pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>, accelerator: &str) -> a
 
     let shortcut: tauri_plugin_global_shortcut::Shortcut = accelerator
         .parse()
-        .map_err(|e| anyhow::anyhow!("« {accelerator} » n'est pas un raccourci valide : {e}"))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                aria_core::tr!(fr: format!("« {accelerator} » n'est pas un raccourci valide : {e}"), en: format!("« {accelerator} » is not a valid shortcut: {e}"))
+            )
+        })?;
 
     let manager = app.global_shortcut();
     // Unregister everything rather than the previous accelerator: the previous
@@ -248,7 +253,12 @@ pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>, accelerator: &str) -> a
     let _ = manager.unregister_all();
     manager
         .register(shortcut)
-        .map_err(|e| anyhow::anyhow!("« {accelerator} » est déjà pris : {e}"))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                aria_core::tr!(fr: format!("« {accelerator} » est déjà pris : {e}"), en: format!("« {accelerator} » is already taken: {e}"))
+            )
+        })?;
     tracing::info!("global shortcut: {accelerator}");
     Ok(())
 }
@@ -282,9 +292,7 @@ fn place_overview<R: Runtime>(overview: &WebviewWindow<R>) {
 /// setting that turns sleeping off says, in so many words, that the difference
 /// matters.
 pub fn install_tray<R: Runtime>(app: &AppHandle<R>) -> anyhow::Result<()> {
-    let main = MenuItem::with_id(app, "main", "Fenêtre principale", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quitter ARIA", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&main, &quit])?;
+    let menu = tray_menu(app)?;
 
     TrayIconBuilder::with_id("aria")
         .icon(app.default_window_icon().cloned().ok_or_else(|| {
@@ -318,6 +326,34 @@ pub fn install_tray<R: Runtime>(app: &AppHandle<R>) -> anyhow::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// The tray's menu, in ARIA's language.
+fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> anyhow::Result<Menu<R>> {
+    let main = MenuItem::with_id(
+        app,
+        "main",
+        aria_core::tr!(fr: "Fenêtre principale", en: "Main window"),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", aria_core::tr!(fr: "Quitter ARIA", en: "Quit ARIA"), true, None::<&str>)?;
+    Ok(Menu::with_items(app, &[&main, &quit])?)
+}
+
+/// Write the tray's menu again, after a change of language.
+pub fn relabel_tray<R: Runtime>(app: &AppHandle<R>) {
+    let Some(tray) = app.tray_by_id("aria") else {
+        return;
+    };
+    match tray_menu(app) {
+        Ok(menu) => {
+            if let Err(e) = tray.set_menu(Some(menu)) {
+                tracing::warn!("tray menu not replaced: {e}");
+            }
+        }
+        Err(e) => tracing::warn!("tray menu not rebuilt: {e:#}"),
+    }
 }
 
 /// Wake the main window when a permission request arrives with nothing showing.

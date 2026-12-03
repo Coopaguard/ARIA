@@ -434,12 +434,12 @@ impl Model {
             Self::F32(model) => Ok(Prompt::F32(
                 model
                     .get_state_for_audio_prompt(voice, false)
-                    .map_err(|e| anyhow!("la voix {voice} ne charge pas : {e:#}"))?,
+                    .map_err(|e| anyhow!("the voice {voice} does not load: {e:#}"))?,
             )),
             Self::Int8(model) => Ok(Prompt::Int8(
                 model
                     .get_state_for_audio_prompt(voice, false)
-                    .map_err(|e| anyhow!("la voix {voice} ne charge pas : {e:#}"))?,
+                    .map_err(|e| anyhow!("the voice {voice} does not load: {e:#}"))?,
             )),
         }
     }
@@ -466,7 +466,7 @@ impl Model {
             // Unreachable by construction — a prompt is only ever made by the
             // model it is used with — and an error rather than a panic because
             // the alternative would be a wrong voice played confidently.
-            _ => Err(anyhow!("voix et modèle de backends différents")),
+            _ => Err(anyhow!("voice and model from different backends")),
         }
     }
 }
@@ -542,12 +542,12 @@ fn model_in_memory(language: &str, quantize: bool) -> Result<Arc<Model>> {
     let model = if quantize {
         Model::Int8(
             TtsModel::<pocket_tts::Int8>::load(config, origin, &options)
-                .map_err(|e| anyhow!("le modèle Kyutai ne charge pas : {e:#}"))?,
+                .map_err(|e| anyhow!("the Kyutai model does not load: {e:#}"))?,
         )
     } else {
         Model::F32(
             TtsModel::<pocket_tts::F32>::load(config, origin, &options)
-                .map_err(|e| anyhow!("le modèle Kyutai ne charge pas : {e:#}"))?,
+                .map_err(|e| anyhow!("the Kyutai model does not load: {e:#}"))?,
         )
     };
     tracing::info!(

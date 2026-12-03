@@ -202,6 +202,7 @@ pub fn set_config(
         // Both windows redraw in the new language (`ui/src/lib/i18n.ts`).
         use tauri::Emitter;
         let _ = app.emit("language", config.lang().tag());
+        crate::shell::relabel_tray(&app);
     }
 
     // The voice takes effect at the next sentence (decision 123). It used to
@@ -287,10 +288,7 @@ pub fn set_config(
         // rather than roll back: reverting a change the user just made and
         // watched take effect is more confusing than telling them it will not
         // survive a restart.
-        return Err(format!(
-            "réglages appliqués, mais non enregistrés dans {} : {e}",
-            path.display()
-        ));
+        return Err(aria_core::tr!(fr: format!("réglages appliqués, mais non enregistrés dans {} : {e}", path.display()), en: format!("settings applied, but not saved in {}: {e}", path.display())));
     }
     *current.lock().unwrap() = config;
     // After the settings are stored: `pilot::start` reads them back.
@@ -677,12 +675,9 @@ pub async fn prepare_kyutai(
 
     match opened.map_err(|e| e.to_string())? {
         Ok(()) if had => {
-            Ok("Le modèle était déjà là. Il est en mémoire : les voix sont écoutables.".into())
+            Ok(aria_core::tr!(fr: "Le modèle était déjà là. Il est en mémoire : les voix sont écoutables.", en: "The model was already there. It is in memory: the voices can be heard.").into())
         }
-        Ok(()) => Ok(format!(
-            "Modèle téléchargé dans {} et chargé. Les voix sont écoutables.",
-            kyutai::cache_dir().display()
-        )),
+        Ok(()) => Ok(aria_core::tr!(fr: format!("Modèle téléchargé dans {} et chargé. Les voix sont écoutables.", kyutai::cache_dir().display()), en: format!("Model downloaded to {} and loaded. The voices can be heard.", kyutai::cache_dir().display()))),
         Err(e) => Err(format!("{e:#}")),
     }
 }
@@ -792,11 +787,8 @@ pub async fn prepare_phonon(
     core.finished_load(Load::Voice);
 
     match outcome.map_err(|e| e.to_string())? {
-        Ok(()) if had => Ok("Le modèle était déjà là, et il charge correctement.".into()),
-        Ok(()) => Ok(format!(
-            "Modèle téléchargé dans {} et chargé.",
-            phonon::cache_dir().display()
-        )),
+        Ok(()) if had => Ok(aria_core::tr!(fr: "Le modèle était déjà là, et il charge correctement.", en: "The model was already there, and it loads correctly.").into()),
+        Ok(()) => Ok(aria_core::tr!(fr: format!("Modèle téléchargé dans {} et chargé.", phonon::cache_dir().display()), en: format!("Model downloaded to {} and loaded.", phonon::cache_dir().display()))),
         Err(e) => Err(format!("{e:#}")),
     }
 }
@@ -1372,14 +1364,14 @@ pub fn tile_call(tool: String, _arguments: serde_json::Value) -> Result<serde_js
     if !aria_core::tiles::may_call_from_tile(&tool) {
         tracing::warn!("une tuile a tenté d'appeler {tool} — refusé");
         return Err(format!(
-            "L'outil {tool} ne porte pas la visibilité « app » : une tuile ne peut pas l'appeler."
+            "The tool {tool} does not carry the « app » visibility: a tile cannot call it."
         ));
     }
     // Unreachable while the door is closed. Left as an explicit refusal rather
     // than `unreachable!()`: the day a tool carries `app` visibility, this is
     // the line that has to be written, and a panic here would be a tile
     // crashing the application.
-    Err("Aucun outil n'est encore exécutable depuis une tuile.".into())
+    Err("No tool can be run from a tile yet.".into())
 }
 
 /// The window closed a tile.
@@ -1427,12 +1419,14 @@ pub fn close_tile(ipc: State<'_, Ipc>, uri: String) -> bool {
 pub fn tile_open_link(url: String) -> Result<(), String> {
     if !aria_core::tiles::openable(&url) {
         tracing::warn!("une tuile a tenté d'ouvrir {url} — refusé");
-        return Err("Seuls les liens http et https peuvent être ouverts depuis une tuile.".into());
+        return Err(aria_core::tr!(fr: "Seuls les liens http et https peuvent être ouverts depuis une tuile.", en: "Only http and https links can be opened from a tile.").into());
     }
     // Loud on purpose: this is the one thing a tile does that leaves the
     // machine's screen, so "why did my browser just open" has an answer.
     tracing::info!("ouverture dans le navigateur : {url}");
-    open::that_detached(&url).map_err(|e| format!("le navigateur n'a pas pu s'ouvrir : {e}"))
+    open::that_detached(&url).map_err(|e| {
+        aria_core::tr!(fr: format!("le navigateur n'a pas pu s'ouvrir : {e}"), en: format!("the browser could not open: {e}"))
+    })
 }
 
 /// A tile's form came back filled in.
@@ -1458,10 +1452,10 @@ pub async fn submit_tile_form(
     answers: std::collections::HashMap<String, String>,
 ) -> Result<(), String> {
     let Some(tile) = ipc.core.tiles().get(&uri) else {
-        return Err("Cette tuile n'existe plus.".into());
+        return Err(aria_core::tr!(fr: "Cette tuile n'existe plus.", en: "This tile no longer exists.").into());
     };
     let Some(form) = tile.form.as_ref() else {
-        return Err("Cette tuile ne porte pas de formulaire.".into());
+        return Err(aria_core::tr!(fr: "Cette tuile ne porte pas de formulaire.", en: "This tile carries no form.").into());
     };
 
     let text = form.report(&tile.title, &answers);
@@ -1545,7 +1539,7 @@ pub async fn open_conversation(
 ) -> Result<(), String> {
     let core = Arc::clone(&ipc.core);
     let Some(thread) = core.open_conversation(id) else {
-        return Err("cette conversation est introuvable".into());
+        return Err(aria_core::tr!(fr: "cette conversation est introuvable", en: "this conversation cannot be found").into());
     };
     crate::pilot::restart(app, Arc::clone(&core)).await;
     match core.conversation() {
@@ -1577,7 +1571,7 @@ pub async fn restart_agent(app: AppHandle, ipc: State<'_, Ipc>) -> Result<(), St
 pub async fn new_conversation(app: AppHandle, ipc: State<'_, Ipc>) -> Result<(), String> {
     let core = Arc::clone(&ipc.core);
     if core.start_conversation().is_none() {
-        return Err("aucun historique n'est ouvert".into());
+        return Err(aria_core::tr!(fr: "aucun historique n'est ouvert", en: "no history is open").into());
     }
     crate::pilot::restart(app, core).await;
     Ok(())
@@ -1612,6 +1606,15 @@ pub fn save_hf_token(
     config: State<'_, Mutex<Config>>,
     voice: State<'_, crate::voice::speaking::Retuner>,
 ) -> Result<(), String> {
+    // Checked here first, to be said in the user's language; the voice crate
+    // has none, and checks it again.
+    if !token.trim().starts_with("hf_") {
+        return Err(aria_core::tr!(
+            fr: "Un jeton Hugging Face commence par « hf_ ».",
+            en: "A Hugging Face token starts with « hf_ ».",
+        )
+        .into());
+    }
     aria_voice::models::save_token(&token).map_err(|e| format!("{e:#}"))?;
     // The voice may have failed at start-up for want of this very token: ask
     // for it again, which reloads it if nothing is speaking.

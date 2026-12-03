@@ -217,7 +217,7 @@ pub fn init() -> Result<&'static Loaded> {
     }
     if stack == Stack::Cuda {
         ort::ep::cuda::preload_dylibs(Some(&dir), Some(&dir))
-            .map_err(|e| anyhow!("bibliothèques CUDA de {} : {e}", dir.display()))?;
+            .map_err(|e| anyhow!("CUDA libraries in {}: {e}", dir.display()))?;
     }
     // Loads the DLL and checks its version; the environment is built by
     // `asr::environment`.
@@ -335,7 +335,7 @@ fn ensure(bundle: &Bundle) -> Result<()> {
     }
     let parent = target.parent().expect("under the runtime root");
     let cache = parent.join(format!("{}.downloads", bundle.folder));
-    std::fs::create_dir_all(&cache).with_context(|| format!("impossible de créer {}", cache.display()))?;
+    std::fs::create_dir_all(&cache).with_context(|| format!("cannot create {}", cache.display()))?;
     let total: u64 = bundle.archives.iter().map(|a| a.size).sum();
     tracing::info!(
         stack = ?bundle.stack,
@@ -351,7 +351,7 @@ fn ensure(bundle: &Bundle) -> Result<()> {
             continue;
         }
         download(archive, &path, index + 1, count)
-            .with_context(|| format!("{} n'a pas pu être téléchargé", archive.name()))?;
+            .with_context(|| format!("{} could not be downloaded", archive.name()))?;
     }
 
     let partial = parent.join(format!("{}.partial", bundle.folder));
@@ -359,14 +359,14 @@ fn ensure(bundle: &Bundle) -> Result<()> {
     std::fs::create_dir_all(&partial)?;
     for archive in bundle.archives {
         unpack(&cache.join(archive.name()), archive.prefix, &partial)
-            .with_context(|| format!("{} n'a pas pu être décompressé", archive.name()))?;
+            .with_context(|| format!("{} could not be unpacked", archive.name()))?;
     }
     if !partial.join(DYLIB).is_file() {
-        bail!("les paquets ne contiennent pas {DYLIB}");
+        bail!("the packages do not contain {DYLIB}");
     }
     let _ = std::fs::remove_dir_all(&target);
     std::fs::rename(&partial, &target)
-        .with_context(|| format!("{} n'a pas pu devenir {}", partial.display(), target.display()))?;
+        .with_context(|| format!("{} could not become {}", partial.display(), target.display()))?;
     let _ = std::fs::remove_dir_all(&cache);
     Ok(())
 }
@@ -415,7 +415,7 @@ pub(crate) fn download(archive: &Archive, path: &Path, index: usize, count: usiz
     out.flush()?;
     drop(out);
     if received != archive.size {
-        bail!("{received} octets reçus sur {}", archive.size);
+        bail!("{received} bytes received of {}", archive.size);
     }
     let digest = hex(&hasher.finalize());
     if digest != archive.sha256 {

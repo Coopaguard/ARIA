@@ -232,10 +232,10 @@ impl Player {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
-            .ok_or_else(|| anyhow!("aucune sortie audio : rien pour parler"))?;
+            .ok_or_else(|| anyhow!("no audio output: nothing to speak with"))?;
         let supported = device
             .default_output_config()
-            .map_err(|e| anyhow!("impossible de lire la configuration de sortie : {e}"))?;
+            .map_err(|e| anyhow!("cannot read the output configuration: {e}"))?;
         let output_rate = supported.sample_rate();
         let format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();
@@ -245,11 +245,11 @@ impl Player {
             cpal::SampleFormat::F32 => stream::<f32>(&device, config, Arc::clone(&shared)),
             cpal::SampleFormat::I16 => stream::<i16>(&device, config, Arc::clone(&shared)),
             cpal::SampleFormat::U16 => stream::<u16>(&device, config, Arc::clone(&shared)),
-            other => return Err(anyhow!("format de sortie non géré : {other}")),
+            other => return Err(anyhow!("output format not handled: {other}")),
         }?;
         stream
             .play()
-            .map_err(|e| anyhow!("impossible de démarrer la sortie : {e}"))?;
+            .map_err(|e| anyhow!("cannot start the output: {e}"))?;
 
         tracing::info!("voix {} — sortie à {output_rate} Hz", voice.name());
         Ok(Self {
@@ -628,7 +628,7 @@ where
             |error| tracing::error!("le flux de sortie a lâché : {error}"),
             None,
         )
-        .map_err(|e| anyhow!("impossible d'ouvrir la sortie : {e}"))
+        .map_err(|e| anyhow!("cannot open the output: {e}"))
 }
 
 /// Linear interpolation between two rates.

@@ -78,7 +78,7 @@ impl Weight {
         let parent = self
             .local
             .parent()
-            .with_context(|| format!("{} n'a pas de dossier parent", self.local.display()))?;
+            .with_context(|| format!("{} has no parent folder", self.local.display()))?;
         Ok(parent.join(STAGING))
     }
 }
@@ -209,7 +209,7 @@ pub fn ensure_weights(
     for (index, weight) in wanted.iter().enumerate() {
         announce(weight, index + 1, total);
         fetch(&client, weight, index + 1, total)
-            .with_context(|| format!("{}/{} n'a pas pu être téléchargé", weight.repo, weight.remote))?;
+            .with_context(|| format!("{}/{} could not be downloaded", weight.repo, weight.remote))?;
     }
     tracing::info!("{total} fichier(s) de modèle téléchargé(s)");
     Ok(total)
@@ -223,7 +223,7 @@ fn fetch(client: &hf_hub::HFClientSync, weight: &Weight, index: usize, count: us
         .with_context(|| format!("{} : owner/name attendu", weight.repo))?;
     let staging = weight.staging()?;
     std::fs::create_dir_all(&staging)
-        .with_context(|| format!("impossible de créer {}", staging.display()))?;
+        .with_context(|| format!("cannot create {}", staging.display()))?;
 
     tracing::info!(
         "{} → {} (dans {})",
@@ -247,11 +247,11 @@ fn fetch(client: &hf_hub::HFClientSync, weight: &Weight, index: usize, count: us
 
     if let Some(parent) = weight.local.parent() {
         std::fs::create_dir_all(parent)
-            .with_context(|| format!("impossible de créer {}", parent.display()))?;
+            .with_context(|| format!("cannot create {}", parent.display()))?;
     }
     std::fs::rename(&downloaded, &weight.local).with_context(|| {
         format!(
-            "{} n'a pas pu être déplacé vers {}",
+            "{} could not be moved to {}",
             downloaded.display(),
             weight.local.display()
         )
@@ -350,7 +350,7 @@ fn tidy(staging: &Path) {
 /// one, or it falls back to the working directory.
 pub fn client_with_cache(cache: &Path) -> Result<hf_hub::HFClientSync> {
     std::fs::create_dir_all(cache)
-        .with_context(|| format!("impossible de créer {}", cache.display()))?;
+        .with_context(|| format!("cannot create {}", cache.display()))?;
     let mut builder = hf_hub::HFClient::builder().cache_dir(cache);
     if let Some(token) = token() {
         builder = builder.token(token);
@@ -409,13 +409,13 @@ fn token_file() -> Option<PathBuf> {
 /// a file people copy around.
 pub fn save_token(token: &str) -> Result<()> {
     let token = token.trim();
-    anyhow::ensure!(token.starts_with("hf_"), "un jeton Hugging Face commence par « hf_ »");
-    let path = token_file().context("dossier personnel introuvable")?;
+    anyhow::ensure!(token.starts_with("hf_"), "a Hugging Face token starts with « hf_ »");
+    let path = token_file().context("home folder not found")?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .with_context(|| format!("impossible de créer {}", parent.display()))?;
+            .with_context(|| format!("cannot create {}", parent.display()))?;
     }
-    std::fs::write(&path, token).with_context(|| format!("impossible d'écrire {}", path.display()))
+    std::fs::write(&path, token).with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// `~`, without pulling in a crate for it.

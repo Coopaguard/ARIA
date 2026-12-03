@@ -156,10 +156,7 @@ impl HooksInlet {
             Ok(ip) => (ip, None),
             Err(_) => (
                 local,
-                Some(format!(
-                    "adresse « {} » illisible : l'entrée des hooks reste sur 127.0.0.1",
-                    self.address.trim()
-                )),
+                Some(aria_core::tr!(fr: format!("adresse « {} » illisible : l'entrée des hooks reste sur 127.0.0.1", self.address.trim()), en: format!("address « {} » unreadable: the hooks inlet stays on 127.0.0.1", self.address.trim()))),
             ),
         }
     }

@@ -125,10 +125,10 @@ impl Secrets for Keyring {
             .and_then(|e| e.set_password(value))
             .map_err(|e| match e {
                 keyring::Error::NoDefaultStore => {
-                    "Aucun trousseau système n'est disponible : le secret n'est pas enregistré."
+                    aria_core::tr!(fr: "Aucun trousseau système n'est disponible : le secret n'est pas enregistré.", en: "No system keyring is available: the secret is not saved.")
                         .to_string()
                 }
-                other => format!("Le trousseau a refusé le secret : {other}"),
+                other => aria_core::tr!(fr: format!("Le trousseau a refusé le secret : {other}"), en: format!("The keyring refused the secret: {other}")),
             })
     }
 

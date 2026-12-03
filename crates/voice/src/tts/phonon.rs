@@ -149,13 +149,13 @@ fn french_files() -> Result<[PathBuf; 3]> {
     // The voice that speaks and the one being previewed may both ask.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().expect("never panicked through");
-    let dir = shipped_french().context("app/resources/phonon est incomplet")?;
+    let dir = shipped_french().context("app/resources/phonon is incomplete")?;
     let weights = french_weights();
     if !weights.is_file() {
         std::fs::create_dir_all(cache_dir())?;
         let _over = crate::models::Over;
         crate::runtime::download(&FRENCH_WEIGHTS, &weights, 1, 1)
-            .with_context(|| format!("{} ne descend pas", FRENCH_WEIGHTS.url))?;
+            .with_context(|| format!("{} does not download", FRENCH_WEIGHTS.url))?;
     }
     Ok([dir.join("config.json"), weights, dir.join("tokenizer.json")])
 }
@@ -328,13 +328,13 @@ fn gated_hint(repo: &str, file: &str, e: hf_hub::HFError) -> anyhow::Error {
     let gated = model(repo).is_some_and(|m| m.gated);
     if gated {
         anyhow!(
-            "{repo}/{file} ne descend pas : {e}\n\
-             Ce dépôt demande d'accepter sa licence à la main. Accepte-la sur \
-             huggingface.co/{repo} avec ton compte, puis mets ton jeton dans HF_TOKEN \
-             (ou lance `hf auth login` une fois).",
+            "{repo}/{file} does not download: {e}\n\
+             This repository asks for its licence to be accepted by hand. Accept it on \
+             huggingface.co/{repo} with your account, then put your token in HF_TOKEN \
+             (or run `hf auth login` once).",
         )
     } else {
-        anyhow!("{repo}/{file} ne descend pas : {e}")
+        anyhow!("{repo}/{file} does not download: {e}")
     }
 }
 
@@ -349,7 +349,7 @@ pub fn catalogue(language: &str) -> Result<Vec<Catalogued>> {
         None => fetch(&client()?, VOICES_REPO, VOICES_MANIFEST)?,
     };
     let text = std::fs::read_to_string(&manifest)
-        .with_context(|| format!("{} ne se lit pas", manifest.display()))?;
+        .with_context(|| format!("{} cannot be read", manifest.display()))?;
     let wanted = language.trim().to_lowercase();
     let mut voices: Vec<Catalogued> = text
         .lines()
@@ -442,7 +442,7 @@ impl PhononVoice {
     /// what puts it on the orb.
     pub fn open(setup: &Setup) -> Result<Self> {
         let chosen = resolve(&setup.model, &setup.language)
-            .ok_or_else(|| anyhow!("modèle Phonon inconnu : {}", setup.model))?;
+            .ok_or_else(|| anyhow!("unknown Phonon model: {}", setup.model))?;
         let client = client()?;
 
         let started = Instant::now();
@@ -460,7 +460,7 @@ impl PhononVoice {
             .tokenizer_file(&tokenizer)
             .device(device)
             .build()
-            .map_err(|e| anyhow!("le modèle Phonon ne charge pas : {e}"))
+            .map_err(|e| anyhow!("the Phonon model does not load: {e}"))
         };
         // On the card through Vulkan when the GPU switch is on (2026-12-01),
         // which any maker's driver provides. Measured on an RTX 5070: the
@@ -520,7 +520,7 @@ fn voice_file(
     };
     if wanted.is_empty() {
         let path = fetch(client, chosen.repo, "default-voice.safetensors")?;
-        return Ok((path, "la voix du modèle".to_string()));
+        return Ok((path, "the model's voice".to_string()));
     }
     // By `voice_id` and not by name: a name is what a person reads, an
     // identifier is what survives the catalogue being reordered or translated.
@@ -547,7 +547,7 @@ fn voice_file(
 fn register(synth: &mut Synth, path: &std::path::Path, name: &str) -> Result<()> {
     synth
         .add_voice_file("default", path)
-        .map_err(|e| anyhow!("la voix {name} ne charge pas : {e}"))
+        .map_err(|e| anyhow!("the voice {name} does not load: {e}"))
 }
 
 impl Voice for PhononVoice {
@@ -556,7 +556,7 @@ impl Voice for PhononVoice {
     }
 
     fn revoice(&self, voice: &str) -> Result<bool> {
-        let chosen = model(self.repo).ok_or_else(|| anyhow!("modèle Phonon inconnu"))?;
+        let chosen = model(self.repo).ok_or_else(|| anyhow!("unknown Phonon model"))?;
         let (path, name) = voice_file(&client()?, chosen, voice)?;
         // Taken only now, for one small file: a sentence being spoken holds
         // this lock, so the change lands between two sentences.
@@ -569,7 +569,7 @@ impl Voice for PhononVoice {
         let synth = self.synth.lock().expect("synth poisoned");
         let samples = synth
             .say(text)
-            .map_err(|e| anyhow!("la synthèse a échoué : {e}"))?;
+            .map_err(|e| anyhow!("synthesis failed: {e}"))?;
         Ok(Utterance {
             samples,
             sample_rate: synth.sample_rate(),
@@ -587,9 +587,9 @@ impl Voice for PhononVoice {
         let rate = synth.sample_rate();
         let stream = synth
             .stream(text)
-            .map_err(|e| anyhow!("le flux de synthèse n'a pas démarré : {e}"))?;
+            .map_err(|e| anyhow!("the synthesis stream did not start: {e}"))?;
         for chunk in stream {
-            let samples = chunk.map_err(|e| anyhow!("un morceau a échoué : {e}"))?;
+            let samples = chunk.map_err(|e| anyhow!("a chunk failed: {e}"))?;
             // Dropping the iterator here stops the worker threads, so an
             // interrupted sentence is abandoned rather than finished for
             // nobody — which is what `Player::say` relies on.
@@ -605,9 +605,9 @@ impl Voice for PhononVoice {
 /// A sentence this engine can be checked against without a model.
 pub fn describe(repo: &str) -> String {
     match model(repo) {
-        Some(m) if m.commercial => format!("{} — licence ouverte", m.repo),
-        Some(m) => format!("{} — CC-BY-NC, pas d'usage commercial", m.repo),
-        None => format!("{repo} — modèle inconnu"),
+        Some(m) if m.commercial => format!("{} — open licence", m.repo),
+        Some(m) => format!("{} — CC-BY-NC, no commercial use", m.repo),
+        None => format!("{repo} — unknown model"),
     }
 }
 
