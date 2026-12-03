@@ -33,6 +33,7 @@ import {
   hooksList,
 } from "../lib/bridge";
 import type { HookResult, HookRow, HookStatus } from "../lib/contract";
+import { lang, locale, tr } from "../lib/i18n";
 import { store } from "../lib/store";
 import SecretPrompt from "./SecretPrompt.vue";
 
@@ -105,14 +106,18 @@ onMounted(async () => {
 watch(() => store.hooksVersion, refresh);
 watch(() => store.webhookHanded, takeHanded);
 
-const STATUS: Record<HookStatus, string> = {
-  new: "à essayer",
-  active: "actif",
-  off: "coupé",
-  failing: "en échec",
-  modified: "modifié — suspendu",
-  broken: "illisible",
-};
+function status(s: HookStatus): string {
+  const texts: Record<HookStatus, [string, string]> = {
+    new: ["à essayer", "to try"],
+    active: ["actif", "active"],
+    off: ["coupé", "off"],
+    failing: ["en échec", "failing"],
+    modified: ["modifié — suspendu", "changed — suspended"],
+    broken: ["illisible", "unreadable"],
+  };
+  const [fr, en] = texts[s];
+  return tr({ fr, en });
+}
 
 /** Sorted so what needs the user comes first. */
 const sorted = computed(() => {
@@ -134,23 +139,36 @@ const sorted = computed(() => {
 
 function every(secs: number | null): string {
   if (!secs) return "";
-  if (secs % 86_400 === 0) return secs === 86_400 ? "tous les jours" : `tous les ${secs / 86_400} jours`;
-  if (secs % 3600 === 0) return secs === 3600 ? "toutes les heures" : `toutes les ${secs / 3600} h`;
-  if (secs % 60 === 0) return secs === 60 ? "toutes les minutes" : `toutes les ${secs / 60} min`;
-  return `toutes les ${secs} s`;
+  const en = lang.value === "en";
+  if (secs % 86_400 === 0) {
+    const n = secs / 86_400;
+    if (en) return n === 1 ? "every day" : `every ${n} days`;
+    return n === 1 ? "tous les jours" : `tous les ${n} jours`;
+  }
+  if (secs % 3600 === 0) {
+    const n = secs / 3600;
+    if (en) return n === 1 ? "every hour" : `every ${n} h`;
+    return n === 1 ? "toutes les heures" : `toutes les ${n} h`;
+  }
+  if (secs % 60 === 0) {
+    const n = secs / 60;
+    if (en) return n === 1 ? "every minute" : `every ${n} min`;
+    return n === 1 ? "toutes les minutes" : `toutes les ${n} min`;
+  }
+  return en ? `every ${secs} s` : `toutes les ${secs} s`;
 }
 
 function when(iso: string | null): string {
   if (!iso) return "—";
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "—";
-  const time = at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const time = at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   const today = new Date().toDateString() === at.toDateString();
-  return today ? time : `${at.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} ${time}`;
+  return today ? time : `${at.toLocaleDateString(locale(), { day: "numeric", month: "short" })} ${time}`;
 }
 
 function record(r: HookResult): string {
-  if (r.result === "nothing") return "rien de nouveau";
+  if (r.result === "nothing") return tr({ fr: "rien de nouveau", en: "nothing new" });
   if (r.result === "event") return r.say || r.why;
   return r.message;
 }
@@ -197,8 +215,11 @@ async function judge(row: HookRow, right: boolean) {
       ...outcome.value,
       [row.id]:
         next === "validated"
-          ? "Validé : il tourne seul désormais."
-          : "Essai arrêté. Dis à ARIA ce que tu attendais, elle corrigera le script.",
+          ? tr({ fr: "Validé : il tourne seul désormais.", en: "Approved: it now runs on its own." })
+          : tr({
+              fr: "Essai arrêté. Dis à ARIA ce que tu attendais, elle corrigera le script.",
+              en: "Trial stopped. Tell ARIA what you expected, she will fix the script.",
+            }),
     };
   } catch (e) {
     problem.value = String(e);
@@ -237,23 +258,22 @@ function triable(row: HookRow): boolean {
 <template>
   <div class="sec">
     <div class="muted small">
-      Des scripts qui surveillent pour toi et ne réveillent ARIA que s'il y a du nouveau. Demande-en un à
-      voix haute : « préviens-moi quand… ». Ils vivent dans <code>~/.aria/hooks</code>.
+      {{ tr({ fr: "Des scripts qui surveillent pour toi et ne réveillent ARIA que s'il y a du nouveau. Demande-en un à voix haute : « préviens-moi quand… ». Ils vivent dans", en: "Scripts that watch for you and wake ARIA only when there is news. Ask for one aloud: « tell me when… ». They live in" }) }}
+      <code>~/.aria/hooks</code>.
     </div>
 
     <div class="make">
-      <button class="mini add" v-if="!making" title="Nouveau webhook" @click="making = true">
-        <span class="plus">+</span> ajouter
+      <button class="mini add" v-if="!making" :title="tr({ fr: 'Nouveau webhook', en: 'New webhook' })" @click="making = true">
+        <span class="plus">+</span> {{ tr({ fr: "ajouter", en: "add" }) }}
       </button>
       <form v-else @submit.prevent="makeWebhook">
         <div class="note">
-          Pour un programme écrit hors d'ARIA (n8n, un script à toi) : un nom, et ARIA donne l'adresse et la clé
-          où il enverra ses nouvelles.
+          {{ tr({ fr: "Pour un programme écrit hors d'ARIA (n8n, un script à toi) : un nom, et ARIA donne l'adresse et la clé où il enverra ses nouvelles.", en: "For a program written outside ARIA (n8n, a script of yours): a name, and ARIA gives the address and the key it will send its news to." }) }}
         </div>
-        <input class="txt" v-model="title" maxlength="60" placeholder="Nom, par exemple Builds" autofocus />
+        <input class="txt" v-model="title" maxlength="60" :placeholder="tr({ fr: 'Nom, par exemple Builds', en: 'Name, for example Builds' })" autofocus />
         <div class="acts">
-          <button class="mini go" type="submit" :disabled="!title.trim()">créer</button>
-          <button class="mini" type="button" @click="making = false; title = ''">annuler</button>
+          <button class="mini go" type="submit" :disabled="!title.trim()">{{ tr({ fr: "créer", en: "create" }) }}</button>
+          <button class="mini" type="button" @click="making = false; title = ''">{{ tr({ fr: "annuler", en: "cancel" }) }}</button>
         </div>
       </form>
     </div>
@@ -261,7 +281,7 @@ function triable(row: HookRow): boolean {
     <SecretPrompt v-for="ask in store.secretAsks" :key="ask.id" :ask="ask" />
 
     <div class="err" v-if="problem">{{ problem }}</div>
-    <div class="muted" v-if="!rows.length">Aucun hook pour l'instant.</div>
+    <div class="muted" v-if="!rows.length">{{ tr({ fr: "Aucun hook pour l'instant.", en: "No hook yet." }) }}</div>
 
     <div
       v-for="row in sorted"
@@ -272,74 +292,79 @@ function triable(row: HookRow): boolean {
       <button class="head" @click="open = open === row.id ? null : row.id">
         <span class="t">{{ row.name }}</span>
         <span class="meta">
-          <span class="st">{{ STATUS[row.status] }}</span>
+          <span class="st">{{ status(row.status) }}</span>
           <span class="dot" v-if="row.every_secs">·</span>
           <span v-if="row.every_secs">{{ every(row.every_secs) }}</span>
           <span class="dot" v-if="row.kind === 'webhook'">·</span>
           <span v-if="row.kind === 'webhook'">webhook</span>
           <span class="dot" v-if="row.waiting">·</span>
-          <span class="wait" v-if="row.waiting">{{ row.waiting }} en attente</span>
+          <span class="wait" v-if="row.waiting">{{ row.waiting }} {{ tr({ fr: "en attente", en: "waiting" }) }}</span>
         </span>
       </button>
 
       <div class="why" v-if="row.kind === 'webhook' && !row.key">
-        Il attend une clé : crée-la ci-dessous, puis donne-la avec l'adresse au programme qui enverra ses
-        nouvelles.
+        {{ tr({ fr: "Il attend une clé : crée-la ci-dessous, puis donne-la avec l'adresse au programme qui enverra ses nouvelles.", en: "It waits for a key: create it below, then give it with the address to the program that will send its news." }) }}
       </div>
       <div class="why" v-else-if="row.kind === 'webhook' && row.status === 'new' && !row.awaiting">
-        Ses deux premiers envois sont son essai : affichés ici sans être dits, tu juges chacun.
+        {{ tr({ fr: "Ses deux premiers envois sont son essai : affichés ici sans être dits, tu juges chacun.", en: "Its first two posts are its trial: shown here without being spoken, you judge each." }) }}
       </div>
       <div class="why" v-else-if="row.status === 'modified'">
-        Son script a changé depuis que tu l'as validé : il ne tourne plus. Essaie-le : deux passages, et tu
-        juges chacun.
+        {{ tr({ fr: "Son script a changé depuis que tu l'as validé : il ne tourne plus. Essaie-le : deux passages, et tu juges chacun.", en: "Its script changed since you approved it: it no longer runs. Try it: two runs, and you judge each." }) }}
       </div>
       <div class="why" v-else-if="row.status === 'failing'">
-        Coupé après trois échecs de suite. Le dernier est ci-dessous ; réactive-le une fois réglé.
+        {{ tr({ fr: "Coupé après trois échecs de suite. Le dernier est ci-dessous ; réactive-le une fois réglé.", en: "Turned off after three failures in a row. The last is below; turn it back on once fixed." }) }}
       </div>
       <div class="why" v-else-if="row.problem">{{ row.problem }}</div>
 
       <div class="body" v-if="open === row.id">
         <div class="line">
-          <span class="k">dernier passage</span><span>{{ when(row.last_run) }}</span>
+          <span class="k">{{ tr({ fr: "dernier passage", en: "last run" }) }}</span><span>{{ when(row.last_run) }}</span>
         </div>
         <div class="line" v-if="row.next_run">
-          <span class="k">prochain</span><span>{{ when(row.next_run) }}</span>
+          <span class="k">{{ tr({ fr: "prochain", en: "next" }) }}</span><span>{{ when(row.next_run) }}</span>
         </div>
 
         <template v-if="row.kind === 'webhook'">
           <div class="line">
-            <span class="k">adresse</span>
+            <span class="k">{{ tr({ fr: "adresse", en: "address" }) }}</span>
             <span class="mono" v-if="row.url">{{ row.url }}</span>
-            <span class="missing" v-else>l'entrée des hooks n'est pas ouverte</span>
-            <button class="mini inline" v-if="row.url" @click="copy(row.url)">copier</button>
+            <span class="missing" v-else>{{ tr({ fr: "l'entrée des hooks n'est pas ouverte", en: "the hooks inlet is not open" }) }}</span>
+            <button class="mini inline" v-if="row.url" @click="copy(row.url)">{{ tr({ fr: "copier", en: "copy" }) }}</button>
           </div>
           <div class="line">
-            <span class="k">clé</span>
-            <span :class="row.key ? 'stored' : 'missing'">{{ row.key ? "créée" : "aucune" }}</span>
-            <button class="mini inline" @click="makeKey(row)">{{ row.key ? "renouveler" : "créer" }}</button>
-            <button class="mini" v-if="row.key" @click="revokeKey(row)">révoquer</button>
+            <span class="k">{{ tr({ fr: "clé", en: "key" }) }}</span>
+            <span :class="row.key ? 'stored' : 'missing'">
+              {{ row.key ? tr({ fr: "créée", en: "created" }) : tr({ fr: "aucune", en: "none" }) }}
+            </span>
+            <button class="mini inline" @click="makeKey(row)">
+              {{ row.key ? tr({ fr: "renouveler", en: "renew" }) : tr({ fr: "créer", en: "create" }) }}
+            </button>
+            <button class="mini" v-if="row.key" @click="revokeKey(row)">{{ tr({ fr: "révoquer", en: "revoke" }) }}</button>
           </div>
           <div class="fresh" v-if="fresh && fresh.id === row.id">
             <div class="note">
-              À recopier maintenant dans l'autre programme, en-tête <code>Authorization: Bearer …</code> : elle ne
-              sera plus affichée.
+              {{ tr({ fr: "À recopier maintenant dans l'autre programme, en-tête", en: "Copy it now into the other program, header" }) }}
+              <code>Authorization: Bearer …</code>
+              {{ tr({ fr: ": elle ne sera plus affichée.", en: ": it will not be shown again." }) }}
             </div>
             <div class="line">
               <span class="mono key">{{ fresh.key }}</span>
-              <button class="mini inline" @click="copy(fresh.key)">{{ copied ? "copiée" : "copier" }}</button>
+              <button class="mini inline" @click="copy(fresh.key)">{{ copied ? tr({ fr: "copiée", en: "copied" }) : tr({ fr: "copier", en: "copy" }) }}</button>
             </div>
           </div>
         </template>
 
         <div class="line" v-for="key in row.secrets" :key="key.name">
           <span class="k">secret {{ key.name }}</span>
-          <span :class="key.stored ? 'stored' : 'missing'">{{ key.stored ? "enregistré" : "à saisir" }}</span>
+          <span :class="key.stored ? 'stored' : 'missing'">
+            {{ key.stored ? tr({ fr: "enregistré", en: "saved" }) : tr({ fr: "à saisir", en: "to enter" }) }}
+          </span>
           <button
             class="mini inline"
             :disabled="store.secretAsks.some((a) => a.hook === row.id && a.name === key.name)"
             @click="act(() => hookAskSecret(row.id, key.name))"
           >
-            {{ key.stored ? "remplacer" : "saisir" }}
+            {{ key.stored ? tr({ fr: "remplacer", en: "replace" }) : tr({ fr: "saisir", en: "enter" }) }}
           </button>
         </div>
 
@@ -352,17 +377,17 @@ function triable(row: HookRow): boolean {
 
         <div class="trial" v-if="row.awaiting">
           <div class="line">
-            <span class="k">essai {{ row.awaiting.number }}/2</span>
+            <span class="k">{{ tr({ fr: "essai", en: "trial" }) }} {{ row.awaiting.number }}/2</span>
             <span>{{ record(row.awaiting) }}</span>
           </div>
-          <div class="note">Est-ce le résultat attendu ?</div>
+          <div class="note">{{ tr({ fr: "Est-ce le résultat attendu ?", en: "Is this the result you expected?" }) }}</div>
           <div class="acts">
-            <button class="mini go" :disabled="running !== null" @click="judge(row, true)">c'est bon</button>
-            <button class="mini" :disabled="running !== null" @click="judge(row, false)">à corriger</button>
+            <button class="mini go" :disabled="running !== null" @click="judge(row, true)">{{ tr({ fr: "c'est bon", en: "it's right" }) }}</button>
+            <button class="mini" :disabled="running !== null" @click="judge(row, false)">{{ tr({ fr: "à corriger", en: "needs fixing" }) }}</button>
           </div>
         </div>
         <div class="trial" v-else-if="running === row.id">
-          <div class="note">Passage en cours…</div>
+          <div class="note">{{ tr({ fr: "Passage en cours…", en: "Running…" }) }}</div>
         </div>
         <div class="trial" v-else-if="outcome[row.id]">
           <div class="note">{{ outcome[row.id] }}</div>
@@ -375,7 +400,7 @@ function triable(row: HookRow): boolean {
             :disabled="running !== null"
             @click="step(row)"
           >
-            essayer
+            {{ tr({ fr: "essayer", en: "try" }) }}
           </button>
           <button
             class="mini"
@@ -383,20 +408,24 @@ function triable(row: HookRow): boolean {
             :disabled="running !== null"
             @click="runNow(row)"
           >
-            lancer maintenant
+            {{ tr({ fr: "lancer maintenant", en: "run now" }) }}
           </button>
           <button class="mini" v-if="row.status === 'active'" @click="act(() => hookSetEnabled(row.id, false))">
-            couper
+            {{ tr({ fr: "couper", en: "turn off" }) }}
           </button>
           <button
             class="mini"
             v-if="row.status === 'off' || row.status === 'failing'"
             @click="act(() => hookSetEnabled(row.id, true))"
           >
-            réactiver
+            {{ tr({ fr: "réactiver", en: "turn on" }) }}
           </button>
           <button class="mini danger" @click="remove(row)">
-            {{ deleting === row.id ? "confirmer la suppression" : "supprimer" }}
+            {{
+              deleting === row.id
+                ? tr({ fr: "confirmer la suppression", en: "confirm deletion" })
+                : tr({ fr: "supprimer", en: "delete" })
+            }}
           </button>
         </div>
       </div>

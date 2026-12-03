@@ -80,17 +80,15 @@ impl Client {
         let mut body = response.into_body();
         if !status.is_success() {
             let bytes = body.collect().await.map(|b| b.to_bytes()).unwrap_or_default();
-            bail!(
-                "llama-server a répondu {status} : {}",
-                String::from_utf8_lossy(&bytes).chars().take(400).collect::<String>()
-            );
+            let said = String::from_utf8_lossy(&bytes).chars().take(400).collect::<String>();
+            bail!("{}", crate::tr!(fr: format!("llama-server a répondu {status} : {said}"), en: format!("llama-server answered {status}: {said}")));
         }
 
         let mut completion = Completion::default();
         let mut calls: BTreeMap<u64, Call> = BTreeMap::new();
         let mut buffer = Vec::<u8>::new();
         while let Some(frame) = body.frame().await {
-            let frame = frame.context("le flux de llama-server s'est interrompu")?;
+            let frame = frame.context(crate::tr!(fr: "le flux de llama-server s'est interrompu", en: "llama-server's stream broke off"))?;
             let Some(data) = frame.data_ref() else {
                 continue;
             };
@@ -128,10 +126,8 @@ impl Client {
         let status = response.status();
         let bytes = response.into_body().collect().await?.to_bytes();
         if !status.is_success() {
-            bail!(
-                "llama-server a répondu {status} : {}",
-                String::from_utf8_lossy(&bytes).chars().take(400).collect::<String>()
-            );
+            let said = String::from_utf8_lossy(&bytes).chars().take(400).collect::<String>();
+            bail!("{}", crate::tr!(fr: format!("llama-server a répondu {status} : {said}"), en: format!("llama-server answered {status}: {said}")));
         }
         let value: Value = serde_json::from_slice(&bytes)?;
         Ok(value["choices"][0]["message"]["content"]
@@ -149,7 +145,7 @@ impl Client {
     ) -> Result<hyper::Response<hyper::body::Incoming>> {
         let stream = tokio::net::TcpStream::connect(&self.authority)
             .await
-            .with_context(|| format!("llama-server injoignable sur {}", self.authority))?;
+            .with_context(|| crate::tr!(fr: format!("llama-server injoignable sur {}", self.authority), en: format!("llama-server unreachable on {}", self.authority)))?;
         let (mut sender, connection) =
             hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
         tokio::spawn(async move {

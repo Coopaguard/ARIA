@@ -95,19 +95,18 @@ pub fn mapping() -> Vec<ProfileSupport> {
         }),
     };
     vec![
-        row(Profile::Plan, "prépare un plan avant d'agir"),
+        row(Profile::Plan, crate::tr!(fr: "prépare un plan avant d'agir", en: "prepares a plan before acting")),
         row(
             Profile::Strict,
-            "commandes, outils et écritures sont demandés, sauf les écritures \
-             dans un dossier de confiance d'Antigravity",
+            crate::tr!(fr: "commandes, outils et écritures sont demandés, sauf les écritures dans un dossier de confiance d'Antigravity", en: "commands, tools and writes are asked, except writes in an Antigravity trusted folder"),
         ),
         row(
             Profile::Normal,
-            "les écritures dans le dossier de travail passent ; les commandes sont demandées",
+            crate::tr!(fr: "les écritures dans le dossier de travail passent ; les commandes sont demandées", en: "writes in the working folder pass; commands are asked"),
         ),
         row(
             Profile::Autonomous,
-            "écritures et commandes sûres passent ; les actions irréversibles sont demandées",
+            crate::tr!(fr: "écritures et commandes sûres passent ; les actions irréversibles sont demandées", en: "writes and safe commands pass; irreversible actions are asked"),
         ),
     ]
 }
@@ -160,16 +159,14 @@ fn check(settings: &Path, workdir: &Path) -> Option<String> {
 /// Always said: `agy` cannot be limited to ARIA's tools (`agent::acp`). Its
 /// writes are named only when the post's folder is a trusted workspace.
 pub fn voice_warning(trusted: Option<&str>) -> String {
-    let mut said = String::from(
-        "Antigravity tient la conversation avec ses propres outils : il cherche sur le web \
-         et lit des fichiers sans demander",
-    );
+    let mut said = String::from(crate::tr!(fr: "Antigravity tient la conversation avec ses propres outils : il cherche sur le web et lit des fichiers sans demander", en: "Antigravity holds the conversation with its own tools: it searches the web and reads files without asking"));
     if let Some(trusted) = trusted {
-        said.push_str(&format!(
-            ", et y écrit sans demander, car « {trusted} » est un dossier de confiance"
+        said.push_str(&crate::tr!(
+            fr: format!(", et y écrit sans demander, car « {trusted} » est un dossier de confiance"),
+            en: format!(", and writes there without asking, because « {trusted} » is a trusted folder"),
         ));
     }
-    said.push_str(". ARIA refuse ses autres demandes.");
+    said.push_str(crate::tr!(fr: ". ARIA refuse ses autres demandes.", en: ". ARIA refuses its other requests."));
     said
 }
 
@@ -209,19 +206,19 @@ impl AgentProvider for Antigravity {
                 id: "gemini-3.8-flash-low".into(),
                 display_name: "Gemini 3.8 Flash".into(),
                 tier: ModelTier::Fast,
-                note: "Le plus rapide, réflexion courte.".into(),
+                note: crate::tr!(fr: "Le plus rapide, réflexion courte.", en: "The fastest, short thinking.").into(),
             },
             ModelChoice {
                 id: "gemini-4-hydrogen-medium".into(),
-                display_name: "Gemini 4 Hydrogen (moyen)".into(),
+                display_name: crate::tr!(fr: "Gemini 4 Hydrogen (moyen)", en: "Gemini 4 Hydrogen (medium)").into(),
                 tier: ModelTier::Standard,
-                note: "Le choix par défaut d'une tâche déléguée ordinaire.".into(),
+                note: crate::tr!(fr: "Le choix par défaut d'une tâche déléguée ordinaire.", en: "The default for an ordinary delegated task.").into(),
             },
             ModelChoice {
                 id: "gemini-4-hydrogen-high".into(),
-                display_name: "Gemini 4 Hydrogen (élevé)".into(),
+                display_name: crate::tr!(fr: "Gemini 4 Hydrogen (élevé)", en: "Gemini 4 Hydrogen (high)").into(),
                 tier: ModelTier::Expert,
-                note: "Pour du code et les analyses longues.".into(),
+                note: crate::tr!(fr: "Pour du code et les analyses longues.", en: "For code and long analyses.").into(),
             },
         ]
     }
@@ -238,15 +235,24 @@ impl AgentProvider for Antigravity {
                 match super::claude_code::parse_version(&text) {
                     Some(version) => Availability::Ready { version },
                     None => Availability::Missing {
-                        reason: format!("version illisible dans « {} »", text.trim()),
+                        reason: crate::tr!(
+                            fr: format!("version illisible dans « {} »", text.trim()),
+                            en: format!("unreadable version in « {} »", text.trim()),
+                        ),
                     },
                 }
             }
             Ok(output) => Availability::Missing {
-                reason: format!("`{} --version` a échoué : {}", self.command, output.status),
+                reason: crate::tr!(
+                    fr: format!("`{} --version` a échoué : {}", self.command, output.status),
+                    en: format!("`{} --version` failed: {}", self.command, output.status),
+                ),
             },
             Err(e) => Availability::Missing {
-                reason: format!("`{}` n'a pas pu être lancé : {e}", self.command),
+                reason: crate::tr!(
+                    fr: format!("`{}` n'a pas pu être lancé : {e}", self.command),
+                    en: format!("`{}` could not be started: {e}", self.command),
+                ),
             },
         }
     }

@@ -28,6 +28,7 @@ import {
   type PermissionRequest,
 } from "../lib/contract";
 import { answerPermission, stopSession } from "../lib/bridge";
+import { tr } from "../lib/i18n";
 import { liveSessions, pendingFor, store } from "../lib/store";
 
 /** Which requests have their detail expanded. */
@@ -79,7 +80,7 @@ async function deny(request: PermissionRequest) {
       </h2>
 
       <div v-if="liveSessions().length === 0" class="muted">
-        Aucune session. Demande une tâche.
+        {{ tr({ fr: "Aucune session. Demande une tâche.", en: "No session. Ask for a task." }) }}
       </div>
 
       <div
@@ -103,9 +104,15 @@ async function deny(request: PermissionRequest) {
              own `--max-turns` and `--max-budget-usd` are the hard ceilings.
              This is the only way one is killed, and a hand has to do it. -->
         <div v-if="session.state === 'unresponsive'" class="quiet">
-          <span>Sans réponse depuis trois minutes. Une compilation longue en
-            produit autant — elle n'est pas arrêtée toute seule.</span>
-          <button class="stop" @click="stopSession(session.id)">arrêter</button>
+          <span>{{
+            tr({
+              fr: "Sans réponse depuis trois minutes. Une compilation longue en produit autant — elle n'est pas arrêtée toute seule.",
+              en: "No answer for three minutes. A long compile does the same — it is not stopped on its own.",
+            })
+          }}</span>
+          <button class="stop" @click="stopSession(session.id)">
+            {{ tr({ fr: "arrêter", en: "stop" }) }}
+          </button>
         </div>
 
         <div v-if="session.message" class="out">{{ session.message }}</div>
@@ -119,37 +126,41 @@ async function deny(request: PermissionRequest) {
           :class="{ open: expanded.has(request.id) }"
         >
           <div class="h">
-            autorisation · risque
+            {{ tr({ fr: "autorisation · risque", en: "permission · risk" }) }}
             <span :data-r="request.risk">{{ RISK_LABEL[request.risk] }}</span>
           </div>
           <div class="w">{{ request.detail }}</div>
 
           <div class="r">
-            <button class="ok" @click="allow(request)">autoriser</button>
-            <button class="no" @click="deny(request)">refuser</button>
-            <button class="det" @click="toggleDetail(request.id)">détail</button>
+            <button class="ok" @click="allow(request)">{{ tr({ fr: "autoriser", en: "allow" }) }}</button>
+            <button class="no" @click="deny(request)">{{ tr({ fr: "refuser", en: "refuse" }) }}</button>
+            <button class="det" @click="toggleDetail(request.id)">
+              {{ tr({ fr: "détail", en: "detail" }) }}
+            </button>
           </div>
 
           <!-- High risk is never approved in one click from a list: "always"
                is withheld, so a blanket rule needs a deliberate gesture. -->
           <div v-if="request.risk !== 'high'" class="r">
             <button class="always" @click="allowAlways(request)">
-              toujours, dans ce périmètre
+              {{ tr({ fr: "toujours, dans ce périmètre", en: "always, within this scope" }) }}
             </button>
           </div>
 
           <div class="more">
-            <div><b>outil</b> {{ request.tool }}</div>
-            <div v-if="request.command"><b>commande</b> {{ request.command }}</div>
+            <div><b>{{ tr({ fr: "outil", en: "tool" }) }}</b> {{ request.tool }}</div>
+            <div v-if="request.command">
+              <b>{{ tr({ fr: "commande", en: "command" }) }}</b> {{ request.command }}
+            </div>
           </div>
         </div>
       </div>
     </div>
 
     <div class="sec">
-      <h2>activité</h2>
+      <h2>{{ tr({ fr: "activité", en: "activity" }) }}</h2>
       <div v-if="store.sessions.every((s) => s.steps.length === 0)" class="muted">
-        Les étapes de l'agent s'affichent ici.
+        {{ tr({ fr: "Les étapes de l'agent s'affichent ici.", en: "The agent's steps show here." }) }}
       </div>
       <template v-for="session in store.sessions" :key="`steps-${session.id}`">
         <div

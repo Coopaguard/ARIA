@@ -77,13 +77,22 @@ impl AgentSession for EchoSession {
 async fn answer(events: &mpsc::Sender<ProviderEvent>, text: &str) {
     let said = text.trim();
     let _ = events
-        .send(ProviderEvent::TextDelta(format!("J'ai entendu : {said}")))
+        .send(ProviderEvent::TextDelta(crate::tr!(
+            fr: format!("J'ai entendu : {said}"),
+            en: format!("I heard: {said}"),
+        )))
         .await;
     let _ = events
         .send(ProviderEvent::Finished {
-            summary: format!(
-                "J'ai entendu : {said}\n\n{} Je ne sais que répéter : {said}",
-                crate::agent::delegation::SPOKEN_MARKER
+            summary: crate::tr!(
+                fr: format!(
+                    "J'ai entendu : {said}\n\n{} Je ne sais que répéter : {said}",
+                    crate::agent::delegation::SPOKEN_MARKER
+                ),
+                en: format!(
+                    "I heard: {said}\n\n{} All I can do is repeat: {said}",
+                    crate::agent::delegation::SPOKEN_MARKER
+                ),
             ),
             usage: Usage::default(),
         })
@@ -97,7 +106,7 @@ impl AgentProvider for Echo {
     }
 
     fn display_name(&self) -> &'static str {
-        "Écho (démonstration)"
+        crate::tr!(fr: "Écho (démonstration)", en: "Echo (demonstration)")
     }
 
     /// Two of four, and the holes are the point.
@@ -111,7 +120,7 @@ impl AgentProvider for Echo {
                 profile: Profile::Plan,
                 native: Some(NativeMode {
                     name: "plan".into(),
-                    explanation: "répète la demande sans rien faire".into(),
+                    explanation: crate::tr!(fr: "répète la demande sans rien faire", en: "repeats the request without doing anything").into(),
                 }),
             },
             ProfileSupport {
@@ -126,7 +135,7 @@ impl AgentProvider for Echo {
                 profile: Profile::Autonomous,
                 native: Some(NativeMode {
                     name: "auto".into(),
-                    explanation: "répète la demande, et rien d'autre".into(),
+                    explanation: crate::tr!(fr: "répète la demande, et rien d'autre", en: "repeats the request, and nothing else").into(),
                 }),
             },
         ]
@@ -146,7 +155,7 @@ impl AgentProvider for Echo {
     /// Always ready. There is no binary to find.
     async fn availability(&self) -> Availability {
         Availability::Ready {
-            version: "démonstration".into(),
+            version: crate::tr!(fr: "démonstration", en: "demonstration").into(),
         }
     }
 
@@ -162,13 +171,13 @@ impl AgentProvider for Echo {
         // settings screen is telling the user the same thing in French.
         match &spec.policy {
             Some(policy) => tracing::info!(
-                permis = policy.allow.len(),
-                refuses = policy.deny.len(),
-                inconnu_permis = policy.allow_unknown,
-                "écho lancé sous une politique figée"
+                allowed = policy.allow.len(),
+                denied = policy.deny.len(),
+                unknown_allowed = policy.allow_unknown,
+                "echo launched under a frozen policy"
             ),
             None => tracing::warn!(
-                "écho lancé sans politique : le superviseur a cru que ce moteur savait demander"
+                "echo launched without a policy: the supervisor believed this engine could ask"
             ),
         }
 

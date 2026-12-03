@@ -108,7 +108,7 @@ impl Attachment {
             .unwrap_or_else(|| path.display().to_string());
         let meta = std::fs::metadata(path).map_err(|e| format!("« {name} » : {e}"))?;
         if !meta.is_file() {
-            return Err(format!("« {name} » n'est pas un fichier."));
+            return Err(crate::tr!(fr: format!("« {name} » n'est pas un fichier."), en: format!("« {name} » is not a file.")));
         }
         let size = meta.len();
         let extension = path
@@ -209,24 +209,24 @@ pub fn prose(attached: &[Attachment], media: Media) -> String {
         out.push_str("\n\n");
         match (&file.body, media) {
             (Body::Text(text), _) => {
-                out.push_str(&format!("Pièce jointe « {} » :\n```\n{text}\n```", file.name));
+                out.push_str(&format!("Attachment « {} »:\n```\n{text}\n```", file.name));
             }
             (Body::Image { .. }, Media::Blocks) => {
-                out.push_str(&format!("Pièce jointe « {} » : l'image suit.", file.name));
+                out.push_str(&format!("Attachment « {} »: the image follows.", file.name));
             }
             (Body::Pdf { .. }, Media::Blocks) => {
-                out.push_str(&format!("Pièce jointe « {} » : le document suit.", file.name));
+                out.push_str(&format!("Attachment « {} »: the document follows.", file.name));
             }
             _ => match &file.path {
                 Some(path) => out.push_str(&format!(
-                    "Pièce jointe « {} » ({}), à {} : tu ne peux pas l'ouvrir. \
-                     S'il faut s'en servir, confie-le à une session avec ce chemin.",
+                    "Attachment « {} » ({}), at {}: you cannot open it. \
+                     If it is needed, hand it to a session with this path.",
                     file.name,
                     weight(file.size),
                     path.display()
                 )),
                 None => out.push_str(&format!(
-                    "Pièce jointe « {} » : ton moteur ne reçoit pas les images.",
+                    "Attachment « {} »: your engine does not receive images.",
                     file.name
                 )),
             },
@@ -259,7 +259,7 @@ pub fn names(attached: &[Attachment]) -> String {
         return String::new();
     }
     let names: Vec<&str> = attached.iter().map(|f| f.name.as_str()).collect();
-    format!("\n(pièces jointes : {})", names.join(", "))
+    format!("\n(attachments: {})", names.join(", "))
 }
 
 fn weight(size: u64) -> String {
@@ -367,9 +367,9 @@ mod tests {
         let all = [text, image, pdf, binary];
         let cli = prose(&all, Media::Blocks);
         assert!(cli.contains("```\nbonjour\n```"), "{cli}");
-        assert!(cli.contains("« photo.PNG » : l'image suit"), "{cli}");
+        assert!(cli.contains("« photo.PNG »: the image follows"), "{cli}");
         assert!(cli.contains("rapport.docx"), "{cli}");
-        assert!(cli.contains("confie-le à une session"), "{cli}");
+        assert!(cli.contains("hand it to a session"), "{cli}");
         assert_eq!(blocks(&all).len(), 2);
 
         // An engine that reads text only is given the image's path instead.

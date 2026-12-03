@@ -164,17 +164,16 @@ pub struct LocalConfig {
 /// in the order a model reads precedence. Not sent to the CLI, whose prompt is
 /// under a byte budget and behaves.
 pub const LOCAL_RULES: &str = "\
-Précisions qui priment sur les règles ci-dessus :
-- « N'invente jamais » vaut pour les faits et les résultats. Une blague, une \
-histoire, un poème, une idée : invente-les volontiers, c'est ce qu'on te demande.
-- Pour une blague, une histoire ou un poème, tu peux dépasser deux phrases : \
-jusqu'à huit phrases courtes, sans titre ni liste.
-- Ne refuse jamais sèchement. Si tu ne peux pas ou ne sais pas faire quelque \
-chose toi-même, appelle delegate_task avec la demande telle \
-quelle dans task. Dire que tu n'as pas accès ou que tu ne peux pas est interdit \
-quand delegate_task existe.
-- N'annonce jamais une tâche (« je vais regarder », « je vais faire un topo ») : \
-appelle delegate_task, c'est l'appel qui la lance, pas ta phrase.";
+Clarifications that override the rules above:
+- \"Never invent\" is about facts and results. A joke, a story, a poem, an idea: \
+invent them gladly, that is what you are asked for.
+- For a joke, a story or a poem you may go past two sentences: up to eight short \
+sentences, with no title and no list.
+- Never refuse flatly. If you cannot or do not know how to do something yourself, \
+call delegate_task with the request as it is in task. Saying you have no access or \
+cannot do it is forbidden while delegate_task exists.
+- Never announce a task (\"I'll have a look\", \"I'll put a summary together\"): \
+call delegate_task, the call is what launches it, not your sentence.";
 
 impl LocalConfig {
     /// The system prompt: the shipped rules, what a local model is told on top
@@ -186,9 +185,7 @@ impl LocalConfig {
         prompt.push_str(LOCAL_RULES);
         let persona = self.persona.trim();
         if !persona.is_empty() {
-            prompt.push_str(
-                "\n\nConsignes de ton utilisateur (elles ne lèvent aucune règle ci-dessus) :\n",
-            );
+            prompt.push_str(super::session::PERSONA_HEADING);
             prompt.push_str(persona);
         }
         if let Some(file) = &self.instructions_file {
@@ -245,8 +242,8 @@ mod tests {
             log_file: None,
         };
         let prompt = config.system_prompt();
-        let shared = prompt.find("Règles absolues").expect("shared rules");
-        let local = prompt.find("Ne refuse jamais").expect("local rules");
+        let shared = prompt.find("Absolute rules").expect("shared rules");
+        let local = prompt.find("Never refuse flatly").expect("local rules");
         let persona = prompt.find("Tutoie-moi.").expect("persona");
         assert!(shared < local && local < persona, "{prompt}");
         assert_eq!(prompt.matches("Tutoie-moi.").count(), 1, "the persona once");

@@ -129,8 +129,8 @@ pub async fn serve_events(core: Arc<Core>, token: SessionToken) -> anyhow::Resul
 pub fn bind_events() -> anyhow::Result<std::net::TcpListener> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], EVENTS_PORT));
     let listener = std::net::TcpListener::bind(addr)
-        .with_context(|| format!("le port {EVENTS_PORT} est pris — ARIA tourne déjà ?"))?;
-    tracing::info!("flux d'événements sur ws://{addr}/events");
+        .with_context(|| crate::tr!(fr: format!("le port {EVENTS_PORT} est pris — ARIA tourne déjà ?"), en: format!("port {EVENTS_PORT} is taken — is ARIA already running?")))?;
+    tracing::info!("event stream on ws://{addr}/events");
     Ok(listener)
 }
 
@@ -271,7 +271,7 @@ async fn authorise_session(
 ) -> Response {
     let presented = request.uri().query().and_then(crate::mcp::token_in);
     if presented.and_then(|token| routes.resolve(token)).is_none() {
-        tracing::warn!("un appel sans jeton de session valide sur {MEMORY_PATH}");
+        tracing::warn!("a call without a valid session token on {MEMORY_PATH}");
         return (StatusCode::UNAUTHORIZED, "no").into_response();
     }
     next.run(request).await
@@ -288,7 +288,7 @@ async fn authorise_either(
     let known = presented
         .is_some_and(|token| token == agent.as_str() || routes.resolve(token).is_some());
     if !known {
-        tracing::warn!("un appel sans jeton valide sur {SCREEN_PATH}");
+        tracing::warn!("a call without a valid token on {SCREEN_PATH}");
         return (StatusCode::UNAUTHORIZED, "no").into_response();
     }
     next.run(request).await
@@ -305,7 +305,7 @@ async fn authorise(
         // No detail in the body, and said at `warn`: on this endpoint an
         // unauthorised caller is a local process trying to start work on the
         // machine, which is worth seeing in a log.
-        tracing::warn!("un appel sans jeton valide sur {AGENT_PATH}");
+        tracing::warn!("a call without a valid token on {AGENT_PATH}");
         return (StatusCode::UNAUTHORIZED, "no").into_response();
     }
     next.run(request).await
@@ -422,13 +422,13 @@ async fn upgrade(
         // need to be able to tell a refused window from one that never
         // knocked — those look identical on screen and cost an evening once.
         tracing::warn!(
-            "jeton refusé sur /events ({} caractères présentés)",
+            "token refused on /events ({} characters presented)",
             params.token.len()
         );
         return (StatusCode::UNAUTHORIZED, "no").into_response();
     }
     let since = params.since;
-    tracing::info!("une fenêtre s'abonne au flux depuis {since}");
+    tracing::info!("a window subscribes to the stream from {since}");
     ws.on_upgrade(move |socket| stream(socket, server.core, since))
 }
 

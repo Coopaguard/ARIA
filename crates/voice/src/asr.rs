@@ -99,9 +99,9 @@ pub fn load(dir: &Path) -> Result<ParakeetTDT> {
             let builder = builder.with_intra_op_spinning(false)?;
             if on_card { crate::runtime::register(builder, stack) } else { Ok(builder) }
         });
-    let mut device = "le processeur".to_string();
+    let mut device = "the processor".to_string();
     if on_card {
-        device = format!("la carte graphique ({stack:?})");
+        device = format!("the graphics card ({stack:?})");
     }
     let started = std::time::Instant::now();
     let model = match ParakeetTDT::from_pretrained(dir, Some(config)) {
@@ -110,8 +110,8 @@ pub fn load(dir: &Path) -> Result<ParakeetTDT> {
         // nodes it cannot run to the CPU: OpenVINO did, on 2026-11-27, and the
         // ear was gone. Slower beats deaf.
         Err(e) if on_card => {
-            tracing::warn!("{device} refuse Parakeet, il est chargé sur le processeur : {e}");
-            device = "le processeur, la carte l'ayant refusé".to_string();
+            tracing::warn!("{device} refuses Parakeet, it is loaded on the processor: {e}");
+            device = "the processor, the card having refused it".to_string();
             let cpu = ExecutionConfig::new()
                 .with_environment(environment()?)
                 .with_execution_provider(ExecutionProvider::Cpu)
@@ -121,7 +121,7 @@ pub fn load(dir: &Path) -> Result<ParakeetTDT> {
         }
         Err(e) => return Err(anyhow!("loading the model failed: {e}")),
     };
-    tracing::info!(gpu, ms = started.elapsed().as_millis(), "Parakeet chargé sur {device}");
+    tracing::info!(gpu, ms = started.elapsed().as_millis(), "Parakeet loaded on {device}");
     Ok(model)
 }
 

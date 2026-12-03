@@ -176,9 +176,34 @@ pub fn set_config(
     ipc: State<'_, Ipc>,
     current: State<'_, Mutex<Config>>,
     voice: State<'_, crate::voice::speaking::Retuner>,
-    config: Config,
+    mut config: Config,
 ) -> Result<(), String> {
     let previous = current.lock().unwrap().clone();
+
+    // A change of language reloads everything that speaks or is spoken to
+    // (asked for on 2026-12-02): the voice below, the main agent and the
+    // session kept ready further down, and the instruction files the user
+    // never touched. The ear needs nothing: Parakeet v3 takes no language and
+    // finds it itself, and its word lists hold every language at once.
+    config.voice.language = config.lang().tag().into();
+    let language_changed = config.lang() != previous.lang();
+    if language_changed {
+        aria_core::lang::set(config.lang());
+        tracing::info!(language = config.lang().tag(), "ARIA's language changed");
+        // A voice of the former language, unless one was chosen with the new
+        // language: each engine falls back on the language's own default.
+        if config.voice.phonon == previous.voice.phonon {
+            config.voice.phonon = Default::default();
+        }
+        if config.voice.kyutai.voice == previous.voice.kyutai.voice {
+            config.voice.kyutai.voice.clear();
+        }
+        crate::instructions::attach(&app, &ipc.core);
+        // Both windows redraw in the new language (`ui/src/lib/i18n.ts`).
+        use tauri::Emitter;
+        let _ = app.emit("language", config.lang().tag());
+        crate::shell::relabel_tray(&app);
+    }
 
     // The voice takes effect at the next sentence (decision 123). It used to
     // wait for the next start-up, and « écouter » playing the new voice while
@@ -203,10 +228,10 @@ pub fn set_config(
     // a conversation can outlive the swap. The voice post cannot do that: its
     // process is already running with its model, its prompt and its tools, so
     // its engine is read at start-up and the screen says so on the row itself.
-    if config.delegation != previous.delegation {
+    if config.delegation != previous.delegation || language_changed {
         tracing::info!(
-            moteur = %config.delegation.engine,
-            "moteur des tâches déléguées remplacé"
+            engine = %config.delegation.engine,
+            "delegated tasks' engine replaced"
         );
         use tauri::Manager;
         crate::engines::attach(
@@ -236,7 +261,8 @@ pub fn set_config(
     // And when the deep search moves: its tool is in or out of the agent's
     // list, which is fixed at launch. The thread is replayed into the new one.
     // The model too: the process was launched with it (asked for on 2026-12-02).
-    let restart_agent = config.agent.engine != previous.agent.engine
+    let restart_agent = language_changed
+        || config.agent.engine != previous.agent.engine
         || config.agent.model != previous.agent.model
         || config.memory.deep_search != previous.memory.deep_search
         || (local && (config.agent.local != previous.agent.local || config.gpu != previous.gpu));
@@ -262,15 +288,12 @@ pub fn set_config(
         // rather than roll back: reverting a change the user just made and
         // watched take effect is more confusing than telling them it will not
         // survive a restart.
-        return Err(format!(
-            "réglages appliqués, mais non enregistrés dans {} : {e}",
-            path.display()
-        ));
+        return Err(aria_core::tr!(fr: format!("réglages appliqués, mais non enregistrés dans {} : {e}", path.display()), en: format!("settings applied, but not saved in {}: {e}", path.display())));
     }
     *current.lock().unwrap() = config;
     // After the settings are stored: `pilot::start` reads them back.
     if restart_agent {
-        tracing::info!("moteur de l'agent principal remplacé : rechargement");
+        tracing::info!("main agent's engine replaced: reloading");
         let core = Arc::clone(&ipc.core);
         tauri::async_runtime::spawn(crate::pilot::restart(app, core));
     }
@@ -435,8 +458,13 @@ pub fn set_listening(ipc: State<'_, Ipc>, everything: bool) -> Result<AudioMode,
 }
 
 /// What a preview says. Long enough to judge a voice, short enough to sit
-/// through twenty-seven times.
-const PREVIEW: &str = "Bonjour, je suis Aria. Voici à quoi je ressemble.";
+/// through twenty-seven times. In the language the voice is tried for.
+fn preview(lang: aria_core::lang::Lang) -> &'static str {
+    match lang {
+        aria_core::lang::Lang::Fr => "Bonjour, je suis Aria. Voici à quoi je ressemble.",
+        aria_core::lang::Lang::En => "Hello, I'm Aria. This is what I sound like.",
+    }
+}
 
 /// Say one sentence with a voice, to hear it before choosing it.
 ///
@@ -471,7 +499,7 @@ pub async fn try_voice(
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let voice = candidate(engine, &id, &language, &model, quantize)?;
         let player = Player::open(voice).map_err(|e| format!("{e:#}"))?;
-        player.say(PREVIEW).map_err(|e| format!("{e:#}"))?;
+        player.say(preview(aria_core::lang::Lang::from_tag_or_default(&language))).map_err(|e| format!("{e:#}"))?;
         while player.state() == Playing::Speaking {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
@@ -647,12 +675,9 @@ pub async fn prepare_kyutai(
 
     match opened.map_err(|e| e.to_string())? {
         Ok(()) if had => {
-            Ok("Le modèle était déjà là. Il est en mémoire : les voix sont écoutables.".into())
+            Ok(aria_core::tr!(fr: "Le modèle était déjà là. Il est en mémoire : les voix sont écoutables.", en: "The model was already there. It is in memory: the voices can be heard.").into())
         }
-        Ok(()) => Ok(format!(
-            "Modèle téléchargé dans {} et chargé. Les voix sont écoutables.",
-            kyutai::cache_dir().display()
-        )),
+        Ok(()) => Ok(aria_core::tr!(fr: format!("Modèle téléchargé dans {} et chargé. Les voix sont écoutables.", kyutai::cache_dir().display()), en: format!("Model downloaded to {} and loaded. The voices can be heard.", kyutai::cache_dir().display()))),
         Err(e) => Err(format!("{e:#}")),
     }
 }
@@ -762,11 +787,8 @@ pub async fn prepare_phonon(
     core.finished_load(Load::Voice);
 
     match outcome.map_err(|e| e.to_string())? {
-        Ok(()) if had => Ok("Le modèle était déjà là, et il charge correctement.".into()),
-        Ok(()) => Ok(format!(
-            "Modèle téléchargé dans {} et chargé.",
-            phonon::cache_dir().display()
-        )),
+        Ok(()) if had => Ok(aria_core::tr!(fr: "Le modèle était déjà là, et il charge correctement.", en: "The model was already there, and it loads correctly.").into()),
+        Ok(()) => Ok(aria_core::tr!(fr: format!("Modèle téléchargé dans {} et chargé.", phonon::cache_dir().display()), en: format!("Model downloaded to {} and loaded.", phonon::cache_dir().display()))),
         Err(e) => Err(format!("{e:#}")),
     }
 }
@@ -1340,16 +1362,16 @@ const SCENARIO_TILE: &str = r#"<p class="label">Lyon &middot; donn&eacute;es de 
 #[tauri::command]
 pub fn tile_call(tool: String, _arguments: serde_json::Value) -> Result<serde_json::Value, String> {
     if !aria_core::tiles::may_call_from_tile(&tool) {
-        tracing::warn!("une tuile a tenté d'appeler {tool} — refusé");
+        tracing::warn!("a tile tried to call {tool} — refused");
         return Err(format!(
-            "L'outil {tool} ne porte pas la visibilité « app » : une tuile ne peut pas l'appeler."
+            "The tool {tool} does not carry the « app » visibility: a tile cannot call it."
         ));
     }
     // Unreachable while the door is closed. Left as an explicit refusal rather
     // than `unreachable!()`: the day a tool carries `app` visibility, this is
     // the line that has to be written, and a panic here would be a tile
     // crashing the application.
-    Err("Aucun outil n'est encore exécutable depuis une tuile.".into())
+    Err("No tool can be run from a tile yet.".into())
 }
 
 /// The window closed a tile.
@@ -1362,7 +1384,7 @@ pub fn tile_call(tool: String, _arguments: serde_json::Value) -> Result<serde_js
 pub fn close_tile(ipc: State<'_, Ipc>, uri: String) -> bool {
     let gone = ipc.core.tiles().remove(&uri);
     if gone {
-        tracing::debug!("tuile fermée : {uri}");
+        tracing::debug!("tile closed: {uri}");
     }
     gone
 }
@@ -1396,13 +1418,15 @@ pub fn close_tile(ipc: State<'_, Ipc>, uri: String) -> bool {
 #[tauri::command]
 pub fn tile_open_link(url: String) -> Result<(), String> {
     if !aria_core::tiles::openable(&url) {
-        tracing::warn!("une tuile a tenté d'ouvrir {url} — refusé");
-        return Err("Seuls les liens http et https peuvent être ouverts depuis une tuile.".into());
+        tracing::warn!("a tile tried to open {url} — refused");
+        return Err(aria_core::tr!(fr: "Seuls les liens http et https peuvent être ouverts depuis une tuile.", en: "Only http and https links can be opened from a tile.").into());
     }
     // Loud on purpose: this is the one thing a tile does that leaves the
     // machine's screen, so "why did my browser just open" has an answer.
-    tracing::info!("ouverture dans le navigateur : {url}");
-    open::that_detached(&url).map_err(|e| format!("le navigateur n'a pas pu s'ouvrir : {e}"))
+    tracing::info!("opening in the browser: {url}");
+    open::that_detached(&url).map_err(|e| {
+        aria_core::tr!(fr: format!("le navigateur n'a pas pu s'ouvrir : {e}"), en: format!("the browser could not open: {e}"))
+    })
 }
 
 /// A tile's form came back filled in.
@@ -1428,10 +1452,10 @@ pub async fn submit_tile_form(
     answers: std::collections::HashMap<String, String>,
 ) -> Result<(), String> {
     let Some(tile) = ipc.core.tiles().get(&uri) else {
-        return Err("Cette tuile n'existe plus.".into());
+        return Err(aria_core::tr!(fr: "Cette tuile n'existe plus.", en: "This tile no longer exists.").into());
     };
     let Some(form) = tile.form.as_ref() else {
-        return Err("Cette tuile ne porte pas de formulaire.".into());
+        return Err(aria_core::tr!(fr: "Cette tuile ne porte pas de formulaire.", en: "This tile carries no form.").into());
     };
 
     let text = form.report(&tile.title, &answers);
@@ -1483,7 +1507,7 @@ pub fn conversations(ipc: State<'_, Ipc>) -> Conversations {
 #[tauri::command]
 pub fn conversation_thread(ipc: State<'_, Ipc>, id: ConversationId) -> Vec<Entry> {
     ipc.core
-        .with_history("la lecture d'un fil", |history| history.thread(id))
+        .with_history("reading a thread", |history| history.thread(id))
         .unwrap_or_default()
 }
 
@@ -1515,14 +1539,14 @@ pub async fn open_conversation(
 ) -> Result<(), String> {
     let core = Arc::clone(&ipc.core);
     let Some(thread) = core.open_conversation(id) else {
-        return Err("cette conversation est introuvable".into());
+        return Err(aria_core::tr!(fr: "cette conversation est introuvable", en: "this conversation cannot be found").into());
     };
     crate::pilot::restart(app, Arc::clone(&core)).await;
     match core.conversation() {
         Some(conversation) => conversation.resume(thread).await,
         // The agent did not come back up. The thread is still the live one, so
         // what is said next lands in it; only the past is not handed over.
-        None => tracing::warn!("fil reprise sans agent : le contexte n'a pas été transmis"),
+        None => tracing::warn!("thread resumed with no agent: the context was not passed on"),
     }
     Ok(())
 }
@@ -1547,7 +1571,7 @@ pub async fn restart_agent(app: AppHandle, ipc: State<'_, Ipc>) -> Result<(), St
 pub async fn new_conversation(app: AppHandle, ipc: State<'_, Ipc>) -> Result<(), String> {
     let core = Arc::clone(&ipc.core);
     if core.start_conversation().is_none() {
-        return Err("aucun historique n'est ouvert".into());
+        return Err(aria_core::tr!(fr: "aucun historique n'est ouvert", en: "no history is open").into());
     }
     crate::pilot::restart(app, core).await;
     Ok(())
@@ -1582,6 +1606,15 @@ pub fn save_hf_token(
     config: State<'_, Mutex<Config>>,
     voice: State<'_, crate::voice::speaking::Retuner>,
 ) -> Result<(), String> {
+    // Checked here first, to be said in the user's language; the voice crate
+    // has none, and checks it again.
+    if !token.trim().starts_with("hf_") {
+        return Err(aria_core::tr!(
+            fr: "Un jeton Hugging Face commence par « hf_ ».",
+            en: "A Hugging Face token starts with « hf_ ».",
+        )
+        .into());
+    }
     aria_voice::models::save_token(&token).map_err(|e| format!("{e:#}"))?;
     // The voice may have failed at start-up for want of this very token: ask
     // for it again, which reloads it if nothing is speaking.

@@ -28,8 +28,8 @@ pub const SERVER_NAME: &str = "aria_screen";
 pub const TOOL: &str = "capture_screen";
 
 /// What the model reads, on every turn: short.
-pub const DESCRIPTION: &str = "Capture l'écran de l'utilisateur pour que tu le voies. \
-     Il doit l'accepter à chaque fois ; s'il refuse, n'insiste pas.";
+pub const DESCRIPTION: &str = "Captures the user's screen so you can see it. They must accept \
+     every time; if they refuse, do not insist.";
 
 /// The tool as Claude Code spells it.
 pub fn tool_name() -> String {
@@ -74,12 +74,12 @@ impl ScreenTools {
             Asked::Allowed => {}
             Asked::Refused => {
                 return CallToolResult::success(vec![ContentBlock::text(
-                    "L'utilisateur a refusé la capture d'écran.".to_string(),
+                    "The user refused the screen capture.".to_string(),
                 )]);
             }
             Asked::Busy => {
                 return CallToolResult::success(vec![ContentBlock::text(
-                    "Une autre demande de capture attend déjà l'utilisateur ; réessaie plus tard."
+                    "Another capture request is already waiting for the user; try again later."
                         .to_string(),
                 )]);
             }
@@ -89,19 +89,19 @@ impl ScreenTools {
                 Body::Image { mime, data } => CallToolResult::success(vec![
                     ContentBlock::image(data.to_string(), mime),
                     ContentBlock::text(
-                        "Voici l'écran de l'utilisateur, à l'instant. Ne le décris pas en \
-                         entier : réponds à ce qu'il t'a demandé."
+                        "Here is the user's screen, just now. Do not describe all of it: \
+                         answer what they asked you."
                             .to_string(),
                     ),
                 ]),
                 _ => CallToolResult::error(vec![ContentBlock::text(
-                    "La capture n'a pas donné d'image.".to_string(),
+                    "The capture gave no image.".to_string(),
                 )]),
             },
             Err(e) => {
-                tracing::warn!("capture d'écran impossible : {e}");
+                tracing::warn!("screen capture impossible: {e}");
                 CallToolResult::error(vec![ContentBlock::text(format!(
-                    "La capture a échoué : {e}"
+                    "The capture failed: {e}"
                 ))])
             }
         }
@@ -112,7 +112,7 @@ impl ScreenTools {
 impl rmcp::ServerHandler for ScreenTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_instructions("Écran de l'utilisateur d'ARIA, vu avec son accord.")
+            .with_instructions("The screen of ARIA's user, seen with their consent.")
     }
 }
 
@@ -156,7 +156,7 @@ mod tests {
         };
         core.answer_screen(&id, false).unwrap();
         let result = call.await.unwrap();
-        assert!(format!("{result:?}").contains("refusé"));
+        assert!(format!("{result:?}").contains("refused"));
         while let Ok(envelope) = events.try_recv() {
             assert!(
                 !matches!(envelope.event, crate::events::Event::AttachmentsSent { .. }),

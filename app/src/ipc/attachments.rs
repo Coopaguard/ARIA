@@ -22,7 +22,7 @@ pub async fn attach_files(
     window: tauri::WebviewWindow,
 ) -> Result<Joined, String> {
     let picked = rfd::AsyncFileDialog::new()
-        .set_title("Joindre des fichiers")
+        .set_title(aria_core::tr!(fr: "Joindre des fichiers", en: "Attach files"))
         .set_parent(&window)
         .pick_files()
         .await

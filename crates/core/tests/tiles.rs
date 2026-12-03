@@ -347,7 +347,7 @@ async fn a_tile_from_an_unroutable_caller_is_refused() {
         .expect("tools/call answers");
 
     assert!(
-        format!("{:?}", result.content).contains("rattacher"),
+        format!("{:?}", result.content).contains("could not tie"),
         "{:?}",
         result.content
     );

@@ -27,7 +27,7 @@ what is already known; delete both when the task is done.
 - [ ] [Custom voices](todos/custom-voices.md)
 - [ ] [Move `pocket-tts` to the official package](todos/pocket-tts-official.md)
 - [ ] [Native speech-to-speech](todos/speech-to-speech.md)
-- [ ] [Other languages, English first](todos/other-languages.md)
+- [ ] [Other languages: Spanish, Italian, Chinese](todos/other-languages.md)
 
 ## Agent and security
 
@@ -39,7 +39,7 @@ what is already known; delete both when the task is done.
 - [ ] [Actions: what ARIA does on the machine](todos/actions.md)
 - [ ] [Cadence: scheduled tasks and watch](todos/cadence.md)
 - [ ] [Connectors and skills](todos/connectors-and-skills.md)
-- [ ] [Other engines: opencode, Gemini, Vibe, Codex](todos/other-engines.md)
+- [ ] [Other engines: opencode](todos/other-engines.md)
 
 ## Memory
 

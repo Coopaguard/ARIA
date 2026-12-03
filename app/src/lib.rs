@@ -81,13 +81,15 @@ pub fn run() {
                 let path = config::Config::path(&handle)?;
                 let mut settings = config::Config::load(&path);
                 tracing::info!("settings from {}", path.display());
+                // The language, before anything says, shows or writes a word.
+                aria_core::lang::set(settings.lang());
                 // First start only: the CLI this computer has, before the
                 // engines are attached and the pilot reads the file.
                 if !settings.welcomed
                     && tauri::async_runtime::block_on(engines::first_engine(&mut settings))
                 {
                     if let Err(e) = settings.save(&path) {
-                        tracing::warn!("choix du moteur non enregistré : {e:#}");
+                        tracing::warn!("engine choice not saved: {e:#}");
                     }
                 }
                 core.set_default_profile(settings.profile);
@@ -193,7 +195,7 @@ pub fn run() {
                         Arc::clone(&spoken),
                     )
                 } else {
-                    tracing::info!("voix désactivée dans les réglages : ARIA répondra par écrit");
+                    tracing::info!("voice off in the settings: ARIA will answer in writing");
                     voice::speaking::Retuner::none()
                 };
                 // Decision 123: the settings reach the speech thread through
@@ -309,7 +311,7 @@ pub fn run() {
                         let watched = Arc::clone(&tiles);
                         tauri::async_runtime::spawn(async move {
                             if let Err(e) = aria_core::tiles::serve_on(listener, tiles).await {
-                                tracing::error!("le bac à sable des tuiles s'est arrêté : {e}");
+                                tracing::error!("the tiles sandbox stopped: {e}");
                                 watched.set_serving(false);
                             }
                         });
@@ -325,9 +327,7 @@ pub fn run() {
                     Err(e) => {
                         core.tiles().set_serving(false);
                         tracing::error!(
-                            "aucune tuile ne pourra s'afficher : {e}. ARIA tourne-t-elle \
-                             déjà ? Sous Windows le wrapper npm meurt sans ses enfants — \
-                             `taskkill /IM aria.exe /F` puis relance."
+                            "no tile will be able to show: {e}. Is ARIA already running? On Windows the npm wrapper dies without its children — `taskkill /IM aria.exe /F`, then restart."
                         );
                     }
                 }

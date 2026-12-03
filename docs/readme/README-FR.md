@@ -7,8 +7,8 @@ Un assistant vocal qui tourne sur votre machine. Vous parlez, il répond à voix
 
 | | Aujourd'hui | Prévu |
 |---|---|---|
-| **Langue** | français | [anglais, puis d'autres](../todos/other-languages.md) |
-| **Agent** | Claude Code, Antigravity CLI, Codex CLI, Mistral Vibe ; Gemma ou Voxtral sur votre machine, par `llama-server` | [la CLI d'agent de votre choix](../todos/other-engines.md) : opencode, Gemini |
+| **Langue** | français, anglais | [espagnol, italien, puis d'autres](../todos/other-languages.md) |
+| **Agent** | Claude Code, Antigravity CLI, Codex CLI, Mistral Vibe ; Gemma ou Voxtral sur votre machine, par `llama-server` | [opencode](../todos/other-engines.md) |
 | **Système** | Windows | [Linux](../todos/linux.md) |
 
 ![ARIA répond à voix haute, un tableau météo à côté](../images/conversation.webp)
@@ -24,7 +24,8 @@ disque et un compte Claude qui donne accès à Claude Code.
    Il n'est pas encore signé, donc Windows annonce un éditeur inconnu : *Informations complémentaires*, puis
    *Exécuter quand même*.
 3. **Suivez l'écran de premier démarrage.** Il vérifie Claude Code, télécharge les modèles (environ 3,8 Go, et 1,3 Go
-   de plus avec une carte NVIDIA), règle la voix et calibre le micro. Les voix françaises ne demandent aucun compte.
+   de plus avec une carte NVIDIA), règle la langue, la voix et le micro. Les voix françaises et anglaises ne
+   demandent aucun compte.
 
 ARIA propose ensuite elle-même ses mises à jour.
 
@@ -34,7 +35,7 @@ ARIA propose ensuite elle-même ses mises à jour.
 |---|---|
 | **Demander quelque chose** | Dites « Aria » et votre demande, ou écrivez-la en bas |
 | **L'interrompre** | Parlez par-dessus |
-| **La mettre en veille** | « Merci Aria », « chut », « mets-toi en veille » |
+| **La mettre en veille** | « Merci Aria », « chut », « mets-toi en veille », ou en anglais « Thank you, Aria » |
 | **Afficher ou cacher la fenêtre** | `Ctrl`+`Alt`+`C`, depuis n'importe où. Fermer la fenêtre laisse ARIA près de l'horloge |
 | **Couper le micro** | Cliquez sur l'orbe. Les tâches en cours continuent |
 | **Tout arrêter** | Le carré rouge : le micro et les tâches |
@@ -54,7 +55,8 @@ accord, une carte y attend votre réponse :
 
 ## Ce qu'elle sait faire
 
-- **Parler.** La voix est entendue et produite sur votre machine : quinze voix françaises, 87 autres avec le modèle
+- **Parler**, en français ou en anglais : un seul réglage pour la fenêtre, la voix et les agents, et elle entend
+  les deux quel que soit le réglage. La voix est entendue et produite sur votre machine : quinze voix françaises, 87 autres avec le modèle
   multilingue (un compte Hugging Face). Vous pouvez lui couper la parole, et elle ne s'entend pas elle-même.
 - **Déléguer.** Ce à quoi elle ne répond pas seule part à une session d'agent, plusieurs à la fois, chacune visible
   dans le menu avec ses étapes. Une précision va à la même session.

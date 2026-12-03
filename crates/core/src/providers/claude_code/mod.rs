@@ -78,7 +78,7 @@ impl ClaudeCode {
 
 /// The profile table, as epic 03 fixes it.
 ///
-/// The explanations are French and are **shown**, because a profile whose
+/// The explanations are in the user's language and are **shown**, because a profile whose
 /// translation you cannot see is a trap. They describe what the CLI does, from
 /// `docs/cli/claude-code-cli.md` §2 — not what we wish it did.
 pub fn mapping() -> Vec<ProfileSupport> {
@@ -93,24 +93,22 @@ pub fn mapping() -> Vec<ProfileSupport> {
         row(
             Profile::Plan,
             "plan",
-            "lit et explore, n'édite rien avant qu'un plan soit approuvé",
+            crate::tr!(fr: "lit et explore, n'édite rien avant qu'un plan soit approuvé", en: "reads and explores, edits nothing before a plan is approved"),
         ),
         row(
             Profile::Strict,
             "default",
-            "les lectures passent ; éditions, commandes shell et réseau sont demandées",
+            crate::tr!(fr: "les lectures passent ; éditions, commandes shell et réseau sont demandées", en: "reads pass; edits, shell commands and network are asked"),
         ),
         row(
             Profile::Normal,
             "acceptEdits",
-            "lectures, éditions et commandes de fichiers courantes dans le répertoire \
-             de travail ; les autres commandes shell sont demandées",
+            crate::tr!(fr: "lectures, éditions et commandes de fichiers courantes dans le répertoire de travail ; les autres commandes shell sont demandées", en: "reads, edits and common file commands in the working directory; other shell commands are asked"),
         ),
         row(
             Profile::Autonomous,
             "auto",
-            "presque tout passe, mais un classifieur relit chaque action avant exécution, \
-             et les chemins protégés restent bloqués",
+            crate::tr!(fr: "presque tout passe, mais un classifieur relit chaque action avant exécution, et les chemins protégés restent bloqués", en: "almost everything passes, but a classifier reviews each action before it runs, and protected paths stay blocked"),
         ),
     ]
 }
@@ -186,21 +184,20 @@ impl AgentProvider for ClaudeCode {
                 id: "claude-haiku-5-5".into(),
                 display_name: "Haiku 5.5".into(),
                 tier: ModelTier::Fast,
-                note: "Le plus rapide. Ce que le poste vocal utilise, et ce qui suffit \
-                       pour aller chercher un fait."
+                note: crate::tr!(fr: "Le plus rapide. Ce que le poste vocal utilise, et ce qui suffit pour aller chercher un fait.", en: "The fastest. What the voice post uses, and enough to fetch a fact.")
                     .into(),
             },
             ModelChoice {
                 id: "claude-sonnet-5-5".into(),
                 display_name: "Sonnet 5.5".into(),
                 tier: ModelTier::Standard,
-                note: "Le choix par défaut d'une tâche déléguée ordinaire.".into(),
+                note: crate::tr!(fr: "Le choix par défaut d'une tâche déléguée ordinaire.", en: "The default for an ordinary delegated task.").into(),
             },
             ModelChoice {
                 id: "claude-opus-5-5".into(),
                 display_name: "Opus 5.5".into(),
                 tier: ModelTier::Expert,
-                note: "Pour du code et les analyses longues. Lent, et il le vaut.".into(),
+                note: crate::tr!(fr: "Pour du code et les analyses longues. Lent, et il le vaut.", en: "For code and long analyses. Slow, and worth it.").into(),
             },
         ]
     }
@@ -252,14 +249,26 @@ async fn run_version(command: &str) -> anyhow::Result<String> {
         .arg("--version")
         .output()
         .await
-        .map_err(|e| anyhow::anyhow!("`{command} --version` n'a pas pu être lancé : {e}"))?;
+        .map_err(|e| {
+            crate::tr!(
+                fr: anyhow::anyhow!("`{command} --version` n'a pas pu être lancé : {e}"),
+                en: anyhow::anyhow!("`{command} --version` could not be started: {e}"),
+            )
+        })?;
 
     if !output.status.success() {
-        anyhow::bail!("`{command} --version` a échoué : {}", output.status);
+        crate::tr!(
+            fr: anyhow::bail!("`{command} --version` a échoué : {}", output.status),
+            en: anyhow::bail!("`{command} --version` failed: {}", output.status),
+        );
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    parse_version(&text)
-        .ok_or_else(|| anyhow::anyhow!("version illisible dans « {} »", text.trim()))
+    parse_version(&text).ok_or_else(|| {
+        crate::tr!(
+            fr: anyhow::anyhow!("version illisible dans « {} »", text.trim()),
+            en: anyhow::anyhow!("unreadable version in « {} »", text.trim()),
+        )
+    })
 }
 
 /// Run `claude mcp list` and hand back what it printed.
@@ -270,9 +279,9 @@ async fn run_mcp_list(command: &str) -> anyhow::Result<String> {
         .kill_on_drop(true)
         .output()
         .await
-        .map_err(|e| anyhow::anyhow!("`{command} mcp list` n'a pas pu être lancé : {e}"))?;
+        .map_err(|e| anyhow::anyhow!("`{command} mcp list` could not be started: {e}"))?;
     if !output.status.success() {
-        anyhow::bail!("`{command} mcp list` a échoué : {}", output.status);
+        anyhow::bail!("`{command} mcp list` failed: {}", output.status);
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

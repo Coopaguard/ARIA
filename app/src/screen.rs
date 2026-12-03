@@ -53,7 +53,7 @@ impl aria_core::screen::Screen for Gdi {
 fn png(width: u32, height: u32, rgba: Vec<u8>) -> Result<Vec<u8>, String> {
     use image::ImageEncoder as _;
     let mut image = image::RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "image incomplète".to_string())?;
+        .ok_or_else(|| "incomplete image".to_string())?;
     let long = width.max(height);
     if long > LONG_SIDE {
         let scale = LONG_SIDE as f64 / long as f64;
@@ -96,12 +96,12 @@ fn grab() -> Result<(u32, u32, Vec<u8>), String> {
             ..Default::default()
         };
         if !GetMonitorInfoW(monitor, &mut info).as_bool() {
-            return Err("écran introuvable".into());
+            return Err("screen not found".into());
         }
         let r = info.rcMonitor;
         let (width, height) = (r.right - r.left, r.bottom - r.top);
         if width <= 0 || height <= 0 {
-            return Err("écran vide".into());
+            return Err("empty screen".into());
         }
 
         let screen = GetDC(None);
@@ -149,9 +149,9 @@ fn grab() -> Result<(u32, u32, Vec<u8>), String> {
         let _ = DeleteDC(memory);
         ReleaseDC(None, screen);
 
-        copied.map_err(|e| format!("copie de l'écran : {e}"))?;
+        copied.map_err(|e| format!("screen copy: {e}"))?;
         if lines != height {
-            return Err("lecture de l'écran incomplète".into());
+            return Err("incomplete screen read".into());
         }
         // BGRA to RGBA, opaque.
         for pixel in pixels.chunks_exact_mut(4) {
@@ -164,7 +164,7 @@ fn grab() -> Result<(u32, u32, Vec<u8>), String> {
 
 #[cfg(not(windows))]
 fn grab() -> Result<(u32, u32, Vec<u8>), String> {
-    Err("la capture d'écran n'existe que sous Windows pour l'instant".into())
+    Err("screen capture exists only on Windows for now".into())
 }
 
 #[cfg(test)]

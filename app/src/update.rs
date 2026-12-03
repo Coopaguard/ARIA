@@ -78,7 +78,7 @@ pub async fn update_install(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take()
-        .ok_or("aucune mise à jour en attente")?;
+        .ok_or(aria_core::tr!(fr: "aucune mise à jour en attente", en: "no update waiting"))?;
 
     let mut received = 0usize;
     let mut last = u8::MAX;
@@ -98,7 +98,7 @@ pub async fn update_install(
             || {},
         )
         .await
-        .map_err(|e| format!("mise à jour impossible : {e}"))?;
+        .map_err(|e| aria_core::tr!(fr: format!("mise à jour impossible : {e}"), en: format!("update impossible: {e}")))?;
 
     // Not reached on Windows: the process has ended by now.
     app.restart();

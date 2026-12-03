@@ -97,9 +97,9 @@ impl E5Base {
         let dims = probe.first().map(Vec::len).unwrap_or(0);
         anyhow::ensure!(
             dims == DIMS,
-            "le modèle rend {dims} dimensions, {DIMS} étaient attendues"
+            "the model gives {dims} dimensions, {DIMS} were expected"
         );
-        tracing::info!(model = MODEL_ID, dims, ms = started.elapsed().as_millis(), "vectoriseur prêt");
+        tracing::info!(model = MODEL_ID, dims, ms = started.elapsed().as_millis(), "embedder ready");
 
         Ok(Self { inner: Mutex::new(model) })
     }
@@ -116,10 +116,10 @@ impl Embedder for E5Base {
 
     fn embed(&self, texts: &[&str], kind: Text) -> Result<Vec<Vec<f32>>, EmbedError> {
         let prefixed: Vec<String> = texts.iter().map(|text| prefixed(text, kind)).collect();
-        let mut model = self.inner.lock().map_err(|_| EmbedError("verrou empoisonné".into()))?;
+        let mut model = self.inner.lock().map_err(|_| EmbedError("poisoned lock".into()))?;
         let mut vectors = model
             .embed(prefixed, None)
-            .map_err(|e| EmbedError(format!("l'inférence a échoué : {e}")))?;
+            .map_err(|e| EmbedError(format!("inference failed: {e}")))?;
         // Normalised here rather than assumed: the scan treats a dot product
         // as a cosine (decision 84), and that only holds for unit vectors.
         for vector in &mut vectors {

@@ -29,6 +29,7 @@ import {
   toggleAudio,
 } from "./lib/bridge";
 import { MODE_LABEL, TRIGGER_LABEL } from "./lib/contract";
+import { tr } from "./lib/i18n";
 import { store } from "./lib/store";
 
 /** Rounded right triangle, right angle at the top left. The rounding is in the
@@ -75,9 +76,9 @@ const saying = computed(() => {
  * floating with nothing to sit on. Only what is worth reading goes here.
  */
 const status = computed(() => {
-  if (!store.connected) return "core injoignable";
+  if (!store.connected) return tr({ fr: "core injoignable", en: "core unreachable" });
   if (store.notice) return store.notice;
-  if (store.mode === "off") return "canal vocal fermé";
+  if (store.mode === "off") return tr({ fr: "canal vocal fermé", en: "voice channel closed" });
   if (store.trigger === "idle_timeout") return TRIGGER_LABEL.idle_timeout;
   if (store.mode === "active") return MODE_LABEL.active;
   return "";
@@ -92,8 +93,8 @@ const pillHasContent = computed(
   <div class="ov">
     <button
       class="ov-tri ov-tri-l"
-      title="Ouvrir la fenêtre principale"
-      aria-label="Ouvrir la fenêtre principale"
+      :title="tr({ fr: 'Ouvrir la fenêtre principale', en: 'Open the main window' })"
+      :aria-label="tr({ fr: 'Ouvrir la fenêtre principale', en: 'Open the main window' })"
       @click="showMain"
     >
       <svg viewBox="0 0 52 52" aria-hidden="true"><path :d="TRI" /></svg>
@@ -102,8 +103,8 @@ const pillHasContent = computed(
 
     <button
       class="ov-tri ov-tri-r ov-tri-sleep"
-      title="Mettre en veille"
-      aria-label="Mettre en veille"
+      :title="tr({ fr: 'Mettre en veille', en: 'Put to sleep' })"
+      :aria-label="tr({ fr: 'Mettre en veille', en: 'Put to sleep' })"
       @click="sleep"
     >
       <svg viewBox="0 0 52 52" aria-hidden="true"><path :d="TRI" /></svg>
@@ -132,23 +133,28 @@ const pillHasContent = computed(
            all. -->
       <div v-if="request" class="ov-perm-slot">
         <div class="ov-perm">
-          <div class="t">⚠ autorisation requise</div>
+          <div class="t">⚠ {{ tr({ fr: "autorisation requise", en: "permission needed" }) }}</div>
           <div class="a">{{ request.detail }}</div>
           <div v-if="screenOnly" class="screenonly">
-            Risque élevé — se répond dans la fenêtre principale.
+            {{
+              tr({
+                fr: "Risque élevé — se répond dans la fenêtre principale.",
+                en: "High risk — answered in the main window.",
+              })
+            }}
           </div>
           <div v-else class="r">
             <button
               class="no"
               @click="answerPermission(request.id, { decision: 'deny' })"
             >
-              refuser
+              {{ tr({ fr: "refuser", en: "refuse" }) }}
             </button>
             <button
               class="yes"
               @click="answerPermission(request.id, { decision: 'allow' })"
             >
-              autoriser
+              {{ tr({ fr: "autoriser", en: "allow" }) }}
             </button>
           </div>
         </div>
@@ -158,11 +164,19 @@ const pillHasContent = computed(
            session's request, which was asked first. -->
       <div v-else-if="store.screenAsk" class="ov-perm-slot">
         <div class="ov-perm">
-          <div class="t">ARIA demande à voir ton écran</div>
-          <div class="a">Une capture, cette fois seulement.</div>
+          <div class="t">
+            {{ tr({ fr: "ARIA demande à voir ton écran", en: "ARIA asks to see your screen" }) }}
+          </div>
+          <div class="a">
+            {{ tr({ fr: "Une capture, cette fois seulement.", en: "One capture, this time only." }) }}
+          </div>
           <div class="r">
-            <button class="no" @click="screenAnswer(store.screenAsk, false)">refuser</button>
-            <button class="yes" @click="screenAnswer(store.screenAsk, true)">autoriser</button>
+            <button class="no" @click="screenAnswer(store.screenAsk, false)">
+              {{ tr({ fr: "refuser", en: "refuse" }) }}
+            </button>
+            <button class="yes" @click="screenAnswer(store.screenAsk, true)">
+              {{ tr({ fr: "autoriser", en: "allow" }) }}
+            </button>
           </div>
         </div>
       </div>

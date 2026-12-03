@@ -21,6 +21,7 @@ import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 
 import { ARIAOrb } from "./orb.js";
 import type { OrbHandle } from "./orb.js";
+import { tr } from "../lib/i18n";
 
 const props = defineProps<{
   /** Is the voice channel open? Drives the resting level. */
@@ -240,7 +241,7 @@ watch(
       class="orb"
       role="button"
       tabindex="0"
-      aria-label="Basculer la session vocale"
+      :aria-label="tr({ fr: 'Basculer la session vocale', en: 'Toggle the voice session' })"
       @click="emit('toggle')"
       @keydown.enter.prevent="emit('toggle')"
       @keydown.space.prevent="emit('toggle')"
@@ -253,7 +254,7 @@ watch(
       v-if="loading"
       class="loadring"
       role="progressbar"
-      aria-label="Chargement des modèles audio"
+      :aria-label="tr({ fr: 'Chargement des modèles audio', en: 'Loading the audio models' })"
       :aria-valuenow="Math.round(progress * 100)"
       aria-valuemin="0"
       aria-valuemax="100"
@@ -276,7 +277,8 @@ watch(
          The shape of the ring cannot say how long is left — a download has no
          length to show — so the words carry what the arc cannot. -->
     <div v-if="loading" class="loadlabel" role="status">
-      chargement · {{ loadWhat ?? "des modèles" }} ·
+      {{ tr({ fr: "chargement", en: "loading" }) }} ·
+      {{ loadWhat ?? tr({ fr: "des modèles", en: "models" }) }} ·
       {{ Math.round(progress * 100) }}&nbsp;%
     </div>
   </div>

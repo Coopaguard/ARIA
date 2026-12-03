@@ -184,7 +184,7 @@ impl Engine {
     pub fn load(cal: Calibration, name: Name) -> Result<Self> {
         crate::models::ensure(|weight, index, total| {
             tracing::info!(
-                "modèle manquant {index}/{total} : {} depuis {}",
+                "missing model {index}/{total}: {} from {}",
                 weight.remote,
                 weight.repo
             );
@@ -205,7 +205,7 @@ impl Engine {
     pub fn load_listener(cal: Calibration, name: Name) -> Result<Self> {
         crate::models::ensure_weights(crate::models::listener(), |weight, index, total| {
             tracing::info!(
-                "modèle manquant {index}/{total} : {} depuis {}",
+                "missing model {index}/{total}: {} from {}",
                 weight.remote,
                 weight.repo
             );
@@ -256,22 +256,22 @@ impl Engine {
         self.wake_settings = settings.clone();
         if !settings.enabled {
             self.wake = None;
-            tracing::info!("mot de réveil acoustique désactivé : le nom est cherché dans le transcript");
+            tracing::info!("acoustic wake word off: the name is looked for in the transcript");
             return;
         }
         match crate::wake::Detector::load(model, settings) {
             Ok(detector) => {
                 tracing::info!(
-                    modèle = %model.display(),
-                    seuil = settings.threshold,
+                    model = %model.display(),
+                    threshold = settings.threshold,
                     k = settings.consecutive,
                     confirmation = settings.confirm,
-                    "mot de réveil acoustique chargé"
+                    "acoustic wake word loaded"
                 );
                 self.wake = Some(detector);
             }
             Err(e) => {
-                tracing::error!("mot de réveil acoustique indisponible, le transcript seul décide : {e:#}");
+                tracing::error!("acoustic wake word unavailable, the transcript alone decides: {e:#}");
                 self.wake = None;
             }
         }
@@ -340,16 +340,16 @@ impl Engine {
         let started = std::time::Instant::now();
         let quiet = vec![0f32; crate::wav::SAMPLE_RATE as usize];
         if let Err(e) = self.detector.prosody(&quiet) {
-            tracing::warn!("le détecteur de tour n'a pas pu être préchauffé : {e:#}");
+            tracing::warn!("the turn detector could not be warmed up: {e:#}");
         }
         if let Some(asr) = self.asr.as_mut()
             && let Err(e) = asr.transcribe_samples(quiet, crate::wav::SAMPLE_RATE, 1, None)
         {
-            tracing::warn!("l'ASR n'a pas pu être préchauffé : {e}");
+            tracing::warn!("the ASR could not be warmed up: {e}");
         }
         tracing::info!(
             ms = started.elapsed().as_millis(),
-            "modèles préchauffés : la première phrase ne paiera pas la première inférence"
+            "models warmed up: the first sentence will not pay for the first inference"
         );
     }
 
@@ -368,7 +368,7 @@ impl Engine {
             if let Some(wake) = self.wake.as_mut()
                 && wake.push(&frame)?
             {
-                tracing::debug!(at = self.stream.len(), "nom entendu par le détecteur");
+                tracing::debug!(at = self.stream.len(), "name heard by the detector");
                 self.wakes.push(self.stream.len());
             }
             match self.segmenter.push(&frame) {
@@ -609,7 +609,7 @@ impl Engine {
 
         let transcript = match self.speculated.take() {
             Some(guess) => {
-                tracing::trace!(voiced_to = guess.voiced_to, "transcription déjà écrite");
+                tracing::trace!(voiced_to = guess.voiced_to, "transcription already written");
                 guess.text
             }
             None => self.transcribe(self.stream[self.heard_from().min(end)..end].to_vec())?,
@@ -650,7 +650,7 @@ impl Engine {
         tracing::debug!(
             ms = patience.as_millis() as u64,
             spoken_ms,
-            "tour fini en apparence : un peu plus de silence avant de répondre"
+            "turn apparently over: a little more silence before answering"
         );
         let partial = Heard {
             turn: turn::Turn::Continuing,
@@ -673,7 +673,7 @@ impl Engine {
     fn wait_out(&mut self) -> Option<Heard> {
         let held = self.held.as_mut()?;
         if self.segmenter.quiet_run().is_some() {
-            tracing::debug!("la parole reprend : le tour retenu continue");
+            tracing::debug!("speech resumes: the held turn goes on");
             self.held = None;
             return None;
         }
@@ -728,9 +728,7 @@ impl Engine {
                 loud_frames = loud,
                 frames,
                 threshold = self.cal.speech_rms,
-                "une minute sans aucun segment fermé — le tour redémarre. \
-                 Peu de trames au-dessus du seuil : personne n'a parlé, ou le seuil est trop \
-                 haut. Beaucoup : le seuil est trop bas et la porte ne se referme jamais."
+                "a minute without any closed segment — the turn restarts. Few frames above the threshold: nobody spoke, or the threshold is too high. Many: the threshold is too low and the gate never closes."
             );
             self.end_turn();
         }

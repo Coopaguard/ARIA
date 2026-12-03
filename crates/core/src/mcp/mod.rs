@@ -201,15 +201,15 @@ fn overrides_the_design(body: &str) -> Option<String> {
         .any(|tag| lower.contains(tag))
     {
         return Some(
-            "`body` est un fragment, pas un document : enlève <!doctype>, <html>, \
-             <head> et <body>, et ne garde que le contenu."
+            "`body` is a fragment, not a document: remove <!doctype>, <html>, \
+             <head> and <body>, and keep only the content."
                 .into(),
         );
     }
     if lower.contains("<style") || lower.contains("style=") {
         return Some(
-            "N'écris aucun style : ARIA applique le sien par-dessus. Enlève <style> \
-             et les attributs style=, et utilise les classes annoncées — big, label, \
+            "Write no style: ARIA applies its own on top. Remove <style> and \
+             the style= attributes, and use the announced classes — big, label, \
              note, row, ok, warn, bad."
                 .into(),
         );
@@ -251,7 +251,7 @@ impl Relay {
     /// make it uncallable, which is the opposite of its job.
     #[tool(
         name = "approve",
-        description = "Demande à l'utilisateur d'ARIA l'autorisation d'exécuter une action."
+        description = "Asks ARIA's user for permission to run an action."
     )]
     pub async fn approve(
         &self,
@@ -265,7 +265,7 @@ impl Relay {
             // for, granted to a caller we cannot identify.
             tracing::warn!("a permission request arrived on an unrouted endpoint");
             return Ok(deny(
-                "ARIA n'a pas pu rattacher cette demande à une session.",
+                "ARIA could not tie this request to a session.",
             ));
         };
 
@@ -283,7 +283,7 @@ impl Relay {
                 // it.
                 allow(&params.input)
             }
-            Decision::Deny => deny("Refusé par l'utilisateur d'ARIA."),
+            Decision::Deny => deny("Refused by ARIA's user."),
         })
     }
 
@@ -302,48 +302,45 @@ impl Relay {
     /// [`crate::tiles::Registry::add`].
     #[tool(
         name = "show_tile",
-        description = "Affiche une tuile dans l'interface d'ARIA : un petit panneau \
-             déplaçable, pour ce qui se montre mieux qu'il ne se dit — un relevé, un \
-             tableau, une comparaison de chiffres. N'utilise pas cet outil pour du \
-             texte ni pour une réponse d'une ligne : ça se prononce. \
+        description = "Shows a tile in ARIA's interface: a small panel the user can \
+             move, for what is better shown than said — a statement, a table, figures \
+             to compare. Do not use this tool for text or for a one-line answer: that \
+             is spoken. Write the tile's words in the language the user speaks. \
              \
-             `body` est un FRAGMENT de HTML sémantique, PAS un document : pas de \
-             <!doctype>, pas de <html>, pas de <head>, pas de <body>. \
-             N'ÉCRIS AUCUN STYLE — ni <style>, ni attribut style, ni couleur, ni \
-             police, ni taille, et n'en pose pas non plus depuis un script. ARIA \
-             applique son propre dessin par-dessus. Ces éléments sont déjà mis en \
-             forme : h1 h2 h3, p, ul, ol, table (th, td, et class=\"num\" pour une \
-             colonne de nombres), strong, em, code, hr. Et ces classes : \
-             class=\"big\" pour le chiffre qu'on vient lire, class=\"label\" pour la \
-             légende au-dessus d'un bloc, class=\"note\" pour une précision \
-             secondaire, class=\"row\" pour aligner deux choses sur une ligne, \
-             class=\"ok\" class=\"warn\" class=\"bad\" pour un état. \
+             `body` is a FRAGMENT of semantic HTML, NOT a document: no <!doctype>, \
+             no <html>, no <head>, no <body>. WRITE NO STYLE — no <style>, no style \
+             attribute, no colour, no font, no size, and none set from a script \
+             either. ARIA applies its own design on top. These elements are already \
+             styled: h1 h2 h3, p, ul, ol, table (th, td, and class=\"num\" for a \
+             column of numbers), strong, em, code, hr. And these classes: \
+             class=\"big\" for the figure one comes to read, class=\"label\" for the \
+             caption above a block, class=\"note\" for a secondary detail, \
+             class=\"row\" to line two things up on one line, class=\"ok\" \
+             class=\"warn\" class=\"bad\" for a state. \
              \
-             La tuile est rendue UNE SEULE FOIS et n'est jamais rafraîchie, et elle \
-             n'a AUCUN accès au réseau. Une valeur que tu écris en dur est donc figée \
-             à l'instant où tu l'écris : une heure écrite ainsi restera l'heure qu'il \
-             était. Si quelque chose doit continuer à bouger ET que le navigateur \
-             peut le calculer tout seul — une horloge, un compte à rebours, un temps \
-             écoulé —, mets un petit <script> en ligne : il s'exécute. Il ne peut \
-             rien télécharger, donc une donnée qui vient d'ailleurs ne peut pas se \
-             mettre à jour : n'en montre que ce que tu sais au moment de l'appel. \
+             The tile is rendered ONCE and never refreshed, and it has NO network \
+             access. A value you write in is therefore frozen at the moment you \
+             write it: a time written that way stays the time it was. If something \
+             must keep moving AND the browser can compute it alone — a clock, a \
+             countdown, elapsed time —, put a small inline <script>: it runs. It \
+             cannot download anything, so data that comes from elsewhere cannot \
+             update: show only what you know at the moment of the call. \
              \
-             Pour envoyer l'utilisateur sur un site, n'écris pas un <a href> : la \
-             tuile ne navigue pas. Appelle `ui/open-link` en JSON-RPC sur \
-             postMessage, avec {\"url\": \"https://…\"} — ça ouvre SON navigateur, \
-             avec sa session et son plein écran. Seuls http et https passent. \
+             To send the user to a site, do not write an <a href>: the tile does not \
+             navigate. Call `ui/open-link` in JSON-RPC over postMessage, with \
+             {\"url\": \"https://…\"} — that opens THEIR browser, with their session \
+             and full screen. Only http and https pass. \
              \
-             Un PDF déclaré dans `files` est affiché par ARIA sous la tuile : ne \
-             l'intègre pas toi-même dans `body` (ni <embed>, ni <iframe>), il y \
-             resterait blanc. \
+             A PDF declared in `files` is shown by ARIA under the tile: do not embed \
+             it yourself in `body` (no <embed>, no <iframe>), it would stay blank. \
              \
-             Pour lui DEMANDER quelque chose, n'écris pas de <input> ni de <form> \
-             dans `body` : ils seraient dans le bac à sable, et ce que tu en lirais \
-             ne serait pas attribuable à l'utilisateur. Déclare-le dans `form` et \
-             ARIA le dessine lui-même, hors de la tuile. Au plus six champs, \
-             chacun avec un `name` unique et un `kind` parmi text, number, choice \
-             (donne au moins deux `options`) et toggle. La réponse te reviendra \
-             comme un message, même si ta session s'est terminée entre-temps."
+             To ASK them something, do not write an <input> or a <form> in `body`: \
+             they would be in the sandbox, and what you read from them could not be \
+             attributed to the user. Declare it in `form` and ARIA draws it itself, \
+             outside the tile. Six fields at most, each with a unique `name` and a \
+             `kind` among text, number, choice (give at least two `options`) and \
+             toggle. The answer will come back to you as a message, even if your \
+             session ended in the meantime."
     )]
     pub async fn show_tile(
         &self,
@@ -354,12 +351,12 @@ impl Relay {
             // Same answer as an unrouted approval, and for the same reason: a
             // tile from a caller we cannot name is a tile we cannot attribute
             // in the interface.
-            tracing::warn!("une tuile est arrivée sur un point d'accès non routé");
-            return Ok(deny("ARIA n'a pas pu rattacher cette tuile à une session."));
+            tracing::warn!("a tile arrived on an unrouted endpoint");
+            return Ok(deny("ARIA could not tie this tile to a session."));
         };
         if params.body.trim().is_empty() {
             return Ok(deny(
-                "Une tuile vide ne s'affiche pas : donne son contenu dans `body`.",
+                "An empty tile is not shown: give its content in `body`.",
             ));
         }
         // Refused rather than stripped. Taking the markup apart would mean
@@ -369,7 +366,7 @@ impl Relay {
         // on screen. The message says what to send instead, so the retry is
         // one turn.
         if let Some(reason) = overrides_the_design(&params.body) {
-            tracing::warn!("tuile refusée : {reason}");
+            tracing::warn!("tile refused: {reason}");
             return Ok(deny(&reason));
         }
         // Same treatment as the body, and for the same reason: a form quietly
@@ -387,15 +384,15 @@ impl Relay {
             .find(|file| !crate::tiles::nameable(&file.name))
         {
             return Ok(deny(&format!(
-                "« {} » ne peut pas servir de nom de fichier : pas de séparateur, \
-                 pas de `..`, et rien d'exotique. Donne un nom simple comme `rapport.pdf`.",
+                "« {} » cannot be a file name: no separator, no `..`, and nothing \
+                 exotic. Give a plain name such as `report.pdf`.",
                 bad.name
             )));
         }
 
         let form = params.form;
         if let Some(reason) = form.as_ref().and_then(crate::tiles::Form::refused) {
-            tracing::warn!("formulaire de tuile refusé : {reason}");
+            tracing::warn!("tile form refused: {reason}");
             return Ok(deny(&reason));
         }
 
@@ -406,15 +403,14 @@ impl Relay {
         let uri = self
             .core
             .show_tile(session, title, params.body, files, form);
-        tracing::info!("tuile affichée : {uri}");
+        tracing::info!("tile shown: {uri}");
 
         // The URI is in the text and not only in `_meta`: the CLI does not
         // show `_meta` to the model, and without the URI a session asked to
         // add something to its tile can only draw a second one.
         let mut result = CallToolResult::success(vec![ContentBlock::text(format!(
-            "La tuile {uri} est affichée. Ne décris pas son contenu : l'utilisateur le \
-             voit. Pour la compléter ensuite, refresh_tile avec cette uri, pas une \
-             nouvelle tuile."
+            "The tile {uri} is shown. Do not describe its content: the user sees \
+             it. To add to it later, refresh_tile with this uri, not a new tile."
         ))]);
         result.meta = Some(rmcp::model::MetaObject(
             serde_json::json!({ "ui": { "resourceUri": uri } })
@@ -430,13 +426,12 @@ impl Relay {
     /// The URI came back in `_meta.ui.resourceUri` when the tile was created.
     #[tool(
         name = "refresh_tile",
-        description = "Actualise une tuile déjà affichée, sans en créer une seconde : \
-             l'utilisateur garde le panneau là où il l'a mis et à la taille qu'il lui \
-             a donnée. `uri` est celle que `show_tile` t'a rendue. \
-             Si tu as seulement RÉÉCRIT UN FICHIER sur le disque, c'est tout ce qu'il \
-             faut : ARIA sert les fichiers là où ils sont, donc le nouveau contenu est \
-             déjà le bon — il n'y a qu'à faire relire la tuile. Ne donne `body` que si \
-             le HTML lui-même a changé."
+        description = "Refreshes a tile already shown, without making a second one: the \
+             user keeps the panel where they put it and at the size they gave it. \
+             `uri` is the one `show_tile` returned. If you only REWROTE A FILE on \
+             disk, that is all it takes: ARIA serves files where they are, so the \
+             new content is already right — the tile only has to read it again. \
+             Give `body` only if the HTML itself changed."
     )]
     pub async fn refresh_tile(
         &self,
@@ -449,15 +444,15 @@ impl Relay {
             return Ok(deny(&reason));
         }
         if self.core.refresh_tile(&params.uri, body) {
-            tracing::info!("tuile actualisée : {}", params.uri);
+            tracing::info!("tile refreshed: {}", params.uri);
             Ok(CallToolResult::success(vec![ContentBlock::text(
-                "La tuile est actualisée.",
+                "The tile is refreshed.",
             )]))
         } else {
             // Not an error: the user may simply have closed it.
             Ok(deny(
-                "Cette tuile n'existe plus — l'utilisateur l'a fermée. \
-                 Appelle `show_tile` si tu veux en remettre une.",
+                "This tile no longer exists — the user closed it. Call \
+                 `show_tile` if you want to put one back.",
             ))
         }
     }
@@ -479,8 +474,8 @@ impl rmcp::ServerHandler for Relay {
         // Tools, and nothing else. A relay advertising resources or prompts
         // would be claiming a surface it does not have.
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "Relais d'autorisation d'ARIA. Appelé par Claude Code avant \
-                 d'exécuter une action qui demanderait confirmation.",
+            "ARIA's permission relay. Called by Claude Code before running an \
+                 action that would ask for confirmation.",
         )
     }
 }
@@ -530,14 +525,14 @@ pub fn command_in(input: &serde_json::Value) -> Option<String> {
     None
 }
 
-/// What the user is shown, in French.
+/// What the user is shown, in their language.
 pub fn describe(tool: &str, command: Option<&str>, risk: Risk) -> String {
     let what = match command {
         Some(command) => format!("{tool} — {command}"),
         None => tool.to_string(),
     };
     match risk {
-        Risk::High => format!("{what} (irréversible)"),
+        Risk::High => crate::tr!(fr: format!("{what} (irréversible)"), en: format!("{what} (irreversible)")),
         _ => what,
     }
 }

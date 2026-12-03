@@ -32,6 +32,8 @@
 
 use std::time::Duration;
 
+use crate::lang::Lang;
+
 /// How long the core waits for the model before saying something itself.
 ///
 /// **This is no longer what triggers a waiting phrase**, and the reason is
@@ -61,7 +63,7 @@ pub const PATIENCE: Duration = Duration::from_millis(2500);
 
 /// What to say while the model is still thinking.
 ///
-/// Short, in French, and **content-free**: a filler that guesses at the answer
+/// Short, in the user's language, and **content-free**: a filler that guesses at the answer
 /// ("Je cherche la météo.") is wrong whenever the guess is, and the user hears
 /// the mistake before the answer. These commit to nothing.
 ///
@@ -80,13 +82,25 @@ pub const PATIENCE: Duration = Duration::from_millis(2500);
 /// seconde. » et « Deux secondes. » étaient dans ce jeu jusqu'au 2026-10-30 :
 /// elles couvrent une délégation qui dure des minutes, donc elles mentaient
 /// aussi, simplement sur l'autre axe. Le test couvre désormais les deux.
-const PHRASES: &[&str] = &[
+const PHRASES_FR: &[&str] = &[
     "Je regarde.",
     "Je m'en occupe.",
     "Voyons ça.",
     "Je m'y mets.",
     "D'accord.",
 ];
+
+/// The same five in English, held to the same two rules: nothing about what is
+/// looked for, nothing about how long it takes.
+const PHRASES_EN: &[&str] = &["Let me look.", "On it.", "Let's see.", "Getting on it.", "All right."];
+
+/// The phrases of one language.
+pub fn phrases_in(lang: Lang) -> &'static [&'static str] {
+    match lang {
+        Lang::Fr => PHRASES_FR,
+        Lang::En => PHRASES_EN,
+    }
+}
 
 /// The phrases, so they can be made ready before they are needed.
 ///
@@ -98,9 +112,10 @@ const PHRASES: &[&str] = &[
 ///
 /// Handed over as a **set** rather than drawn one at a time, because a cache
 /// has to be filled before the rotation starts asking. Which one comes next
-/// stays this module's business alone.
+/// stays this module's business alone. In ARIA's current language: a change
+/// of language retunes the voice, which primes them again.
 pub fn phrases() -> &'static [&'static str] {
-    PHRASES
+    phrases_in(crate::lang::current())
 }
 
 /// Decides, turn after turn, whether a waiting phrase is needed.
@@ -125,7 +140,8 @@ impl Filler {
 
     /// The grace period expired with nothing from the model yet.
     pub fn grace_expired(&mut self) -> Waiting {
-        let phrase = PHRASES[self.next % PHRASES.len()];
+        let phrases = phrases();
+        let phrase = phrases[self.next % phrases.len()];
         self.next = self.next.wrapping_add(1);
         Waiting::Say(phrase)
     }
@@ -191,16 +207,16 @@ mod tests {
     /// the user hears the mistake before the answer.
     #[test]
     fn no_phrase_commits_to_anything() {
-        for phrase in PHRASES {
+        for phrase in PHRASES_FR.iter().chain(PHRASES_EN) {
             let lower = phrase.to_lowercase();
-            for leak in ["météo", "fichier", "cherche la", "trouve", "degré"] {
+            for leak in ["météo", "fichier", "cherche la", "trouve", "degré", "weather", "file", "find"] {
                 assert!(!lower.contains(leak), "{phrase} promises {leak}");
             }
             // A duration is a promise too. A delegated task takes seconds or
             // minutes, and the core does not know which when it speaks — so
             // "Une seconde." was a lie about half the time. Added on
             // 2026-10-30, after the two phrases that said it were removed.
-            for clock in ["seconde", "minute", "instant", "vite"] {
+            for clock in ["seconde", "minute", "instant", "vite", "second", "moment", "quick"] {
                 assert!(!lower.contains(clock), "{phrase} promet une durée");
             }
             assert!(phrase.len() < 24, "{phrase} is too long to be a filler");
@@ -215,6 +231,15 @@ mod tests {
     /// somewhere else, or `phrases()` is narrowed to "the short ones", the
     /// symptom is one filler in five that arrives 272 ms late and nothing in
     /// the log to say which.
+    /// Every language offers as many phrases, so the rotation and the cache
+    /// behave the same whichever is spoken.
+    #[test]
+    fn every_language_has_its_five_phrases() {
+        for lang in Lang::ALL {
+            assert_eq!(phrases_in(lang).len(), PHRASES_FR.len(), "{lang:?}");
+        }
+    }
+
     #[test]
     fn everything_that_can_be_said_was_offered_for_priming() {
         let offered = phrases();

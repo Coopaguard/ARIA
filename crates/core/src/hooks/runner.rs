@@ -124,14 +124,14 @@ pub async fn run(job: &Job, runs: &Runs) -> Ran {
         Ok(stdout) => {
             let shown = truncate(stdout.trim(), 500);
             if !shown.is_empty() {
-                tracing::debug!(hook = %job.id, "sortie du script : {}", mask(&shown, &job.secrets));
+                tracing::debug!(hook = %job.id, "script output: {}", mask(&shown, &job.secrets));
             }
             if !posted.is_empty() {
                 Verdict::Event(super::inbox::merge(posted))
             } else if matches!(output::parse(&stdout), Ok(Outcome::Event(_))) {
                 // The first contract, before 2026-11-29: said, not guessed.
                 Verdict::Failed(
-                    "le script a écrit son événement sur sa sortie : il doit l'envoyer à                      ARIA_HOOK_URL avec ARIA_HOOK_KEY (skill aria-hooks)"
+                    crate::tr!(fr: "le script a écrit son événement sur sa sortie : il doit l'envoyer à ARIA_HOOK_URL avec ARIA_HOOK_KEY (skill aria-hooks)", en: "the script wrote its event on its output: it must send it to ARIA_HOOK_URL with ARIA_HOOK_KEY (skill aria-hooks)")
                         .into(),
                 )
             } else {
@@ -159,18 +159,34 @@ pub async fn run(job: &Job, runs: &Runs) -> Ran {
 /// The script's stdout when it ended well.
 async fn attempt(job: &Job, state: &Path, key: &str) -> Result<String, String> {
     let url = job.url.as_deref().ok_or_else(|| {
-        format!(
-            "l'entrée des hooks (port {}) n'est pas ouverte : ARIA tourne-t-elle deux fois ?",
-            super::inlet::PORT
+        crate::tr!(
+            fr: format!(
+                "l'entrée des hooks (port {}) n'est pas ouverte : ARIA tourne-t-elle deux fois ?",
+                super::inlet::PORT
+            ),
+            en: format!(
+                "the hooks inlet (port {}) is not open: is ARIA running twice?",
+                super::inlet::PORT
+            ),
         )
     })?;
     let script = job.dir.join(&job.script);
     if !script.is_file() {
-        return Err(format!("le script {} est introuvable", job.script));
+        return Err(crate::tr!(
+            fr: format!("le script {} est introuvable", job.script),
+            en: format!("the script {} cannot be found", job.script),
+        ));
     }
     let (program, args) = interpreter(&script)
-        .ok_or_else(|| format!("aucun interpréteur connu pour {}", job.script))?;
-    std::fs::create_dir_all(state).map_err(|e| format!("state/ n'a pas pu être créé : {e}"))?;
+        .ok_or_else(|| {
+            crate::tr!(
+                fr: format!("aucun interpréteur connu pour {}", job.script),
+                en: format!("no known interpreter for {}", job.script),
+            )
+        })?;
+    std::fs::create_dir_all(state).map_err(|e| {
+        crate::tr!(fr: format!("state/ n'a pas pu être créé : {e}"), en: format!("state/ could not be created: {e}"))
+    })?;
 
     let mut command = crate::process::tokio_command(&program);
     command
@@ -192,10 +208,25 @@ async fn attempt(job: &Job, state: &Path, key: &str) -> Result<String, String> {
     }
     let child = command
         .spawn()
-        .map_err(|e| format!("{} n'a pas pu démarrer : {e}", program.to_string_lossy()))?;
+        .map_err(|e| {
+            crate::tr!(
+                fr: format!("{} n'a pas pu démarrer : {e}", program.to_string_lossy()),
+                en: format!("{} could not start: {e}", program.to_string_lossy()),
+            )
+        })?;
     let out = match tokio::time::timeout(job.timeout, child.wait_with_output()).await {
-        Err(_) => return Err(format!("délai dépassé ({} s)", job.timeout.as_secs())),
-        Ok(Err(e)) => return Err(format!("le script n'a pas pu être lu : {e}")),
+        Err(_) => {
+            return Err(crate::tr!(
+                fr: format!("délai dépassé ({} s)", job.timeout.as_secs()),
+                en: format!("timed out ({} s)", job.timeout.as_secs()),
+            ))
+        }
+        Ok(Err(e)) => {
+            return Err(crate::tr!(
+                fr: format!("le script n'a pas pu être lu : {e}"),
+                en: format!("the script could not be read: {e}"),
+            ))
+        }
         Ok(Ok(out)) => out,
     };
     if !out.status.success() {
@@ -204,10 +235,13 @@ async fn attempt(job: &Job, state: &Path, key: &str) -> Result<String, String> {
         let code = out
             .status
             .code()
-            .map_or_else(|| "interrompu".to_string(), |c| format!("code {c}"));
+            .map_or_else(|| crate::tr!(fr: "interrompu", en: "interrupted").to_string(), |c| format!("code {c}"));
         return Err(match last {
-            Some(line) => format!("échec ({code}) : {}", truncate(line, 300)),
-            None => format!("échec ({code})"),
+            Some(line) => crate::tr!(
+                fr: format!("échec ({code}) : {}", truncate(line, 300)),
+                en: format!("failed ({code}): {}", truncate(line, 300)),
+            ),
+            None => crate::tr!(fr: format!("échec ({code})"), en: format!("failed ({code})")),
         });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())

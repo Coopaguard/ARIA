@@ -8,26 +8,34 @@
  * a truncated container.
  */
 import type { Attachment } from "../lib/contract";
+import { lang, tr } from "../lib/i18n";
 
 defineProps<{ file: Attachment; removable?: boolean }>();
 const emit = defineEmits<{ remove: [] }>();
 
-const LABEL: Record<Attachment["kind"], string> = {
-  text: "texte, joint au message",
-  image: "image",
-  document: "document PDF",
-  file: "fichier, envoyé par son chemin",
-};
+function label(kind: Attachment["kind"]): string {
+  switch (kind) {
+    case "text":
+      return tr({ fr: "texte, joint au message", en: "text, joined to the message" });
+    case "image":
+      return "image";
+    case "document":
+      return tr({ fr: "document PDF", en: "PDF document" });
+    case "file":
+      return tr({ fr: "fichier, envoyé par son chemin", en: "file, sent by its path" });
+  }
+}
 
 function weight(size: number): string {
-  if (size < 1024) return `${size} o`;
-  if (size < 1024 * 1024) return `${Math.round(size / 1024)} Ko`;
-  return `${(size / (1024 * 1024)).toFixed(1)} Mo`;
+  const [b, k, m] = lang.value === "en" ? ["B", "KB", "MB"] : ["o", "Ko", "Mo"];
+  if (size < 1024) return `${size} ${b}`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} ${k}`;
+  return `${(size / (1024 * 1024)).toFixed(1)} ${m}`;
 }
 </script>
 
 <template>
-  <span class="chip" :title="`${file.name} — ${LABEL[file.kind]}, ${weight(file.size)}`">
+  <span class="chip" :title="`${file.name} — ${label(file.kind)}, ${weight(file.size)}`">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
       <template v-if="file.kind === 'image'">
         <rect x="3" y="5" width="18" height="14" rx="2" />

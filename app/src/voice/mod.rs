@@ -228,7 +228,7 @@ impl Stretch {
             excess_median = ?at(0.5),
             excess_p90 = ?at(0.9),
             excess_max = ?at(1.0),
-            "porte d'écho, fin de phrase d'ARIA"
+            "echo gate, end of ARIA's sentence"
         );
     }
 }
@@ -295,7 +295,7 @@ impl Barge {
                 let score = voicing(&window);
                 self.previous = window.split_off(FRAME);
                 if score < VOICED {
-                    tracing::trace!(score, "énergie sans voix (souffle ?) : pas une interruption");
+                    tracing::trace!(score, "energy without voice (breath?): not an interruption");
                 }
                 score >= VOICED
             };
@@ -549,7 +549,7 @@ pub fn spawn(
         .name("aria-voice".into())
         .spawn(move || {
             if let Err(e) = listen(core, cal, name, wake, pending, speaker, spoken) {
-                tracing::error!("la chaîne vocale s'est arrêtée : {e:#}");
+                tracing::error!("the voice chain stopped: {e:#}");
             }
         })
         .expect("the voice thread can be named");
@@ -575,7 +575,7 @@ fn listen(
         Recorder::open_with_failure_handler(RecorderConfig::speech(), |error| {
             // Said out loud rather than swallowed: a microphone that dropped
             // mid-session looks exactly like an assistant that stopped caring.
-            tracing::error!("le micro a lâché : {error}");
+            tracing::error!("the microphone gave out: {error}");
         })
         .map_err(|e| anyhow::anyhow!("cannot open the microphone: {e}"))?;
     tracing::info!(device = ?recorder.info(), "micro ouvert");
@@ -595,7 +595,7 @@ fn listen(
                 engine = None;
                 capturing = false;
                 core.set_voice_state(VoiceState::Idle);
-                tracing::info!("écoute coupée, modèles déchargés");
+                tracing::info!("listening off, models unloaded");
             }
             std::thread::sleep(OFF_POLL);
             continue;
@@ -628,15 +628,19 @@ fn listen(
                     // Parking rather than retrying: a missing model does not
                     // appear by itself, and a retry loop would fill the log
                     // instead of the gap.
-                    tracing::error!("chaîne vocale indisponible, écoute désactivée : {e:#}");
+                    tracing::error!("voice chain unavailable, listening off: {e:#}");
                     // On screen too (2026-11-27): a deaf ARIA whose window
                     // looks ready is a user talking to nothing.
                     core.set_fault(
                         aria_core::events::Part::Hearing,
                         Some(
-                            "Je ne peux pas t'entendre : le modèle d'écoute ne s'est pas chargé. \
-                             Le détail est dans le journal ; tu peux toujours écrire."
-                                .into(),
+                            aria_core::tr!(
+                                fr: "Je ne peux pas t'entendre : le modèle d'écoute ne s'est pas chargé. \
+                                     Le détail est dans le journal ; tu peux toujours écrire.",
+                                en: "I can't hear you: the listening model did not load. \
+                                     The detail is in the log; you can still type.",
+                            )
+                            .into(),
                         ),
                     );
                     // Left idle rather than stuck loading: the orb must not
@@ -652,7 +656,7 @@ fn listen(
                 .map_err(|e| anyhow::anyhow!("cannot start recording: {}", e.error))?;
             capturing = true;
             drain(&rx);
-            tracing::info!("écoute active");
+            tracing::info!("active listening");
         }
 
         // The main agent's engine changed between Parakeet and a model that
@@ -672,12 +676,12 @@ fn listen(
                 Ok(loaded) => {
                     tracing::info!(
                         transcription = loaded.transcribes(),
-                        "oreille rechargée pour le nouveau moteur"
+                        "ear reloaded for the new engine"
                     );
                     engine = Some(loaded);
                 }
                 Err(e) => {
-                    tracing::error!("oreille indisponible, écoute désactivée : {e:#}");
+                    tracing::error!("ear unavailable, listening off: {e:#}");
                     let _ = recorder.stop();
                     return Ok(());
                 }
@@ -710,14 +714,14 @@ fn listen(
                     Some(speaker) => {
                         let fed = barge.feed(&samples, speaker);
                         if fed.hushed > 0 {
-                            tracing::trace!(frames = fed.hushed, "ma propre voix, cachée à l'oreille");
+                            tracing::trace!(frames = fed.hushed, "my own voice, hidden from the ear");
                         }
                         watch.aria_spoke |= speaker.state() == Playing::Speaking;
                         watch.cut |= fed.cut;
                         if fed.cut {
                             tracing::info!(
                                 coupling = ?barge.coupling(),
-                                "on me parle dessus — je me tais"
+                                "talked over — I fall silent"
                             );
                             speaker.silence();
                             // And the answer being written, not only the one
@@ -809,9 +813,9 @@ fn act(
         tracing::warn!(
             ?coupling,
             turn = ?heard.turn,
-            "transcript reconnu comme ma propre voix : tour ignoré"
+            "transcript recognised as my own voice: turn ignored"
         );
-        tracing::trace!(transcript = %heard.transcript, "écho vétoé");
+        tracing::trace!(transcript = %heard.transcript, "echo vetoed");
         // The voice state is deliberately left alone. ARIA may still be
         // speaking this very sentence, and announcing `Listening` here would
         // light the orb for a turn that never happened.
@@ -828,9 +832,9 @@ fn act(
         tracing::info!(
             ?coupling,
             kept = rest.split_whitespace().count(),
-            "début du tour reconnu comme ma propre voix : retiré"
+            "start of the turn recognised as my own voice: removed"
         );
-        tracing::trace!(transcript = %heard.transcript, "écho retiré");
+        tracing::trace!(transcript = %heard.transcript, "echo removed");
         heard.transcript = rest;
     }
     // A pause with no words in it — a breath, vape breathed out near the
@@ -840,7 +844,7 @@ fn act(
     // the state is left alone; a complete one also leaves the turn, so the
     // next real sentence does not start with it.
     if !has_words(&heard.transcript) {
-        tracing::debug!(turn = ?heard.turn, "pause sans mots : ignorée");
+        tracing::debug!(turn = ?heard.turn, "pause without words: ignored");
         if heard.turn == Turn::Over {
             engine.end_turn();
         }
@@ -853,8 +857,7 @@ fn act(
         // The one case a user reads as a failure. Said plainly, with the fix
         // in it, because the alternative is concluding the microphone is dead.
         tracing::info!(
-            "tour complet entendu, mais mon nom n'y était pas — en mode hybride je me tais. \
-             Dis « Aria, … » ou passe en écoute active."
+            "whole turn heard, but my name was not in it — in hybrid mode I stay silent. Say « Aria, … » or switch to active listening."
         );
     }
     if named {
@@ -862,8 +865,8 @@ fn act(
         // listening there, so it cannot arrive. A refusal is worth a line
         // either way: it means a trigger was invented somewhere.
         match core.apply_audio(ModeTrigger::NameHeard) {
-            Ok(change) => tracing::info!(?change, "mon nom a été entendu"),
-            Err(e) => tracing::debug!("nom entendu, sans effet : {e}"),
+            Ok(change) => tracing::info!(?change, "my name was heard"),
+            Err(e) => tracing::debug!("name heard, to no effect: {e}"),
         }
     }
 
@@ -909,7 +912,7 @@ fn act(
     // transcribed with the name still in front of it and arrives as one
     // sentence: « Ariane. Quel jour est-on ? ». Which is what was said.
     if name_only {
-        tracing::info!("on m'appelle : j'attends la suite plutôt que de répondre au nom seul");
+        tracing::info!("I am called: waiting for the rest rather than answering the name alone");
         core.set_voice_state(VoiceState::Listening);
         return;
     }
@@ -918,8 +921,8 @@ fn act(
     // exchange, it is not a request.
     if allowed.sleep {
         match core.apply_audio(ModeTrigger::SpokenSleep) {
-            Ok(change) => tracing::info!(?change, "mise en veille demandée à la voix"),
-            Err(e) => tracing::debug!("demande de veille sans effet : {e}"),
+            Ok(change) => tracing::info!(?change, "sleep asked for by voice"),
+            Err(e) => tracing::debug!("sleep request to no effect: {e}"),
         }
         core.set_voice_state(VoiceState::Idle);
         engine.end_turn();
@@ -1002,22 +1005,19 @@ fn hear(core: &Core, engine: &mut Engine, heard: Heard, watch: &mut Watch) {
         let my_own_voice = watch.aria_spoke && !watch.cut;
         if heard.addressed && !my_own_voice {
             match core.apply_audio(ModeTrigger::NameHeard) {
-                Ok(change) => tracing::info!(?change, "mon nom a été entendu"),
-                Err(e) => tracing::debug!("nom entendu, sans effet : {e}"),
+                Ok(change) => tracing::info!(?change, "my name was heard"),
+                Err(e) => tracing::debug!("name heard, to no effect: {e}"),
             }
         }
         if core.audio_mode() != AudioMode::Active {
             if heard.turn == Turn::Over {
                 if engine.hears_name() {
                     tracing::info!(
-                        "tour complet entendu, mais mon nom n'y était pas — en mode hybride je me \
-                         tais. Dis « Aria, … » ou passe en écoute active."
+                        "whole turn heard, but my name was not in it — in hybrid mode I stay silent. Say « Aria, … » or switch to active listening."
                     );
                 } else {
                     tracing::info!(
-                        "tour entendu, mais le mode hybride ne fonctionne pas sans le détecteur de \
-                         mot de réveil : sans transcription je ne reconnais pas mon nom. Passe en \
-                         écoute active (raccourci ou orbe)."
+                        "turn heard, but hybrid mode does not work without the wake word detector: without a transcript I do not recognise my name. Switch to active listening (shortcut or orb)."
                     );
                 }
                 engine.end_turn();
@@ -1035,8 +1035,7 @@ fn hear(core: &Core, engine: &mut Engine, heard: Heard, watch: &mut Watch) {
     let finished = std::mem::take(watch);
     if finished.aria_spoke && !finished.cut {
         tracing::warn!(
-            "tour entendu pendant que je parlais, sans interruption reconnue : ignoré — sans \
-             doute ma propre voix"
+            "turn heard while I was speaking, with no interruption recognised: ignored — probably my own voice"
         );
         engine.end_turn();
         return;
@@ -1046,9 +1045,9 @@ fn hear(core: &Core, engine: &mut Engine, heard: Heard, watch: &mut Watch) {
         return;
     };
     tracing::info!(
-        secondes = audio.len() as f32 / aria_voice::wav::SAMPLE_RATE as f32,
+        seconds = audio.len() as f32 / aria_voice::wav::SAMPLE_RATE as f32,
         prosody = heard.prosody,
-        "tour complet, envoyé en audio"
+        "whole turn, sent as audio"
     );
     core.set_voice_state(VoiceState::Thinking);
     core.heard_audio(audio);

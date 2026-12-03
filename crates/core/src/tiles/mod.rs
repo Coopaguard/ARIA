@@ -447,29 +447,29 @@ impl Form {
     /// is on screen.
     pub fn refused(&self) -> Option<String> {
         if self.fields.is_empty() {
-            return Some("Un formulaire sans champ ne sert à rien.".into());
+            return Some("A form without a field is of no use.".into());
         }
         if self.fields.len() > MAX_FIELDS {
             return Some(format!(
-                "Au plus {MAX_FIELDS} champs par tuile : une tuile est un petit panneau, \
-                 pas un questionnaire. Pose le reste à voix haute."
+                "At most {MAX_FIELDS} fields per tile: a tile is a small panel, \
+                 not a questionnaire. Ask the rest aloud."
             ));
         }
         let mut seen = Vec::new();
         for field in &self.fields {
             let name = field.name.trim();
             if name.is_empty() {
-                return Some("Chaque champ a besoin d'un `name`.".into());
+                return Some("Each field needs a `name`.".into());
             }
             if seen.contains(&name) {
                 return Some(format!(
-                    "Deux champs portent le nom « {name} » : la réponse serait ambiguë."
+                    "Two fields are named « {name} »: the answer would be ambiguous."
                 ));
             }
             seen.push(name);
             if field.kind == FieldKind::Choice && field.options.len() < 2 {
                 return Some(format!(
-                    "Le champ « {name} » est un choix : donne-lui au moins deux `options`."
+                    "The field « {name} » is a choice: give it at least two `options`."
                 ));
             }
         }
@@ -479,7 +479,7 @@ impl Form {
     /// The button's label, defaulted.
     pub fn button(&self) -> &str {
         let label = self.submit.trim();
-        if label.is_empty() { "Envoyer" } else { label }
+        if label.is_empty() { crate::tr!(fr: "Envoyer", en: "Send") } else { label }
     }
 
     /// What the session reads when the form comes back.
@@ -496,7 +496,7 @@ impl Form {
     /// asked for is a key the session cannot interpret. Dropping it here is
     /// cheaper than teaching every reader to ignore it.
     pub fn report(&self, title: &str, answers: &HashMap<String, String>) -> String {
-        let mut out = format!("L'utilisateur a rempli le formulaire de la tuile « {title} » :\n");
+        let mut out = format!("The user filled in the form of the tile « {title} »:\n");
         for field in &self.fields {
             let label = if field.label.trim().is_empty() {
                 field.name.as_str()
@@ -505,11 +505,11 @@ impl Form {
             };
             let given = answers.get(&field.name).map(String::as_str).unwrap_or("");
             let given = if given.trim().is_empty() {
-                "(laissé vide)"
+                "(left empty)"
             } else {
                 given.trim()
             };
-            out.push_str(&format!("- {label} : {given}\n"));
+            out.push_str(&format!("- {label}: {given}\n"));
         }
         out.push_str(
             "Réponds à partir de ces valeurs. Si une tuile doit être mise à jour, \
@@ -816,7 +816,7 @@ pub fn bind() -> anyhow::Result<std::net::TcpListener> {
              afficherait des tuiles vides"
         )
     })?;
-    tracing::info!("bac à sable des tuiles sur http://{addr}/");
+    tracing::info!("tiles sandbox on http://{addr}/");
     Ok(listener)
 }
 
@@ -837,7 +837,7 @@ pub async fn serve_on(listener: std::net::TcpListener, tiles: Arc<Registry>) -> 
         .with_state(Sandbox { tiles });
     axum::serve(listener, app)
         .await
-        .context("le bac à sable des tuiles s'est arrêté")
+        .context("the tiles sandbox stopped")
 }
 
 async fn health() -> &'static str {
@@ -858,9 +858,9 @@ async fn tile(State(sandbox): State<Sandbox>, Path(id): Path<String>) -> Respons
     // Every knock is logged, because the question « did the window even
     // reach us? » had no answer on 2026-11-03 and cost two rounds of
     // guessing. One line per tile load is nothing.
-    tracing::debug!("bac à sable : document demandé pour la tuile {id}");
+    tracing::debug!("sandbox: document asked for the tile {id}");
     let Some(tile) = sandbox.tiles.by_id(&id) else {
-        return (StatusCode::NOT_FOUND, "aucune tuile").into_response();
+        return (StatusCode::NOT_FOUND, "no tile").into_response();
     };
     let mut response = axum::response::Html(tile.document()).into_response();
     let headers = response.headers_mut();
@@ -914,17 +914,17 @@ async fn tile_file(
     headers: axum::http::HeaderMap,
 ) -> Response {
     let Some(tile) = sandbox.tiles.by_id(&id) else {
-        return (StatusCode::NOT_FOUND, "aucune tuile").into_response();
+        return (StatusCode::NOT_FOUND, "no tile").into_response();
     };
     // Resolved against what the session declared, never against the request.
     let Some(file) = tile.file(&name) else {
-        return (StatusCode::NOT_FOUND, "fichier non déclaré").into_response();
+        return (StatusCode::NOT_FOUND, "file not declared").into_response();
     };
 
     let Ok(bytes) = std::fs::read(&file.path) else {
         // The session owns the path and may have moved or deleted it since.
         // Said as a 404 rather than a 500: nothing is broken here.
-        tracing::warn!("tuile {id} : {} est illisible", file.path);
+        tracing::warn!("tile {id}: {} is unreadable", file.path);
         return (StatusCode::NOT_FOUND, "fichier illisible").into_response();
     };
 
@@ -1177,7 +1177,7 @@ mod tests {
                 .map(|n| a_field(&format!("f{n}"), FieldKind::Text))
                 .collect(),
         };
-        assert!(too_many.refused().expect("refusé").contains("voix haute"));
+        assert!(too_many.refused().expect("refusé").contains("aloud"));
 
         let nameless = Form {
             submit: String::new(),
@@ -1237,7 +1237,7 @@ mod tests {
 
         let report = form.report("Météo · Lyon", &answers);
         assert!(report.contains("Météo · Lyon"), "{report}");
-        assert!(report.contains("- Ville : Saint-Just"), "{report}");
+        assert!(report.contains("- Ville: Saint-Just"), "{report}");
         assert!(
             !report.contains("admin"),
             "un champ non déclaré a traversé : {report}"
@@ -1254,7 +1254,7 @@ mod tests {
             fields: vec![a_field("ville", FieldKind::Text)],
         };
         let report = form.report("Météo", &HashMap::new());
-        assert!(report.contains("laissé vide"), "{report}");
+        assert!(report.contains("left empty"), "{report}");
     }
 
     /// Decision 10 and SEP-1865: the host refuses, and it refuses by default.

@@ -122,7 +122,7 @@ pub struct Audio(pub Arc<[f32]>);
 
 impl std::fmt::Debug for Audio {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Audio({} échantillons)", self.0.len())
+        write!(f, "Audio({} samples)", self.0.len())
     }
 }
 
@@ -347,7 +347,7 @@ impl Conversation {
             .expect("journal poisoned")
             .said(told.at(), format!("{text}{names}"));
         if let Err(e) = self.to_agent.try_send(told) {
-            tracing::warn!("l'agent principal n'a pas reçu « {text} » : {e}");
+            tracing::warn!("the main agent did not receive « {text} »: {e}");
         }
     }
 
@@ -369,7 +369,7 @@ impl Conversation {
             .expect("journal poisoned")
             .said(told.at(), format!("{}{names}", told.text()));
         if let Err(e) = self.to_agent.try_send(told) {
-            tracing::warn!("l'agent principal n'a pas reçu un message vocal : {e}");
+            tracing::warn!("the main agent did not receive a voice message: {e}");
         }
     }
 
@@ -399,7 +399,7 @@ impl Conversation {
             return;
         };
         if self.to_agent.send(Told::resumed(replay)).await.is_err() {
-            tracing::warn!("l'agent principal n'a pas reçu le fil repris");
+            tracing::warn!("the main agent did not receive the resumed thread");
         }
     }
 
@@ -451,23 +451,23 @@ impl Conversation {
                     .await
                 {
                     Ok(reached) => {
-                        tracing::info!(tache = %call.task, suite_de = previous, "suite envoyée à la même session");
+                        tracing::info!(task = %call.task, follows = previous, "follow-up sent to the same session");
                         self.delegations.record(&id, reached);
                         let pending = self
                             .journal
                             .lock()
                             .expect("journal poisoned")
                             .delegated(clock::now(), id.as_str(), call.task);
-                        return Ok(format!("Tâche {id}, suite de {previous}. {pending}"));
+                        return Ok(format!("Task {id}, follows {previous}. {pending}"));
                     }
                     Err(e) => tracing::warn!(
-                        suite_de = previous,
-                        "la session de la tâche ne répond plus, une nouvelle est ouverte : {e:#}"
+                        follows = previous,
+                        "the task's session no longer answers, a new one is opened: {e:#}"
                     ),
                 },
                 None => tracing::warn!(
-                    suite_de = previous,
-                    "tâche inconnue pour une suite : une nouvelle session est ouverte"
+                    follows = previous,
+                    "unknown task for a follow-up: a new session is opened"
                 ),
             }
         }
@@ -482,10 +482,10 @@ impl Conversation {
         let tier = call.tier();
         let model = crate::providers::model_for(&provider.models(), tier).map(|m| m.id.clone());
         tracing::info!(
-            tache = %call.task,
+            task = %call.task,
             tier = tier.word(),
-            modele = ?model,
-            "tâche déléguée"
+            model = ?model,
+            "task delegated"
         );
 
         // An ordinary task goes to the session kept ready, whose connectors
@@ -529,7 +529,7 @@ impl Conversation {
             .delegated(clock::now(), id.as_str(), call.task);
         // The id comes first: it is what `follows` takes, and the model reads
         // it here, at the moment it may want to add to the task.
-        Ok(format!("Tâche {id}. {pending}"))
+        Ok(format!("Task {id}. {pending}"))
     }
 
     /// Turn one broker event into speech, if it is ours to speak.
@@ -551,14 +551,14 @@ impl Conversation {
                 // and sends it with `follows`, instead of opening a session
                 // that would draw a second tile.
                 if !self.core.tiles().shown_by(*session).is_empty() {
-                    returned.inform_agent.push_str(" (Sa tuile est à l'écran.)");
+                    returned.inform_agent.push_str(" (Its tile is on screen.)");
                 }
                 // A session that needs answers asks them one at a time
                 // (2026-11-27), and the answer must reach that session, not
                 // open another. Said here, where it applies, rather than in
                 // the system prompt, which pays for it on every turn.
                 if returned.speak.trim_end().ends_with('?') {
-                    returned.inform_agent.push_str(" (Sa réponse va à cette tâche, avec follows.)");
+                    returned.inform_agent.push_str(" (The answer goes to this task, with follows.)");
                 }
                 let proposals = self.core.take_memory_proposals(*session);
                 returned
@@ -670,8 +670,7 @@ impl Conversation {
                         // nothing else would explain it.
                         tracing::warn!(
                             missed,
-                            "la conversation a pris du retard sur le flux — un résultat a pu être \
-                             manqué"
+                            "the conversation fell behind the stream — a result may have been missed"
                         );
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
@@ -746,7 +745,7 @@ async fn hold_returns(
                 }
                 release_asked = false;
                 if oldest >= MAX_HOLD {
-                    tracing::warn!("un résultat attendait depuis {} s : dit quand même", oldest.as_secs());
+                    tracing::warn!("a result waited {} s: said anyway", oldest.as_secs());
                 }
                 // All of them: nothing is being answered, so they follow one
                 // another and nothing else comes between.
@@ -780,8 +779,8 @@ fn with_its_tiles(mut prompt: String, tiles: &[(String, String)]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     prompt.push_str(&format!(
-        "\n\nTes tuiles encore à l'écran : {list}. Si ceci en complète ou en change \
-         une, actualise-la avec refresh_tile au lieu d'en afficher une nouvelle."
+        "\n\nYour tiles still on screen: {list}. If this adds to or changes one, \
+         refresh it with refresh_tile instead of showing a new one."
     ));
     prompt
 }
@@ -804,7 +803,7 @@ impl crate::agent::journal::Sink for ToHistory {
             return;
         };
         self.core
-            .with_history("l'écriture d'un tour", |history| {
+            .with_history("writing a turn", |history| {
                 history.append(thread, entry)
             });
     }
@@ -1014,12 +1013,12 @@ mod tests {
 
         let told = channels.to_agent.recv().await.unwrap();
         assert_eq!(told.attached().len(), 1);
-        assert!(told.for_agent_as(Media::Blocks).contains("« capture.png » : l'image suit"));
-        assert!(told.for_agent().contains("ne reçoit pas les images"));
+        assert!(told.for_agent_as(Media::Blocks).contains("« capture.png »: the image follows"));
+        assert!(told.for_agent().contains("does not receive images"));
 
         let journal = conversation.journal.lock().unwrap();
         let said = format!("{:?}", journal.entries());
-        assert!(said.contains("pièces jointes : capture.png"), "{said}");
+        assert!(said.contains("attachments: capture.png"), "{said}");
         assert!(!said.contains("iVBO"), "no base64 in the journal: {said}");
     }
 }

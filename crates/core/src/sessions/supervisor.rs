@@ -73,7 +73,7 @@ impl Supervisor {
         // after the first call could arrive.
         let id = core.open_session(title, Some(spec.profile));
         self.start(core, provider, id, spec).await.inspect_err(|e| {
-            core.fail_session(id, format!("le lancement a échoué : {e}"));
+            core.fail_session(id, crate::tr!(fr: format!("le lancement a échoué : {e}"), en: format!("the launch failed: {e}")));
         })?;
         Ok(id)
     }
@@ -91,22 +91,25 @@ impl Supervisor {
     ) -> Option<SessionId> {
         let ready = self.ready.lock().unwrap().take()?;
         if &ready.key != key || !self.is_live(ready.id) {
-            tracing::info!(?ready.key, ?key, "session prête écartée : lancée autrement");
+            tracing::info!(?ready.key, ?key, "ready session set aside: launched otherwise");
             self.discard(ready.id);
             return None;
         }
         core.open_session_as(ready.id, title, Some(key.profile));
         match self.send(ready.id, prompt).await {
             Ok(()) => {
-                tracing::info!("tâche confiée à la session prête");
+                tracing::info!("task handed to the ready session");
                 Some(ready.id)
             }
             Err(e) => {
                 // The process is gone: say so on the session, and let the
                 // caller launch cold.
-                tracing::warn!("la session prête ne répond plus : {e:#}");
+                tracing::warn!("the ready session no longer answers: {e:#}");
                 self.discard(ready.id);
-                core.fail_session(ready.id, "la session prête ne répondait plus : relancée");
+                core.fail_session(
+                    ready.id,
+                    crate::tr!(fr: "la session prête ne répondait plus : relancée", en: "the ready session no longer answered: launched again"),
+                );
                 None
             }
         }
@@ -133,10 +136,10 @@ impl Supervisor {
         let spec = LaunchSpec { prompt: String::new(), ..spec };
         match self.start(core, provider, id, spec).await {
             Ok(()) => {
-                tracing::debug!(?key, "session prête lancée");
+                tracing::debug!(?key, "ready session launched");
                 *self.ready.lock().unwrap() = Some(Ready { id, key });
             }
-            Err(e) => tracing::warn!("la session prête n'a pas pu être lancée : {e:#}"),
+            Err(e) => tracing::warn!("the ready session could not be launched: {e:#}"),
         }
         self.preparing.store(false, Ordering::Release);
     }
@@ -145,7 +148,7 @@ impl Supervisor {
     /// its minimum, or an engine or profile that changed.
     pub fn drop_ready(&self) {
         if let Some(ready) = self.ready.lock().unwrap().take() {
-            tracing::debug!("session prête arrêtée");
+            tracing::debug!("ready session stopped");
             self.discard(ready.id);
         }
     }
@@ -187,7 +190,7 @@ impl Supervisor {
             tracing::info!(
                 engine = provider.id(),
                 ?profile,
-                "ce moteur ne sait pas demander : politique figée au lancement"
+                "this engine cannot ask: policy frozen at launch"
             );
             (
                 None,
@@ -255,7 +258,7 @@ impl Supervisor {
                 // A session kept ready is not in the registry until it has a
                 // task: whatever it says before is nobody's.
                 if !core.sessions().iter().any(|s| s.id == id) {
-                    tracing::debug!("session prête : événement ignoré {event:?}");
+                    tracing::debug!("ready session: event ignored {event:?}");
                     continue;
                 }
                 apply(&core, id, event, &mut running);
@@ -265,7 +268,7 @@ impl Supervisor {
             {
                 let mut slot = ready.lock().unwrap();
                 if slot.as_ref().is_some_and(|r| r.id == id) {
-                    tracing::info!("la session prête s'est arrêtée");
+                    tracing::info!("the ready session stopped");
                     *slot = None;
                 }
             }
@@ -280,7 +283,10 @@ impl Supervisor {
                 .iter()
                 .any(|s| s.id == id && s.state.is_live())
             {
-                core.fail_session(id, "le processus s'est terminé sans rendre de résultat");
+                core.fail_session(
+                    id,
+                    crate::tr!(fr: "le processus s'est terminé sans rendre de résultat", en: "the process ended without giving a result"),
+                );
             }
             // The endpoint goes with the process, and so do any requests still
             // open against it: whatever would have acted on an approval is
@@ -302,7 +308,7 @@ impl Supervisor {
             .lock()
             .unwrap()
             .remove(&id)
-            .ok_or_else(|| anyhow::anyhow!("aucune session vivante pour {id}"))?;
+            .ok_or_else(|| anyhow::anyhow!("{}", crate::tr!(fr: format!("aucune session vivante pour {id}"), en: format!("no live session for {id}"))))?;
         let result = session.send(text).await;
         self.live.lock().unwrap().insert(id, session);
         result
@@ -455,11 +461,11 @@ fn apply(
         } => {
             if warning {
                 tracing::warn!(
-                    "quota {window} à {:.0} % — le palier local devient pertinent",
+                    "quota {window} at {:.0} % — the local tier becomes relevant",
                     utilization * 100.0
                 );
             } else {
-                tracing::debug!("quota {window} à {:.0} %", utilization * 100.0);
+                tracing::debug!("quota {window} at {:.0} %", utilization * 100.0);
             }
         }
 

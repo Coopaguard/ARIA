@@ -129,7 +129,7 @@ async fn a_real_mcp_client_lists_three_tools_and_gets_a_page() {
         .await
         .expect("a proposal without a session is an answer, not a failure");
     let said = format!("{:?}", orphan.content);
-    assert!(said.contains("pas reconnue"), "{said}");
+    assert!(said.contains("not recognised"), "{said}");
 }
 
 // -------------------------------------------------------------- the proposal
@@ -181,7 +181,7 @@ async fn a_session_proposes_over_http_and_the_proposal_is_its_own() {
     });
     let (status, _, body) = exchange(port, &path, Some(&id), &call).await;
     assert_eq!(status, 200, "{body}");
-    assert!(body.contains("Proposé"), "{body}");
+    assert!(body.contains("Suggested"), "{body}");
 
     let kept = core.take_memory_proposals(session);
     assert_eq!(kept.len(), 1);

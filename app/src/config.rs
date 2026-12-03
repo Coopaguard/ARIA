@@ -156,10 +156,7 @@ impl HooksInlet {
             Ok(ip) => (ip, None),
             Err(_) => (
                 local,
-                Some(format!(
-                    "adresse « {} » illisible : l'entrée des hooks reste sur 127.0.0.1",
-                    self.address.trim()
-                )),
+                Some(aria_core::tr!(fr: format!("adresse « {} » illisible : l'entrée des hooks reste sur 127.0.0.1", self.address.trim()), en: format!("address « {} » unreadable: the hooks inlet stays on 127.0.0.1", self.address.trim()))),
             ),
         }
     }
@@ -337,7 +334,11 @@ pub struct Voice {
     /// Which engine does the speaking.
     pub engine: Engine,
 
-    /// The language a voice is picked for when none is chosen.
+    /// ARIA's language: what she hears, says and shows — `fr` or `en`.
+    ///
+    /// **The one language setting** (2026-12-02), kept under `voice` where it
+    /// already was, so a settings file written before needs nothing: read
+    /// through `aria_core::lang::Lang`, and an unknown tag is French.
     ///
     /// Shared by both engines on purpose: it is a fact about the user, not
     /// about an engine. Each translates it its own way — Phonon picks its
@@ -494,7 +495,7 @@ impl Config {
         match self.calibration.get(device) {
             Some(stored) if stored.is_plausible() => *stored,
             Some(_) => {
-                tracing::warn!(device, "calibration hors des bornes, défauts appliqués");
+                tracing::warn!(device, "calibration out of bounds, defaults applied");
                 Calibration::default()
             }
             None => Calibration::default(),
@@ -508,6 +509,11 @@ impl Config {
         Ok(dir.join("aria.toml"))
     }
 
+    /// ARIA's language, from [`Voice::language`].
+    pub fn lang(&self) -> aria_core::lang::Lang {
+        aria_core::lang::Lang::from_tag_or_default(&self.voice.language)
+    }
+
     /// Read the file, or hand back the defaults.
     ///
     /// A missing file is the normal first run, not an error. A **malformed**
@@ -518,10 +524,12 @@ impl Config {
         match std::fs::read_to_string(path) {
             Ok(text) => match toml::from_str::<Self>(&text) {
                 Ok(mut config) => {
+                    // One of the languages ARIA speaks, as its tag.
+                    config.voice.language = config.lang().tag().into();
                     let engine = config.voice.engine.in_force();
                     if engine != config.voice.engine {
                         tracing::warn!(
-                            "moteur de voix {:?} suspendu, {engine:?} à la place",
+                            "voice engine {:?} suspended, {engine:?} instead",
                             config.voice.engine
                         );
                         config.voice.engine = engine;
@@ -530,7 +538,7 @@ impl Config {
                     // switch gone from the screen, `false` here would leave
                     // her mute with nothing to undo it.
                     if !config.voice.enabled {
-                        tracing::warn!("voix désactivée dans aria.toml : réactivée, l'orbe s'en charge");
+                        tracing::warn!("voice off in aria.toml: turned back on, the orb handles it");
                         config.voice.enabled = true;
                     }
                     // The name is no longer a setting: ARIA is called Aria.
@@ -538,7 +546,7 @@ impl Config {
                     // renamed config starts over rather than keeping them.
                     if config.name.canonical != Name::default().canonical {
                         tracing::warn!(
-                            "nom {:?} ignoré : l'assistante s'appelle Aria",
+                            "name {:?} ignored: the assistant is called Aria",
                             config.name.canonical
                         );
                         config.name = Name::default();
@@ -549,11 +557,11 @@ impl Config {
                     if !kyutai.is_empty()
                         && !aria_voice::tts::kyutai::VOICES.iter().any(|v| v.id == kyutai)
                     {
-                        tracing::warn!(voix = kyutai, "voix retirée du catalogue : voix par défaut");
+                        tracing::warn!(voice = kyutai, "voice removed from the catalogue: default voice");
                         config.voice.kyutai.voice.clear();
                     }
                     if !config.wake.is_plausible() {
-                        tracing::warn!(wake = ?config.wake, "réglages du mot de réveil hors des bornes, défauts appliqués");
+                        tracing::warn!(wake = ?config.wake, "wake word settings out of bounds, defaults applied");
                         config.wake = aria_voice::wake::Settings::default();
                     }
                     config

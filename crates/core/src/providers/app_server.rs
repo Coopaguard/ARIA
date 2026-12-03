@@ -131,9 +131,11 @@ impl AgentSession for CodexSession {
     async fn send(&mut self, text: &str) -> anyhow::Result<()> {
         self.prompts
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("la session est fermée"))?
+            .ok_or_else(|| anyhow::anyhow!(crate::tr!(fr: "la session est fermée", en: "the session is closed")))?
             .send(text.to_string())
-            .map_err(|_| anyhow::anyhow!("la session Codex est terminée"))
+            .map_err(|_| {
+                anyhow::anyhow!(crate::tr!(fr: "la session Codex est terminée", en: "the Codex session has ended"))
+            })
     }
 
     async fn stop(&mut self) -> anyhow::Result<()> {
@@ -177,7 +179,12 @@ pub async fn open(
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| anyhow::anyhow!("`{}` n'a pas pu être lancé : {e}", options.command))?;
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                crate::tr!(fr: format!("`{}` n'a pas pu être lancé : {e}", options.command), en: format!("`{}` could not be started: {e}", options.command))
+            )
+        })?;
 
     let stdin = child.stdin.take().expect("stdin was piped");
     let stdout = child.stdout.take().expect("stdout was piped");
@@ -303,7 +310,7 @@ async fn handshake(
     opened["thread"]["id"]
         .as_str()
         .map(str::to_string)
-        .ok_or_else(|| anyhow::anyhow!("{method} n'a pas rendu d'identifiant"))
+        .ok_or_else(|| anyhow::anyhow!("{method} returned no id"))
 }
 
 /// Run queued prompts one at a time.
@@ -339,7 +346,7 @@ async fn run_turns(
                 match completed.await {
                     Ok(ended) => turn_ended(&ended, &mut turn.lock().unwrap()),
                     Err(_) => ProviderEvent::Failed {
-                        message: "Codex s'est arrêté pendant le tour".into(),
+                        message: crate::tr!(fr: "Codex s'est arrêté pendant le tour", en: "Codex stopped during the turn").into(),
                     },
                 }
             }
@@ -383,7 +390,7 @@ async fn read(
                 let outcome = match message.get("error") {
                     Some(error) => Err(error["message"]
                         .as_str()
-                        .unwrap_or("erreur sans message")
+                        .unwrap_or(crate::tr!(fr: "erreur sans message", en: "error without a message"))
                         .to_string()),
                     None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                 };
@@ -603,7 +610,7 @@ async fn answer(
         match asker {
             Some(asker) => asker.0.ask(&tool, command).await,
             None => {
-                tracing::warn!("demande d'autorisation sans personne pour répondre : refusée");
+                tracing::warn!("permission request with nobody to answer: refused");
                 Decision::Deny
             }
         }
@@ -624,7 +631,7 @@ async fn answer(
             let meta = &params["_meta"];
             if meta["codex_approval_kind"] != "mcp_tool_call" {
                 // A real form from an MCP server: ARIA has nowhere to show it.
-                tracing::info!(serveur = %params["serverName"], "élicitation MCP refusée");
+                tracing::info!(server = %params["serverName"], "MCP elicitation refused");
                 return Some(json!({ "action": "decline", "content": null, "_meta": null }));
             }
             let tool = McpToolNaming::DoubleUnderscore.render(
@@ -687,7 +694,7 @@ fn turn_ended(ended: &Value, turn: &mut Turn) -> ProviderEvent {
         Some("failed") => ProviderEvent::Failed {
             message: ended["error"]["message"]
                 .as_str()
-                .unwrap_or("le tour a échoué")
+                .unwrap_or(crate::tr!(fr: "le tour a échoué", en: "the turn failed"))
                 .to_string(),
         },
         _ => {

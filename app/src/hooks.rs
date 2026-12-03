@@ -25,12 +25,12 @@ pub fn attach(app: &AppHandle, core: &Core) {
     let root = match app.path().home_dir() {
         Ok(home) => home.join(DIR).join(HOOKS_DIR),
         Err(e) => {
-            tracing::error!("dossier personnel introuvable, hooks ignorés : {e}");
+            tracing::error!("home folder not found, hooks ignored: {e}");
             return;
         }
     };
     if let Err(e) = std::fs::create_dir_all(&root) {
-        tracing::error!("{} n'a pas pu être créé, hooks ignorés : {e}", root.display());
+        tracing::error!("{} could not be created, hooks ignored: {e}", root.display());
         return;
     }
     core.attach_hooks(Arc::new(Hooks::new(root)));
@@ -54,7 +54,7 @@ pub fn serve(core: &Arc<Core>, settings: &crate::config::HooksInlet) {
     let listener = match aria_core::hooks::inlet::bind(ip) {
         Ok(listener) => listener,
         Err(e) => {
-            tracing::error!("les hooks ne pourront rien envoyer : {e:#}");
+            tracing::error!("the hooks will not be able to send anything: {e:#}");
             return;
         }
     };
@@ -64,7 +64,7 @@ pub fn serve(core: &Arc<Core>, settings: &crate::config::HooksInlet) {
     let served = Arc::clone(core);
     tauri::async_runtime::spawn(async move {
         if let Err(e) = aria_core::hooks::inlet::serve_on(listener, served).await {
-            tracing::error!("l'entrée des hooks s'est arrêtée : {e}");
+            tracing::error!("the hooks inlet stopped: {e}");
         }
     });
 }
@@ -85,7 +85,7 @@ fn ship_skill(skill: &std::path::Path) {
         Ok(current) => std::fs::read_to_string(&marker).is_ok_and(|m| m.trim() == hash(&current)),
     };
     if !ours {
-        tracing::info!("skill des hooks modifié par l'utilisateur : laissé tel quel");
+        tracing::info!("hooks skill changed by the user: left as is");
         return;
     }
     let written = skill
@@ -94,8 +94,8 @@ fn ship_skill(skill: &std::path::Path) {
         .and_then(|()| std::fs::write(skill, wanted))
         .and_then(|()| std::fs::write(&marker, hash(wanted.as_bytes())));
     match written {
-        Ok(()) => tracing::info!("skill des hooks écrit"),
-        Err(e) => tracing::warn!("le skill des hooks n'a pas pu être écrit : {e}"),
+        Ok(()) => tracing::info!("hooks skill written"),
+        Err(e) => tracing::warn!("the hooks skill could not be written: {e}"),
     }
 }
 
@@ -114,7 +114,7 @@ impl Secrets for Keyring {
             Ok(value) => Some(value),
             Err(keyring::Error::NoEntry) => None,
             Err(e) => {
-                tracing::warn!(hook, name, "le trousseau n'a pas rendu le secret : {e}");
+                tracing::warn!(hook, name, "the keyring did not give back the secret: {e}");
                 None
             }
         }
@@ -125,17 +125,17 @@ impl Secrets for Keyring {
             .and_then(|e| e.set_password(value))
             .map_err(|e| match e {
                 keyring::Error::NoDefaultStore => {
-                    "Aucun trousseau système n'est disponible : le secret n'est pas enregistré."
+                    aria_core::tr!(fr: "Aucun trousseau système n'est disponible : le secret n'est pas enregistré.", en: "No system keyring is available: the secret is not saved.")
                         .to_string()
                 }
-                other => format!("Le trousseau a refusé le secret : {other}"),
+                other => aria_core::tr!(fr: format!("Le trousseau a refusé le secret : {other}"), en: format!("The keyring refused the secret: {other}")),
             })
     }
 
     fn delete(&self, hook: &str, name: &str) {
         match entry(hook, name).and_then(|e| e.delete_credential()) {
             Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => tracing::warn!(hook, name, "le secret n'a pas pu être effacé : {e}"),
+            Err(e) => tracing::warn!(hook, name, "the secret could not be erased: {e}"),
         }
     }
 }

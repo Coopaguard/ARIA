@@ -102,22 +102,19 @@ pub fn mapping() -> Vec<ProfileSupport> {
     vec![
         row(
             Profile::Plan,
-            "lecture seule : chaque commande est demandée, et une commande qui écrit \
-             échoue même acceptée",
+            crate::tr!(fr: "lecture seule : chaque commande est demandée, et une commande qui écrit échoue même acceptée", en: "read only: each command is asked, and a command that writes fails even when accepted"),
         ),
         row(
             Profile::Strict,
-            "chaque commande et chaque écriture de fichier sont demandées",
+            crate::tr!(fr: "chaque commande et chaque écriture de fichier sont demandées", en: "each command and each file write is asked"),
         ),
         row(
             Profile::Normal,
-            "commandes et écritures passent sans demande, enfermées dans le dossier de \
-             travail et sans réseau ; en sortir est demandé",
+            crate::tr!(fr: "commandes et écritures passent sans demande, enfermées dans le dossier de travail et sans réseau ; en sortir est demandé", en: "commands and writes pass without asking, shut in the working folder with no network; leaving it is asked"),
         ),
         row(
             Profile::Autonomous,
-            "comme Normal, mais les demandes de sortie sont jugées par le relecteur \
-             automatique de Codex",
+            crate::tr!(fr: "comme Normal, mais les demandes de sortie sont jugées par le relecteur automatique de Codex", en: "like Normal, but requests to leave are judged by Codex's automatic reviewer"),
         ),
     ]
 }
@@ -222,10 +219,10 @@ pub fn tiers(listed: &[Listed]) -> Vec<ModelChoice> {
     let choice = |model: &Listed, effort: &str, tier: ModelTier, note: &str| {
         let effort = model.effort(effort);
         let words = match effort.as_deref() {
-            Some("minimal") | Some("low") => "réflexion courte",
-            Some("medium") => "réflexion moyenne",
-            Some(_) => "réflexion poussée",
-            None => "réflexion par défaut",
+            Some("minimal") | Some("low") => crate::tr!(fr: "réflexion courte", en: "short thinking"),
+            Some("medium") => crate::tr!(fr: "réflexion moyenne", en: "medium thinking"),
+            Some(_) => crate::tr!(fr: "réflexion poussée", en: "deep thinking"),
+            None => crate::tr!(fr: "réflexion par défaut", en: "default thinking"),
         };
         ModelChoice {
             id: match &effort {
@@ -238,14 +235,9 @@ pub fn tiers(listed: &[Listed]) -> Vec<ModelChoice> {
         }
     };
     vec![
-        choice(small, "low", ModelTier::Fast, "Le plus rapide : le choix du poste vocal."),
-        choice(
-            standard,
-            "medium",
-            ModelTier::Standard,
-            "Le choix par défaut d'une tâche déléguée ordinaire.",
-        ),
-        choice(expert, "high", ModelTier::Expert, "Pour du code et les analyses longues."),
+        choice(small, "low", ModelTier::Fast, crate::tr!(fr: "Le plus rapide : le choix du poste vocal.", en: "The fastest: the voice post's choice.")),
+        choice(standard, "medium", ModelTier::Standard, crate::tr!(fr: "Le choix par défaut d'une tâche déléguée ordinaire.", en: "The default for an ordinary delegated task.")),
+        choice(expert, "high", ModelTier::Expert, crate::tr!(fr: "Pour du code et les analyses longues.", en: "For code and long analyses.")),
     ]
 }
 
@@ -302,7 +294,7 @@ async fn list_models(command: &str) -> anyhow::Result<Vec<Listed>> {
             .map(|all| all.iter().filter_map(Listed::from_json).collect())
             .unwrap_or_default());
     }
-    anyhow::bail!("Codex s'est arrêté avant de lister ses modèles")
+    anyhow::bail!("Codex stopped before listing its models")
 }
 
 /// Ask Codex which models this account has, and keep the answer.
@@ -314,15 +306,15 @@ pub async fn detect_models(command: &str) -> Vec<ModelChoice> {
         Ok(Ok(listed)) => {
             let found = tiers(&listed);
             tracing::info!(
-                modeles = ?listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-                "modèles Codex de ce compte"
+                models = ?listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+                "this account's Codex models"
             );
             if !found.is_empty() {
                 *DETECTED.lock().unwrap() = found;
             }
         }
-        Ok(Err(e)) => tracing::warn!("modèles Codex non lus : {e:#}"),
-        Err(_) => tracing::warn!("modèles Codex non lus : pas de réponse en dix secondes"),
+        Ok(Err(e)) => tracing::warn!("Codex models not read: {e:#}"),
+        Err(_) => tracing::warn!("Codex models not read: no answer in ten seconds"),
     }
     DETECTED.lock().unwrap().clone()
 }
@@ -379,15 +371,24 @@ impl AgentProvider for Codex {
                 match parse_version(&text) {
                     Some(version) => Availability::Ready { version },
                     None => Availability::Missing {
-                        reason: format!("version illisible dans « {} »", text.trim()),
+                        reason: crate::tr!(
+                            fr: format!("version illisible dans « {} »", text.trim()),
+                            en: format!("unreadable version in « {} »", text.trim()),
+                        ),
                     },
                 }
             }
             Ok(output) => Availability::Missing {
-                reason: format!("`{} --version` a échoué : {}", self.command, output.status),
+                reason: crate::tr!(
+                    fr: format!("`{} --version` a échoué : {}", self.command, output.status),
+                    en: format!("`{} --version` failed: {}", self.command, output.status),
+                ),
             },
             Err(e) => Availability::Missing {
-                reason: format!("`{}` n'a pas pu être lancé : {e}", self.command),
+                reason: crate::tr!(
+                    fr: format!("`{}` n'a pas pu être lancé : {e}", self.command),
+                    en: format!("`{}` could not be started: {e}", self.command),
+                ),
             },
         }
     }

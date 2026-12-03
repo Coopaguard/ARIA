@@ -85,13 +85,16 @@ impl Availability {
         matches!(self, Availability::Ready { .. })
     }
 
-    /// What the settings screen shows, in French.
+    /// What the settings screen shows, in the user's language.
     pub fn message(&self) -> String {
         match self {
-            Availability::Ready { version } => format!("CLI {version} — prête"),
-            Availability::Missing { reason } => {
-                format!("CLI introuvable ({reason})")
+            Availability::Ready { version } => {
+                crate::tr!(fr: format!("CLI {version} — prête"), en: format!("CLI {version} — ready"))
             }
+            Availability::Missing { reason } => crate::tr!(
+                fr: format!("CLI introuvable ({reason})"),
+                en: format!("CLI not found ({reason})"),
+            ),
         }
     }
 }

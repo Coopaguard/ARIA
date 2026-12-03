@@ -78,10 +78,10 @@ impl Refused {
 
     fn message(&self) -> String {
         match self {
-            Refused::Key => "clé absente ou invalide".into(),
-            Refused::NoSuchHook => "aucun hook à cette adresse".into(),
+            Refused::Key => "missing or invalid key".into(),
+            Refused::NoSuchHook => "no hook at this address".into(),
             Refused::Conflict(why) => why.clone(),
-            Refused::TooMany => "trop d'envois : réessaie plus tard".into(),
+            Refused::TooMany => "too many posts: try again later".into(),
         }
     }
 }
@@ -145,8 +145,8 @@ impl Runs {
 pub fn bind(ip: IpAddr) -> anyhow::Result<std::net::TcpListener> {
     let addr = SocketAddr::new(ip, PORT);
     let listener = std::net::TcpListener::bind(addr)
-        .with_context(|| format!("le port {PORT} n'a pas pu être ouvert sur {ip}"))?;
-    tracing::info!("entrée des hooks sur http://{addr}/hooks/<id>");
+        .with_context(|| format!("port {PORT} could not be opened on {ip}"))?;
+    tracing::info!("hooks inlet on http://{addr}/hooks/<id>");
     Ok(listener)
 }
 
@@ -178,10 +178,10 @@ async fn receive(
 ) -> Response {
     // A browser always says where the page came from; a script and n8n do not.
     if headers.contains_key(header::ORIGIN) {
-        tracing::warn!(hook = %id, "envoi refusé : il vient d'une page web");
+        tracing::warn!(hook = %id, "post refused: it comes from a web page");
         return answer(
             StatusCode::FORBIDDEN,
-            serde_json::json!({ "error": "une page web ne peut pas écrire à ARIA" }),
+            serde_json::json!({ "error": "a web page cannot write to ARIA" }),
         );
     }
     let key = headers
@@ -196,7 +196,7 @@ async fn receive(
     let Some(hooks) = core.hooks() else {
         return answer(
             StatusCode::SERVICE_UNAVAILABLE,
-            serde_json::json!({ "error": "les hooks ne sont pas encore prêts" }),
+            serde_json::json!({ "error": "the hooks are not ready yet" }),
         );
     };
     let event = match std::str::from_utf8(&body).map_err(|e| e.to_string()).and_then(|text| {
@@ -213,7 +213,7 @@ async fn receive(
             answer(StatusCode::ACCEPTED, serde_json::to_value(received).unwrap_or_default())
         }
         Err(refused) => {
-            tracing::info!(hook = %id, "envoi refusé : {}", refused.message());
+            tracing::info!(hook = %id, "post refused: {}", refused.message());
             answer(refused.status(), serde_json::json!({ "error": refused.message() }))
         }
     }

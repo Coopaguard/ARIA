@@ -19,7 +19,9 @@ use crate::events::Event;
 use crate::permissions::{Channel, Decision, Risk};
 
 /// What the audit calls it.
-pub const AUDITED_AS: &str = "capture d'écran";
+pub fn audited_as() -> &'static str {
+    crate::tr!(fr: "capture d'écran", en: "screen capture")
+}
 
 /// Takes a picture of the screen. Blocking: it is called off the runtime.
 pub trait Screen: Send + Sync {
@@ -61,7 +63,7 @@ impl Core {
             }
             *open = Some((id.clone(), tx));
         }
-        tracing::info!("capture d'écran demandée à l'utilisateur");
+        tracing::info!("screen capture asked of the user");
         self.broker.publish(Event::ScreenAsked { id });
         if rx.await.unwrap_or(false) {
             Asked::Allowed
@@ -94,7 +96,7 @@ impl Core {
         };
         self.record_decision(
             None,
-            AUDITED_AS,
+            audited_as(),
             None,
             Risk::Medium,
             if allowed { Decision::Allow } else { Decision::Deny },
@@ -122,10 +124,10 @@ impl Core {
             .lock()
             .unwrap()
             .clone()
-            .ok_or_else(|| "ARIA ne sait pas capturer l'écran sur ce système.".to_string())?;
+            .ok_or_else(|| "ARIA cannot capture the screen on this system.".to_string())?;
         let png = tokio::task::spawn_blocking(move || screen.capture())
             .await
-            .map_err(|e| format!("la capture s'est interrompue : {e}"))??;
+            .map_err(|e| format!("the capture broke off: {e}"))??;
         let file = Attachment::png("capture.png", &png);
         self.publish_sent(std::slice::from_ref(&file));
         Ok(file)

@@ -111,7 +111,7 @@ pub fn spawn(
                 // No fallback since the Windows voice was removed
                 // (2026-11-19): ARIA answers in writing, and the log says why.
                 Err(e) => {
-                    tracing::error!("{:?} n'a pas démarré : {e:#}", setting.engine);
+                    tracing::error!("{:?} did not start: {e:#}", setting.engine);
                     None
                 }
             };
@@ -138,7 +138,7 @@ pub fn spawn(
                 Some(player) => speech.adopt(player),
                 // Not the end of the thread: a voice chosen in the settings
                 // is another chance to open one.
-                None => tracing::error!("ARIA restera muette jusqu'au choix d'une autre voix."),
+                None => tracing::error!("ARIA will stay silent until another voice is chosen."),
             }
             speech.run(rx);
         })
@@ -182,7 +182,7 @@ impl Retuner {
             Some(tx) => {
                 let _ = tx.send(Told::Retune(setting));
             }
-            None => tracing::warn!("aucune voix en marche : le changement attendra le redémarrage"),
+            None => tracing::warn!("no voice running: the change will wait for the restart"),
         }
     }
 
@@ -224,7 +224,7 @@ fn forward_events(core: &Arc<Core>, tx: mpsc::Sender<Told>, speaker: Arc<OnceLoc
                         // A missed event may have been something to say. Loud,
                         // because the symptom is ARIA skipping an answer and
                         // nothing else explaining it.
-                        tracing::warn!(missed, "la voix a pris du retard sur le flux");
+                        tracing::warn!(missed, "the voice fell behind the stream");
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 }
@@ -309,7 +309,7 @@ fn watch_for_barge_in(core: Arc<Core>, silencer: Silencer) {
                     // been the barge-in, but a cut on a guess would stop ARIA
                     // mid-sentence for no reason the user can see.
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
-                        tracing::warn!(missed, "la veille d'interruption a pris du retard");
+                        tracing::warn!(missed, "the interruption watch fell behind");
                         continue;
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
@@ -324,7 +324,7 @@ fn watch_for_barge_in(core: Arc<Core>, silencer: Silencer) {
                     Event::VoiceState {
                         state: VoiceState::Listening,
                     } if silencer.state() == Playing::Speaking => {
-                        tracing::info!("on me parle dessus — je me tais");
+                        tracing::info!("talked over — I fall silent");
                         silencer.silence();
                         core.interrupt_agent();
                     }
@@ -400,7 +400,7 @@ impl Speech {
             // ARIA resuming the old answer — or, with the user still talking,
             // being cut again at every sentence while the window showed her
             // speaking (2026-11-23).
-            tracing::debug!("phrase d'une réponse interrompue, abandonnée : « {text} »");
+            tracing::debug!("sentence of an interrupted answer, dropped: « {text} »");
         } else if let Event::Spoken { text } = event {
             core.set_voice_state(VoiceState::Speaking);
             // Recorded **before** the synthesis, which blocks for the whole
@@ -409,8 +409,8 @@ impl Speech {
             // of that call would arrive after the transcript it has to veto.
             self.spoken.push(&text);
             match player.say(&text) {
-                Ok(took) => tracing::debug!("synthèse en {} ms", took.as_millis()),
-                Err(e) => tracing::error!("la synthèse a échoué : {e:#}"),
+                Ok(took) => tracing::debug!("synthesis in {} ms", took.as_millis()),
+                Err(e) => tracing::error!("synthesis failed: {e:#}"),
             }
         }
 
@@ -441,12 +441,12 @@ impl Speech {
                 }
                 Ok(false) => {}
                 Err(e) => {
-                    tracing::error!("la voix choisie ne charge pas, l'ancienne reste : {e:#}");
+                    tracing::error!("the chosen voice does not load, the old one stays: {e:#}");
                     return;
                 }
             }
         }
-        tracing::info!("modèle de voix remplacé : chargement en arrière-plan");
+        tracing::info!("voice model replaced: loading in the background");
         self.load(setting);
     }
 
@@ -463,13 +463,13 @@ impl Speech {
 
     fn opened(&mut self, setting: Setting, voice: anyhow::Result<Box<dyn Voice>>) {
         if setting != self.wanted {
-            tracing::debug!("une voix chargée pour un choix déjà remplacé est ignorée");
+            tracing::debug!("a voice loaded for a choice already replaced is ignored");
             return;
         }
         let voice = match voice {
             Ok(voice) => voice,
             Err(e) => {
-                tracing::error!("le nouveau modèle de voix ne charge pas, l'ancien reste : {e:#}");
+                tracing::error!("the new voice model does not load, the old one stays: {e:#}");
                 return;
             }
         };
@@ -484,7 +484,7 @@ impl Speech {
                     self.adopt(player);
                 }
                 Err(e) => {
-                    tracing::error!("pas de sortie audio : {e:#}");
+                    tracing::error!("no audio output: {e:#}");
                     return;
                 }
             },

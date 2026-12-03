@@ -37,6 +37,7 @@ import {
   toggleAudio,
 } from "./lib/bridge";
 import { LOAD_LABEL, MODE_LABEL, type Profile } from "./lib/contract";
+import { tr } from "./lib/i18n";
 import { applySecretAsks, exchange, liveSessions, markAsked, store } from "./lib/store";
 
 const leftOpen = ref(false);
@@ -113,7 +114,7 @@ onMounted(async () => {
       await connect();
       return;
     } catch (e) {
-      store.notice = `core injoignable : ${e}`;
+      store.notice = `${tr({ fr: "core injoignable", en: "core unreachable" })} : ${e}`;
       console.error("connect failed", e);
       if (attempt >= 5) return;
       await new Promise((wait) => setTimeout(wait, 400 * attempt));
@@ -238,7 +239,7 @@ async function copy(line: string, i: number) {
       if (copied.value === i) copied.value = null;
     }, 1400);
   } catch (e) {
-    store.notice = `copie impossible : ${e}`;
+    store.notice = `${tr({ fr: "copie impossible", en: "copy failed" })} : ${e}`;
   }
 }
 
@@ -286,7 +287,7 @@ const brightness = computed(() => {
 const loadWhat = computed(() => {
   const pending = store.loading.pending.map((what) => LOAD_LABEL[what]);
   if (pending.length === 0) return undefined;
-  return pending.join(" et ");
+  return pending.join(tr({ fr: " et ", en: " and " }));
 });
 
 const status = computed(() => {
@@ -295,10 +296,10 @@ const status = computed(() => {
   // "core injoignable" always wins and the reason it was unreachable is never
   // shown, which is a status line that reports the symptom and swallows the
   // cause.
-  if (!store.connected) return store.notice ?? "core injoignable";
+  if (!store.connected) return store.notice ?? tr({ fr: "core injoignable", en: "core unreachable" });
   if (store.notice) return store.notice;
-  if (store.mode === "off") return "canal vocal fermé";
-  if (store.mode === "hybrid") return "dis son nom pour parler";
+  if (store.mode === "off") return tr({ fr: "canal vocal fermé", en: "voice channel closed" });
+  if (store.mode === "hybrid") return tr({ fr: "dis son nom pour parler", en: "say her name to talk" });
   return MODE_LABEL[store.mode];
 });
 
@@ -352,8 +353,11 @@ async function send(text: string) {
       // silence and absence look identical on screen, and they are not the
       // same thing to the person waiting.
       store.notice = store.faults.agent
-        ? "aucun agent ne tourne"
-        : "aucun agent ne tourne — vérifie la CLI dans les réglages";
+        ? tr({ fr: "aucun agent ne tourne", en: "no agent is running" })
+        : tr({
+            fr: "aucun agent ne tourne — vérifie la CLI dans les réglages",
+            en: "no agent is running — check the CLI in the settings",
+          });
     }
   } catch (e) {
     store.notice = String(e);
@@ -417,8 +421,12 @@ async function send(text: string) {
         <span class="line">{{ line }}</span>
         <button
           class="copy"
-          :title="copied === i ? 'Copié' : 'Copier'"
-          :aria-label="copied === i ? 'Copié' : 'Copier cette réponse'"
+          :title="copied === i ? tr({ fr: 'Copié', en: 'Copied' }) : tr({ fr: 'Copier', en: 'Copy' })"
+          :aria-label="
+            copied === i
+              ? tr({ fr: 'Copié', en: 'Copied' })
+              : tr({ fr: 'Copier cette réponse', en: 'Copy this answer' })
+          "
           @click="copy(line, i)"
         >
           <svg v-if="copied !== i" viewBox="0 0 24 24" aria-hidden="true">
@@ -454,7 +462,7 @@ async function send(text: string) {
           :disabled="retrying"
           @click="retryAgent"
         >
-          {{ retrying ? "…" : "Réessayer" }}
+          {{ retrying ? "…" : tr({ fr: "Réessayer", en: "Retry" }) }}
         </button>
       </p>
     </div>

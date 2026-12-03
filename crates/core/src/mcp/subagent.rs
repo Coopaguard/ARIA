@@ -112,25 +112,24 @@ pub(crate) fn catalogue() -> Vec<crate::agent::tools::ToolSpec> {
     vec![
         ToolSpec {
             name: RECALL,
-            description: "Cherche dans la mémoire personnelle de l'utilisateur d'ARIA : \
-                 ses préférences, ses décisions, ses habitudes, ce qui le concerne. \
-                 Appelle cet outil AVANT de supposer quoi que ce soit sur lui — son \
-                 matériel, ses horaires, ses goûts, les noms qu'il emploie. \
-                 Rend au plus cinq pages, chacune avec son identifiant et son résumé \
-                 en deux phrases. Le résumé n'est pas la page : s'il te faut les \
-                 faits détaillés, les sources ou les liens, ouvre la page avec \
-                 read_page. Si rien ne revient, c'est que la mémoire ne sait rien là-dessus : \
-                 dis-le, n'invente pas.",
+            description: "Searches the personal memory of ARIA's user: their preferences, \
+                 decisions, habits, what concerns them. Call this tool BEFORE \
+                 assuming anything about them — their equipment, their hours, \
+                 their tastes, the names they use. Returns at most five pages, \
+                 each with its id and a two-sentence summary. The summary is not \
+                 the page: if you need the detailed facts, the sources or the \
+                 links, open the page with read_page. If nothing comes back, the \
+                 memory knows nothing about it: say so, do not invent.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Quelques mots en français, ou l'identifiant d'une page."
+                        "description": "A few words in the user's language, or a page id."
                     },
                     "limit": {
                         "type": "integer",
-                        "description": "Combien de pages au plus. Par défaut 3, maximum 5."
+                        "description": "How many pages at most. 3 by default, 5 at most."
                     }
                 },
                 "required": ["query"],
@@ -139,18 +138,17 @@ pub(crate) fn catalogue() -> Vec<crate::agent::tools::ToolSpec> {
         },
         ToolSpec {
             name: READ_PAGE,
-            description: "Lit une page de la mémoire en entier : son en-tête, ses faits, \
-                 ses sources et les pages qu'elle cite entre doubles crochets. \
-                 `page` est l'identifiant rendu par recall, de la forme dossier/nom — \
-                 pas un titre ni un chemin de fichier. Les pages citées s'ouvrent de la \
-                 même façon. Tu n'écris pas dans la mémoire : propose avec \
-                 propose_memory.",
+            description: "Reads a whole memory page: its header, its facts, its sources \
+                 and the pages it cites in double brackets. `page` is the id recall \
+                 returned, of the form folder/name — not a title or a file path. \
+                 Cited pages open the same way. You do not write to the memory: \
+                 propose with propose_memory.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "page": {
                         "type": "string",
-                        "description": "L'identifiant de la page, par exemple profil/louis."
+                        "description": "The page id, for example profil/louis."
                     }
                 },
                 "required": ["page"],
@@ -159,26 +157,26 @@ pub(crate) fn catalogue() -> Vec<crate::agent::tools::ToolSpec> {
         },
         ToolSpec {
             name: PROPOSE,
-            description: "Propose à ARIA de retenir un fait durable sur l'utilisateur, \
-                 appris pendant ta tâche : une préférence, une décision, une habitude, \
-                 son matériel, un nom qu'il emploie. Rien n'est écrit : ARIA lit tes \
-                 propositions avec ton résultat et garde ce qui en vaut la peine. \
-                 Pas un résultat de recherche ni une donnée du jour, pas un secret, pas \
-                 ce que la mémoire sait déjà. Cinq au plus.",
+            description: "Suggests ARIA keep a lasting fact about the user, learned during \
+                 your task: a preference, a decision, a habit, their equipment, a \
+                 name they use. Nothing is written: ARIA reads your suggestions \
+                 with your result and keeps what is worth it. Not a search result \
+                 or today's data, not a secret, not what the memory already \
+                 knows. Five at most.",
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
                     "fact": {
                         "type": "string",
-                        "description": "Le fait, en une phrase, avec une date absolue s'il en faut une."
+                        "description": "The fact, in one sentence, with an absolute date if it needs one."
                     },
                     "page": {
                         "type": "string",
-                        "description": "La page qui irait, de la forme dossier/nom, si tu en as une idée."
+                        "description": "The page it would go in, of the form folder/name, if you have an idea."
                     },
                     "why": {
                         "type": "string",
-                        "description": "Pourquoi c'est durable, en quelques mots."
+                        "description": "Why it lasts, in a few words."
                     }
                 },
                 "required": ["fact"],
@@ -225,7 +223,7 @@ impl MemoryTools {
     /// is the voice's deadline, which this post does not hold.
     fn recall(&self, arguments: JsonObject) -> CallToolResult {
         let Some(query) = text(&arguments, "query") else {
-            return refuse("Il manque les mots à chercher.");
+            return refuse("The words to look for are missing.");
         };
         let limit = arguments
             .get("limit")
@@ -235,7 +233,7 @@ impl MemoryTools {
 
         match self.core.memory_deep(&query, limit) {
             Ok(found) if found.is_empty() => CallToolResult::success(vec![ContentBlock::text(
-                "Rien en mémoire sur ce sujet.".to_string(),
+                "Nothing in memory on this subject.".to_string(),
             )]),
             Ok(found) => {
                 let mut answer = String::new();
@@ -243,7 +241,7 @@ impl MemoryTools {
                     // The link flag is said, because it changes what the hit
                     // means: a page reached through a `[[link]]` did not match
                     // the query, it was cited by something that did.
-                    let how = if one.by_link { " (citée par une autre page)" } else { "" };
+                    let how = if one.by_link { " (cited by another page)" } else { "" };
                     answer.push_str(&format!("page {}{} : {}\n", one.id, how, one.resume));
                 }
                 CallToolResult::success(vec![ContentBlock::text(answer)])
@@ -260,7 +258,7 @@ impl MemoryTools {
         context: &rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> CallToolResult {
         let Some(fact) = text(&arguments, "fact") else {
-            return refuse("Il manque le fait à proposer.");
+            return refuse("The fact to suggest is missing.");
         };
         let Some(session) = context
             .extensions
@@ -268,7 +266,7 @@ impl MemoryTools {
             .and_then(|parts| crate::mcp::token_in(parts.uri.query()?))
             .and_then(|token| self.core.session_routes().resolve(token))
         else {
-            return refuse("Cette session n'est pas reconnue : proposition ignorée.");
+            return refuse("This session is not recognised: suggestion ignored.");
         };
         let proposal = crate::agent::delegation::MemoryProposal {
             fact,
@@ -277,17 +275,17 @@ impl MemoryTools {
         };
         if self.core.propose_memory(session, proposal) {
             CallToolResult::success(vec![ContentBlock::text(
-                "Proposé : ARIA le lira avec ton résultat.".to_string(),
+                "Suggested: ARIA will read it with your result.".to_string(),
             )])
         } else {
-            refuse("Cinq propositions au plus par tâche.")
+            refuse("Five suggestions at most per task.")
         }
     }
 
     /// One page, in full.
     fn read_page(&self, arguments: JsonObject) -> CallToolResult {
         let Some(page) = text(&arguments, "page") else {
-            return refuse("Il manque l'identifiant de la page à lire.");
+            return refuse("The id of the page to read is missing.");
         };
         match self.core.memory_read(&page) {
             Ok(markdown) => CallToolResult::success(vec![ContentBlock::text(markdown)]),
@@ -301,9 +299,8 @@ impl MemoryTools {
 impl rmcp::ServerHandler for MemoryTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "Mémoire personnelle de l'utilisateur d'ARIA : la lire, et proposer \
-             ce qu'il faudrait y ajouter. Consulte-la avant de supposer quelque \
-             chose sur lui.",
+            "Personal memory of ARIA's user: read it, and suggest what \
+             should be added. Look in it before assuming anything about them.",
         )
     }
 }
@@ -314,7 +311,7 @@ async fn dispatch(context: ToolCallContext<'_, MemoryTools>) -> Result<CallToolR
         RECALL => context.service.recall(arguments),
         READ_PAGE => context.service.read_page(arguments),
         PROPOSE => context.service.propose(arguments, &context.request_context),
-        other => refuse(format!("La mémoire d'ARIA n'a pas d'outil {other}.")),
+        other => refuse(format!("ARIA's memory has no tool {other}.")),
     };
     Ok(result.into())
 }
@@ -342,12 +339,12 @@ fn memory_refusal(error: crate::store::MemoryError) -> CallToolResult {
     use crate::store::MemoryError::*;
     match error {
         Detached => refuse(
-            "La mémoire d'ARIA n'est pas disponible. Continue sans elle et dis-le \
-             dans ton rapport.",
+            "ARIA's memory is not available. Carry on without it and say so \
+             in your report.",
         ),
         NoSuchPage(name) => refuse(format!(
-            "Aucune page ne s'appelle {name}. Cherche-la d'abord avec recall : \
-             l'identifiant est de la forme dossier/nom."
+            "No page is called {name}. Find it first with recall: the id is \
+             of the form folder/name."
         )),
         Embed(e) => {
             // The deep half is optional by construction (decision 83), and
@@ -355,11 +352,11 @@ fn memory_refusal(error: crate::store::MemoryError) -> CallToolResult {
             // reaching here means the vectoriser failed rather than being
             // absent.
             tracing::warn!("vectoriseur indisponible : {e}");
-            refuse("La recherche par le sens est indisponible ; réessaie avec des mots exacts.")
+            refuse("Search by meaning is unavailable; try again with exact words.")
         }
         other => {
-            tracing::warn!("mémoire : {other}");
-            refuse("La mémoire d'ARIA n'a pas pu répondre.")
+            tracing::warn!("memory: {other}");
+            refuse("ARIA's memory could not answer.")
         }
     }
 }
@@ -453,10 +450,10 @@ mod tests {
         arguments.insert("query".into(), serde_json::json!("café"));
         let result = tools.recall(arguments);
         let text = format!("{:?}", result.content);
-        assert!(text.contains("pas disponible"), "{text}");
+        assert!(text.contains("not available"), "{text}");
         // And it says what to do next, which is the whole point of answering
         // in words rather than failing.
-        assert!(text.contains("rapport"), "{text}");
+        assert!(text.contains("report"), "{text}");
     }
 
     #[test]

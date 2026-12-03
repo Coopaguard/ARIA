@@ -434,12 +434,12 @@ impl Model {
             Self::F32(model) => Ok(Prompt::F32(
                 model
                     .get_state_for_audio_prompt(voice, false)
-                    .map_err(|e| anyhow!("la voix {voice} ne charge pas : {e:#}"))?,
+                    .map_err(|e| anyhow!("the voice {voice} does not load: {e:#}"))?,
             )),
             Self::Int8(model) => Ok(Prompt::Int8(
                 model
                     .get_state_for_audio_prompt(voice, false)
-                    .map_err(|e| anyhow!("la voix {voice} ne charge pas : {e:#}"))?,
+                    .map_err(|e| anyhow!("the voice {voice} does not load: {e:#}"))?,
             )),
         }
     }
@@ -466,7 +466,7 @@ impl Model {
             // Unreachable by construction — a prompt is only ever made by the
             // model it is used with — and an error rather than a panic because
             // the alternative would be a wrong voice played confidently.
-            _ => Err(anyhow!("voix et modèle de backends différents")),
+            _ => Err(anyhow!("voice and model from different backends")),
         }
     }
 }
@@ -514,9 +514,7 @@ fn warn_if_slow_kernels() {
     SAID.get_or_init(|| {
         if !cfg!(target_feature = "avx2") {
             tracing::warn!(
-                "cette construction n'a pas AVX2 : la synthèse tournera à environ 0,49× le \
-                 temps réel, donc la voix sera hachée. C'est un choix de compilation — voir \
-                 `.cargo/config.toml` et la décision 63 — pas un défaut de la file audio."
+                "this build has no AVX2: synthesis will run at about 0.49× real time, so the voice will stutter. It is a build choice — see `.cargo/config.toml` and decision 63 — not a fault of the audio queue."
             );
         }
     });
@@ -542,12 +540,12 @@ fn model_in_memory(language: &str, quantize: bool) -> Result<Arc<Model>> {
     let model = if quantize {
         Model::Int8(
             TtsModel::<pocket_tts::Int8>::load(config, origin, &options)
-                .map_err(|e| anyhow!("le modèle Kyutai ne charge pas : {e:#}"))?,
+                .map_err(|e| anyhow!("the Kyutai model does not load: {e:#}"))?,
         )
     } else {
         Model::F32(
             TtsModel::<pocket_tts::F32>::load(config, origin, &options)
-                .map_err(|e| anyhow!("le modèle Kyutai ne charge pas : {e:#}"))?,
+                .map_err(|e| anyhow!("the Kyutai model does not load: {e:#}"))?,
         )
     };
     tracing::info!(
@@ -555,7 +553,7 @@ fn model_in_memory(language: &str, quantize: bool) -> Result<Arc<Model>> {
         quantize,
         rate = model.sample_rate(),
         ms = started.elapsed().as_millis(),
-        "modèle Kyutai en mémoire, dans le processus"
+        "Kyutai model in memory, in the process"
     );
 
     let model = Arc::new(model);

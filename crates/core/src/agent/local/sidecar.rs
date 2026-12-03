@@ -45,15 +45,18 @@ impl Sidecar {
             // Something already answers on our port. Using it would mean
             // talking to a model nobody here chose — said, rather than tried.
             bail!(
-                "un serveur répond déjà sur le port {} : ARIA tourne-t-elle deux fois, ou un \
-                 llama-server lancé à la main l'occupe-t-il ?",
-                config.port
+                "{}",
+                crate::tr!(fr: format!("un serveur répond déjà sur le port {} : ARIA tourne-t-elle deux fois, ou un \
+                     llama-server lancé à la main l'occupe-t-il ?",
+                    config.port), en: format!("a server already answers on port {}: is ARIA running twice, or does a \
+                     llama-server started by hand hold it?",
+                    config.port))
             );
         }
 
         let args = arguments(config);
         tracing::info!(
-            serveur = %config.server.display(),
+            server = %config.server.display(),
             "lancement de llama-server : {}",
             args.join(" ")
         );
@@ -87,22 +90,24 @@ impl Sidecar {
         let started = Instant::now();
         loop {
             if let Some(status) = self.child.try_wait()? {
+                let tail = self.tail().await;
                 bail!(
-                    "llama-server s'est arrêté ({status}) pendant le chargement :\n{}",
-                    self.tail().await
+                    "{}",
+                    crate::tr!(fr: format!("llama-server s'est arrêté ({status}) pendant le chargement :\n{tail}"), en: format!("llama-server stopped ({status}) while loading:\n{tail}"))
                 );
             }
             if client.healthy().await {
                 tracing::info!(
                     ms = started.elapsed().as_millis(),
-                    "llama-server : modèle chargé"
+                    "llama-server: model loaded"
                 );
                 return Ok(());
             }
             if started.elapsed() > LOAD_TIMEOUT {
+                let tail = self.tail().await;
                 bail!(
-                    "llama-server n'a pas chargé son modèle en {LOAD_TIMEOUT:?} :\n{}",
-                    self.tail().await
+                    "{}",
+                    crate::tr!(fr: format!("llama-server n'a pas chargé son modèle en {LOAD_TIMEOUT:?} :\n{tail}"), en: format!("llama-server did not load its model in {LOAD_TIMEOUT:?}:\n{tail}"))
                 );
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
@@ -159,7 +164,7 @@ fn reap_orphan(server: &Path) -> bool {
         .map(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()))
         .unwrap_or(false);
     if ended {
-        tracing::warn!(pid, "un llama-server laissé par une session précédente a été arrêté");
+        tracing::warn!(pid, "a llama-server left by an earlier session was stopped");
     }
     ended
 }

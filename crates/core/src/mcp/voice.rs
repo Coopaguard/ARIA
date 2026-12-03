@@ -229,7 +229,7 @@ impl VoiceTools {
     /// again.
     fn recall(&self, arguments: JsonObject) -> CallToolResult {
         let Some(query) = text(&arguments, "query") else {
-            return refuse("Il manque les mots à chercher.");
+            return refuse("The words to look for are missing.");
         };
         match self.core.memory_recall(&query) {
             Ok(Some(found)) => CallToolResult::success(vec![ContentBlock::text(format!(
@@ -239,7 +239,7 @@ impl VoiceTools {
             // Said plainly, because the model's instruction is to say it rather
             // than fill the silence.
             Ok(None) => CallToolResult::success(vec![ContentBlock::text(
-                "Rien en mémoire sur ce sujet.".to_string(),
+                "Nothing in memory on this subject.".to_string(),
             )]),
             Err(e) => memory_refusal(e),
         }
@@ -254,11 +254,11 @@ impl VoiceTools {
     /// filler is already speaking.
     fn deep_recall(&self, arguments: JsonObject) -> CallToolResult {
         let Some(query) = text(&arguments, "query") else {
-            return refuse("Il manque les mots à chercher.");
+            return refuse("The words to look for are missing.");
         };
         match self.core.memory_deep(&query, 3) {
             Ok(found) if found.is_empty() => CallToolResult::success(vec![ContentBlock::text(
-                "Rien en mémoire sur ce sujet.".to_string(),
+                "Nothing in memory on this subject.".to_string(),
             )]),
             Ok(found) => {
                 let said = found
@@ -283,7 +283,7 @@ impl VoiceTools {
     /// for the same reason; this is that rule applied to the memory.
     async fn remember(&self, arguments: JsonObject) -> CallToolResult {
         let Some(fact) = text(&arguments, "fact") else {
-            return refuse("Il manque le fait à retenir.");
+            return refuse("The fact to keep is missing.");
         };
         let page = text(&arguments, "page");
         let core = Arc::clone(&self.core);
@@ -293,15 +293,15 @@ impl VoiceTools {
         .await;
         match written {
             Ok(Ok(id)) => {
-                CallToolResult::success(vec![ContentBlock::text(format!("Noté dans {id}."))])
+                CallToolResult::success(vec![ContentBlock::text(format!("Noted in {id}."))])
             }
             Ok(Err(e)) => memory_refusal(e),
             // The blocking task panicked. Answered in words rather than
             // propagated: the model can retry, and a protocol error would end
             // its turn instead.
             Err(e) => {
-                tracing::error!("écriture en mémoire interrompue : {e}");
-                refuse("La mémoire n'a pas pu être écrite.")
+                tracing::error!("writing to memory interrupted: {e}");
+                refuse("The memory could not be written.")
             }
         }
     }
@@ -314,7 +314,7 @@ impl VoiceTools {
         let (Some(page), Some(from), Some(to)) =
             (text(&arguments, "page"), text(&arguments, "from"), text(&arguments, "to"))
         else {
-            return refuse("Il manque la page, le texte à remplacer ou le nouveau.");
+            return refuse("The page, the text to replace or the new one is missing.");
         };
         let core = Arc::clone(&self.core);
         let corrected = tokio::task::spawn_blocking(move || {
@@ -322,11 +322,11 @@ impl VoiceTools {
         })
         .await;
         match corrected {
-            Ok(Ok(())) => CallToolResult::success(vec![ContentBlock::text("Corrigé.".to_string())]),
+            Ok(Ok(())) => CallToolResult::success(vec![ContentBlock::text("Corrected.".to_string())]),
             Ok(Err(e)) => memory_refusal(e),
             Err(e) => {
-                tracing::error!("correction en mémoire interrompue : {e}");
-                refuse("La correction n'a pas pu être écrite.")
+                tracing::error!("correction in memory interrupted: {e}");
+                refuse("The correction could not be written.")
             }
         }
     }
@@ -339,7 +339,7 @@ impl VoiceTools {
     async fn rename(&self, arguments: JsonObject) -> CallToolResult {
         let (Some(page), Some(title)) = (text(&arguments, "page"), text(&arguments, "title"))
         else {
-            return refuse("Il manque la page à renommer ou son nouveau titre.");
+            return refuse("The page to rename or its new title is missing.");
         };
         let core = Arc::clone(&self.core);
         let renamed = tokio::task::spawn_blocking(move || {
@@ -350,12 +350,12 @@ impl VoiceTools {
             // The new id is said back, because it is what every later call
             // needs: the model holds the old one and nothing else would tell it.
             Ok(Ok(id)) => CallToolResult::success(vec![ContentBlock::text(format!(
-                "Renommée en {id}."
+                "Renamed to {id}."
             ))]),
             Ok(Err(e)) => memory_refusal(e),
             Err(e) => {
-                tracing::error!("renommage en mémoire interrompu : {e}");
-                refuse("Le renommage n'a pas pu être écrit.")
+                tracing::error!("renaming in memory interrupted: {e}");
+                refuse("The rename could not be written.")
             }
         }
     }
@@ -368,17 +368,17 @@ impl VoiceTools {
             // rather than as a protocol error, which ends its turn with
             // nothing said. A 4B-class model gets a schema wrong occasionally
             // and the recovery has to be a retry, not silence.
-            Err(e) => return refuse(format!("La tâche n'a pas pu être lue : {e}")),
+            Err(e) => return refuse(format!("The task could not be read: {e}")),
         };
 
         // Resolved per call, not held: the provider is attached at start-up and
         // may be swapped in the settings screen, and a conversation that
         // outlives the swap must follow it.
         let Some(provider) = self.core.provider() else {
-            return refuse("Aucun moteur n'est attaché : la tâche n'a pas été lancée.");
+            return refuse("No engine is attached: the task was not launched.");
         };
         let Some(conversation) = self.core.conversation() else {
-            return refuse("ARIA n'a pas de conversation en cours.");
+            return refuse("ARIA has no conversation going.");
         };
 
         match conversation.delegate(provider.as_ref(), call).await {
@@ -391,9 +391,9 @@ impl VoiceTools {
             Ok(answer) => CallToolResult::success(vec![ContentBlock::text(
                 match conversation.waiting_phrase() {
                     Some(phrase) => format!(
-                        "{answer} ARIA vient de dire « {phrase} » à voix haute : \
-                         l'utilisateur sait déjà que tu t'en occupes. Ne le redis pas, \
-                         sous aucune forme, et n'ajoute rien — attends le résultat.",
+                        "{answer} ARIA just said « {phrase} » aloud: the user already knows \
+                         you are on it. Do not say it again, in any form, and add \
+                         nothing — wait for the result.",
                     ),
                     // Lost the race against the tool call, which is rare and
                     // harmless: the model simply learns nothing, and
@@ -402,12 +402,12 @@ impl VoiceTools {
                 },
             )]),
             Err(e) => {
-                tracing::warn!("la délégation a échoué : {e}");
+                tracing::warn!("delegation failed: {e}");
                 // The user hears about this through the model, which is the
                 // one path that works here: the launch failed, so no session
                 // exists to report `task.error`, and the waiting phrase has
                 // already been said out loud.
-                refuse("La tâche n'a pas pu être lancée.")
+                refuse("The task could not be launched.")
             }
         }
     }
@@ -417,8 +417,8 @@ impl VoiceTools {
 impl rmcp::ServerHandler for VoiceTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "Outils du poste ARIA. Appelés par l'agent vocal pour confier du \
-             travail à une session.",
+            "Tools of ARIA's voice post. Called by the voice agent to hand \
+             work to a session.",
         )
     }
 }
@@ -450,7 +450,7 @@ fn approval_route() -> ToolRoute<VoiceTools> {
     ToolRoute::new_dyn(
         Tool::new(
             super::TOOL_NAME,
-            "Vérifie qu'un outil du poste ARIA peut être exécuté.",
+            "Checks that a tool of ARIA's voice post may run.",
             schema,
         ),
         move |context| Box::pin(dispatch(context)),
@@ -480,7 +480,7 @@ impl VoiceTools {
             // Unreachable through the router, which only carries what it
             // published; reachable from a local model, which can name
             // anything. Answered rather than panicked: a tool name is input.
-            other => refuse(format!("ARIA ne connaît pas l'outil {other}.")),
+            other => refuse(format!("ARIA has no tool {other}.")),
         }
     }
 }
@@ -503,12 +503,12 @@ fn decide(arguments: JsonObject) -> CallToolResult {
         Ok(params) => params,
         Err(e) => {
             tracing::warn!("demande d'autorisation illisible : {e}");
-            return super::deny("ARIA n'a pas pu lire cette demande.");
+            return super::deny("ARIA could not read this request.");
         }
     };
 
     if approve(&params.tool_name) {
-        tracing::debug!("poste vocal : {} autorisé", params.tool_name);
+        tracing::debug!("voice post: {} allowed", params.tool_name);
         // The input goes back unchanged, as the relay does: rewriting what was
         // asked for is a power neither of them takes.
         super::allow(&params.input)
@@ -517,10 +517,10 @@ fn decide(arguments: JsonObject) -> CallToolResult {
         // session to the catalogue, so a name that is not in it means the
         // restriction did not hold.
         tracing::warn!(
-            "le poste vocal a refusé {} — un outil hors catalogue",
+            "the voice post refused {} — a tool outside the catalogue",
             params.tool_name
         );
-        super::deny("Cet outil n'appartient pas au poste vocal d'ARIA.")
+        super::deny("This tool does not belong to ARIA's voice post.")
     }
 }
 
@@ -550,26 +550,26 @@ fn text(arguments: &JsonObject, key: &str) -> Option<String> {
 fn memory_refusal(error: crate::store::MemoryError) -> CallToolResult {
     use crate::store::MemoryError::*;
     match error {
-        Detached => refuse("La mémoire d'ARIA n'est pas disponible pour le moment."),
+        Detached => refuse("ARIA's memory is not available right now."),
         NoSuchPage(name) => {
-            refuse(format!("Aucune page ne s'appelle {name}. Cherche-la d'abord avec recall."))
+            refuse(format!("No page is called {name}. Find it first with recall."))
         }
         NotUnique { found, .. } => refuse(format!(
-            "Ce fragment apparaît {found} fois : donne-en un plus long pour le distinguer."
+            "This fragment appears {found} times: give a longer one to tell them apart."
         )),
         NoMatch { .. } => {
-            refuse("Ce fragment n'est pas dans la page : relis-la avec recall avant de corriger.")
+            refuse("This fragment is not in the page: read it again with recall before correcting.")
         }
-        WouldOverwrite(id) => refuse(format!("La page {id} existe déjà : choisis un autre titre.")),
+        WouldOverwrite(id) => refuse(format!("The page {id} already exists: choose another title.")),
         Embed(e) => {
             // The deep half is optional by construction (decision 83), so this
             // is worth a log and a soft answer, never a hard failure.
             tracing::warn!("vectoriseur indisponible : {e}");
-            refuse("La recherche approfondie n'est pas disponible ; les mots-clés, si.")
+            refuse("Deep search is not available; keywords are.")
         }
         other => {
-            tracing::warn!("mémoire : {other}");
-            refuse("La mémoire n'a pas pu être écrite.")
+            tracing::warn!("memory: {other}");
+            refuse("The memory could not be written.")
         }
     }
 }
@@ -837,7 +837,7 @@ mod tests {
             delegate
                 .description
                 .as_deref()
-                .is_some_and(|d| d.contains("plus tard"))
+                .is_some_and(|d| d.contains("come later"))
         );
     }
 
@@ -853,7 +853,7 @@ mod tests {
             )
             .await;
         assert_eq!(result.is_error, Some(true));
-        assert!(format!("{:?}", result.content).contains("moteur"));
+        assert!(format!("{:?}", result.content).contains("engine"));
     }
 
     #[tokio::test]
@@ -869,6 +869,6 @@ mod tests {
             .await;
         assert_eq!(result.is_error, Some(true));
         // The model has to be able to read why and call again.
-        assert!(format!("{:?}", result.content).contains("pas pu être lue"));
+        assert!(format!("{:?}", result.content).contains("could not be read"));
     }
 }

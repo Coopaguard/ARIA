@@ -92,7 +92,7 @@ async fn the_weather_scenario_says_the_numbers_the_session_found() {
         .await
         .expect("the session launches");
     // The id first, so the model can send a follow-up to this very session.
-    assert_eq!(answered, format!("Tâche t1. {PENDING}"));
+    assert_eq!(answered, format!("Task t1. {PENDING}"));
     assert_eq!(conversation.outstanding(), 1);
 
     // 4. The session finishes; the watcher turns task.done into speech.

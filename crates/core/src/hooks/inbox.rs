@@ -85,7 +85,7 @@ impl Delivery {
         }
         let say = self.event.say.as_deref()?;
         Some(match self.how {
-            How::Follow => format!("Au fait, {}", lower_opening(say)),
+            How::Follow => format!("{} {}", crate::tr!(fr: "Au fait,", en: "By the way,"), lower_opening(say)),
             _ => say.to_string(),
         })
     }
@@ -227,7 +227,8 @@ fn lower_opening(say: &str) -> String {
     const OPENERS: &[&str] = &[
         "tu", "ton", "ta", "tes", "il", "elle", "ils", "elles", "on", "un", "une", "le", "la",
         "les", "l'", "des", "deux", "trois", "quatre", "cinq", "nouveau", "nouvelle", "ce", "cet",
-        "cette", "ces", "j'ai", "je", "rien", "aucun", "aucune",
+        "cette", "ces", "j'ai", "je", "rien", "aucun", "aucune", "you", "your", "a", "an", "the",
+        "new", "no", "two", "three", "four", "five", "there", "this", "these", "nothing",
     ];
     let first: String = say
         .chars()

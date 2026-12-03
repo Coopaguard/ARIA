@@ -21,6 +21,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import AttachmentChip from "./AttachmentChip.vue";
 import { attachFiles, attachPaths, detachFile, pendingAttachments } from "../lib/bridge";
 import type { Joined } from "../lib/contract";
+import { tr } from "../lib/i18n";
 import { store } from "../lib/store";
 
 const emit = defineEmits<{ send: [string]; toggleLeft: []; stop: [] }>();
@@ -147,7 +148,7 @@ function send() {
   <div ref="bar" class="bar">
     <button
       class="menu ring"
-      title="Menu — conversations, sessions, réglages"
+      :title="tr({ fr: 'Menu — conversations, sessions, réglages', en: 'Menu — conversations, sessions, settings' })"
       aria-label="Menu"
       @click="emit('toggleLeft')"
     >
@@ -157,8 +158,8 @@ function send() {
     <button
       class="clip ring"
       type="button"
-      aria-label="Joindre des fichiers"
-      data-tip="Joindre des fichiers"
+      :aria-label="tr({ fr: 'Joindre des fichiers', en: 'Attach files' })"
+      :data-tip="tr({ fr: 'Joindre des fichiers', en: 'Attach files' })"
       :disabled="picking"
       @click="pick"
     >
@@ -172,7 +173,7 @@ function send() {
     <div class="compose">
       <!-- Above the field, so it grows upwards with them; `--bar-clear`
            follows, since the observer watches the whole bar. -->
-      <div v-if="store.attachments.length" class="chips" aria-label="Fichiers joints">
+      <div v-if="store.attachments.length" class="chips" :aria-label="tr({ fr: 'Fichiers joints', en: 'Attached files' })">
         <AttachmentChip
           v-for="file in store.attachments"
           :key="file.id"
@@ -189,7 +190,11 @@ function send() {
           v-model="draft"
           class="input"
           rows="1"
-          :placeholder="hovering ? 'Lâche pour joindre.' : 'Écris, ou parle.'"
+          :placeholder="
+            hovering
+              ? tr({ fr: 'Lâche pour joindre.', en: 'Drop to attach.' })
+              : tr({ fr: 'Écris, ou parle.', en: 'Type, or speak.' })
+          "
           @input="fit"
           @keydown.enter.exact.prevent="send"
         />
@@ -203,8 +208,13 @@ function send() {
          of the left column on 2026-11-16, in place of the key hints. -->
     <button
       class="stop ring"
-      aria-label="Tout arrêter : le micro et les sessions en cours"
-      data-tip="Tout arrêter — micro et sessions"
+      :aria-label="
+        tr({
+          fr: 'Tout arrêter : le micro et les sessions en cours',
+          en: 'Stop everything: the microphone and the running sessions',
+        })
+      "
+      :data-tip="tr({ fr: 'Tout arrêter — micro et sessions', en: 'Stop everything — microphone and sessions' })"
       @click="emit('stop')"
     >
       <span class="sq" />

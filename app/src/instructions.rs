@@ -15,15 +15,18 @@
 //! "edit `~/.aria/AGENTS.md`" an instruction the user can follow without being
 //! told the format first.
 //!
-//! An **existing** file is never touched — not read, not rewritten, not
-//! migrated. The CLI reads it directly, which also means a user who empties it
+//! An **existing** file is never touched once the user has written in it.
+//! One that is still exactly a text ARIA shipped is ARIA's, and is rewritten
+//! with the current one: a newer version, or another language after the
+//! setting changed (2026-12-02). The CLI reads it directly, which also means a user who empties it
 //! gets an empty append rather than the default back.
 
 use std::path::{Path, PathBuf};
 
 use aria_core::Core;
 use aria_core::agent::instructions::{
-    DEFAULT_MAIN, DEFAULT_SUBAGENTS, DIR, Home, MAIN_FILE, PREVIOUS_SUBAGENTS, SUBAGENTS_DIR,
+    DIR, Home, MAIN_FILE, SUBAGENTS_DIR, default_main, default_subagents, shipped_main,
+    shipped_subagents,
 };
 use tauri::{AppHandle, Manager};
 
@@ -37,16 +40,19 @@ pub fn attach(app: &AppHandle, core: &Core) {
     let home = match app.path().home_dir() {
         Ok(home) => home.join(DIR),
         Err(e) => {
-            tracing::error!("dossier personnel introuvable, consignes ignorées : {e}");
+            tracing::error!("home folder not found, instructions ignored: {e}");
             return;
         }
     };
 
     let subagents = home.join(SUBAGENTS_DIR);
+    let lang = aria_core::lang::current();
     let found = Home {
-        main: ensure(&home.join(MAIN_FILE), DEFAULT_MAIN),
-        subagents: ensure(&subagents.join(MAIN_FILE), DEFAULT_SUBAGENTS).inspect(|path| {
-            refresh(path, DEFAULT_SUBAGENTS, PREVIOUS_SUBAGENTS);
+        main: ensure(&home.join(MAIN_FILE), default_main(lang)).inspect(|path| {
+            refresh(path, default_main(lang), &shipped_main());
+        }),
+        subagents: ensure(&subagents.join(MAIN_FILE), default_subagents(lang)).inspect(|path| {
+            refresh(path, default_subagents(lang), &shipped_subagents());
         }),
         // Decision 108: where each agent runs. Resolved in the same call as
         // the files because it is the same folder and the same reading of
@@ -57,11 +63,11 @@ pub fn attach(app: &AppHandle, core: &Core) {
         subagents_dir: usable(&subagents),
     };
     tracing::info!(
-        poste = ?found.main,
-        taches = ?found.subagents,
-        dossier = ?found.dir,
-        dossier_taches = ?found.subagents_dir,
-        "consignes et dossiers attachés"
+        post = ?found.main,
+        tasks = ?found.subagents,
+        folder = ?found.dir,
+        tasks_folder = ?found.subagents_dir,
+        "instructions and folders attached"
     );
     core.set_home(found);
 }
@@ -77,7 +83,7 @@ fn usable(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     if !dir.is_dir() {
-        tracing::error!("{} n'est pas un dossier", dir.display());
+        tracing::error!("{} is not a folder", dir.display());
         return None;
     }
     Some(dir.to_path_buf())
@@ -94,12 +100,13 @@ fn refresh(path: &Path, default: &str, previous: &[&str]) {
     let Ok(current) = std::fs::read_to_string(path) else {
         return;
     };
-    if !previous.iter().any(|old| current.replace("\r\n", "\n") == *old) {
+    let current = current.replace("\r\n", "\n");
+    if current == default || !previous.iter().any(|old| current == *old) {
         return;
     }
     match std::fs::write(path, default) {
-        Ok(()) => tracing::info!("consignes mises à jour : {}", path.display()),
-        Err(e) => tracing::warn!("{} non mis à jour : {e}", path.display()),
+        Ok(()) => tracing::info!("instructions updated: {}", path.display()),
+        Err(e) => tracing::warn!("{} not updated: {e}", path.display()),
     }
 }
 
@@ -111,23 +118,23 @@ fn ensure(path: &Path, default: &str) -> Option<PathBuf> {
     // reported as present and then handed to the CLI, which would fail at
     // launch with something unhelpful.
     if path.exists() {
-        tracing::warn!("{} n'est pas un fichier, consignes ignorées", path.display());
+        tracing::warn!("{} is not a file, instructions ignored", path.display());
         return None;
     }
 
     if let Some(parent) = path.parent()
         && let Err(e) = std::fs::create_dir_all(parent)
     {
-        tracing::warn!("{} non créé : {e}", parent.display());
+        tracing::warn!("{} not created: {e}", parent.display());
         return None;
     }
     match std::fs::write(path, default) {
         Ok(()) => {
-            tracing::info!("consignes créées : {}", path.display());
+            tracing::info!("instructions created: {}", path.display());
             Some(path.to_path_buf())
         }
         Err(e) => {
-            tracing::warn!("{} non écrit : {e}", path.display());
+            tracing::warn!("{} not written: {e}", path.display());
             None
         }
     }
@@ -136,6 +143,7 @@ fn ensure(path: &Path, default: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aria_core::agent::instructions::{DEFAULT_MAIN, DEFAULT_SUBAGENTS, PREVIOUS_SUBAGENTS};
 
     /// A missing file is created with the shipped text, and the path comes
     /// back — which is the whole mechanism.
@@ -164,6 +172,24 @@ mod tests {
         let mine = format!("{}\nMa propre consigne.\n", PREVIOUS_SUBAGENTS[0]);
         std::fs::write(&path, &mine).unwrap();
         refresh(&path, DEFAULT_SUBAGENTS, PREVIOUS_SUBAGENTS);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), mine);
+    }
+
+    /// A change of language rewrites a file the user never touched, in the
+    /// new language, and leaves one they wrote in alone.
+    #[test]
+    fn an_untouched_file_follows_the_language() {
+        use aria_core::lang::Lang;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(MAIN_FILE);
+
+        std::fs::write(&path, default_subagents(Lang::Fr)).unwrap();
+        refresh(&path, default_subagents(Lang::En), &shipped_subagents());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), default_subagents(Lang::En));
+
+        let mine = format!("{}\nMy own line.\n", default_subagents(Lang::En));
+        std::fs::write(&path, &mine).unwrap();
+        refresh(&path, default_subagents(Lang::Fr), &shipped_subagents());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), mine);
     }
 

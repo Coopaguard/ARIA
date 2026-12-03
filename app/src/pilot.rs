@@ -81,14 +81,14 @@ async fn skills_line(app: &AppHandle, core: &Core) -> Option<String> {
     let line = match tokio::time::timeout(CONNECTORS_TIMEOUT, provider.connectors()).await {
         Ok(connectors) => aria_core::agent::skills::prompt_line(&connectors),
         Err(_) => {
-            tracing::warn!("connecteurs : pas de réponse en {CONNECTORS_TIMEOUT:?}, l'agent démarre sans");
+            tracing::warn!("connectors: no answer in {CONNECTORS_TIMEOUT:?}, the agent starts without");
             // Not cached: a slow start is worth retrying at the next one.
             return None;
         }
     };
     match &line {
-        Some(line) => tracing::info!("compétences déléguées : {line}"),
-        None => tracing::info!("aucun connecteur joignable : l'agent n'en sera pas informé"),
+        Some(line) => tracing::info!("delegated skills: {line}"),
+        None => tracing::info!("no connector reachable: the agent will not be told of any"),
     }
     *running.skills.lock().unwrap() = Some((provider.id(), line.clone()));
     line
@@ -163,7 +163,7 @@ async fn start_engine(app: AppHandle, core: Arc<Core>) {
     let mut config = aria_core::agent::pilot::config_with(&core, &command, &model, &agent.persona);
     config.skills = skills;
     let started = Pilot::start(Arc::clone(&core), config).await;
-    installed(&app, &core, started, "agent principal indisponible");
+    installed(&app, &core, started, "main agent unavailable");
 }
 
 /// The main agent on Antigravity CLI, over ACP.
@@ -200,7 +200,7 @@ async fn start_antigravity(
         tracing::warn!("{said}");
         core.set_fault(Part::Main, Some(said));
     }
-    installed(&app, &core, started, "agent principal Antigravity indisponible");
+    installed(&app, &core, started, "Antigravity main agent unavailable");
 }
 
 /// The main agent on Codex CLI, through its app server.
@@ -220,7 +220,7 @@ async fn start_codex(
     let mut config = aria_core::agent::codex::config(&core, &command, &model, &agent.persona);
     config.skills = skills;
     let started = Pilot::start_codex(Arc::clone(&core), config).await;
-    installed(&app, &core, started, "agent principal Codex indisponible");
+    installed(&app, &core, started, "Codex main agent unavailable");
 }
 
 /// The main agent on Mistral Vibe, over ACP.
@@ -245,7 +245,7 @@ async fn start_vibe(
         tracing::warn!("{said}");
         core.set_fault(Part::Main, Some(said));
     }
-    installed(&app, &core, started, "agent principal Vibe indisponible");
+    installed(&app, &core, started, "Vibe main agent unavailable");
 }
 
 /// Families another engine may have left in the model field.
@@ -282,7 +282,7 @@ fn installed(app: &AppHandle, core: &Core, started: anyhow::Result<Pilot>, faile
             app.state::<Running>().replace(Some(pilot));
         }
         Err(e) => {
-            tracing::error!("{failed} : {e:#}");
+            tracing::error!("{failed}: {e:#}");
             core.set_fault(Part::Agent, Some(agent_fault(&format!("{e:#}"))));
             app.state::<Running>().replace(None);
         }
@@ -331,15 +331,15 @@ async fn start_local(
     match loaded {
         Ok(_) if !still_wanted => {
             tracing::info!(
-                modele = model.display_name,
-                "modèle local chargé, mais le moteur a changé entre-temps : abandonné"
+                model = model.display_name,
+                "local model loaded, but the engine changed meanwhile: dropped"
             );
         }
         Ok(pilot) => {
             tracing::info!(
-                modele = model.display_name,
+                model = model.display_name,
                 ms = started.elapsed().as_millis(),
-                "modèle local chargé et chaud"
+                "local model loaded and warm"
             );
             core.set_fault(Part::Agent, None);
             app.state::<Running>().replace(Some(pilot));
@@ -372,8 +372,8 @@ async fn fall_back_to_cli(
     error: anyhow::Error,
 ) {
     tracing::error!(
-        modele = model.display_name,
-        "modèle local indisponible, Claude Code prend le relais : {error:#}"
+        model = model.display_name,
+        "local model unavailable, Claude Code takes over: {error:#}"
     );
     core.set_ear(Ear::Transcript);
     let model_id = if agent.model.trim().is_empty() {
@@ -388,7 +388,7 @@ async fn fall_back_to_cli(
         aria_core::agent::pilot::config_with(&core, &command, &model_id, &agent.persona);
     config.skills = skills_line(&app, &core).await;
     let started = Pilot::start(Arc::clone(&core), config).await;
-    installed(&app, &core, started, "secours Claude Code indisponible lui aussi");
+    installed(&app, &core, started, "Claude Code fallback unavailable too");
 }
 
 async fn load_local(
@@ -409,7 +409,7 @@ async fn load_local(
         );
         aria_voice::models::ensure_weights(files.clone(), |weight, index, total| {
             tracing::info!(
-                "modèle local manquant {index}/{total} : {} depuis {}",
+                "local model missing {index}/{total}: {} from {}",
                 weight.remote,
                 weight.repo
             );

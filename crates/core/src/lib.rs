@@ -38,6 +38,7 @@ pub mod attachments;
 pub mod audio;
 pub mod events;
 pub mod hooks;
+pub mod lang;
 pub mod mcp;
 pub mod orchestrator;
 pub mod permissions;
@@ -419,7 +420,7 @@ impl Core {
     pub fn heard_turn(&self, text: &str) {
         match self.conversation() {
             Some(conversation) => conversation.heard_with(text, self.take_attachments()),
-            None => tracing::debug!("un tour complet sans agent pour l'entendre : {text}"),
+            None => tracing::debug!("a whole turn with no agent to hear it: {text}"),
         }
     }
 
@@ -431,7 +432,7 @@ impl Core {
     pub fn heard_audio(&self, samples: Vec<f32>) {
         match self.conversation() {
             Some(conversation) => conversation.heard_audio_with(samples, self.take_attachments()),
-            None => tracing::debug!("un tour complet sans agent pour l'entendre"),
+            None => tracing::debug!("a whole turn with no agent to hear it"),
         }
     }
 
@@ -469,9 +470,9 @@ impl Core {
         if ear == audio::Ear::Audio && self.audio_mode() == AudioMode::Hybrid {
             match self.apply_audio(ModeTrigger::ListenToAll) {
                 Ok(_) => tracing::info!(
-                    "oreille audio : écoute active, puisque l'hybride ne peut pas entendre mon nom"
+                    "audio ear: active listening, since hybrid cannot hear my name"
                 ),
-                Err(e) => tracing::warn!("écoute active refusée : {e}"),
+                Err(e) => tracing::warn!("active listening refused: {e}"),
             }
         }
     }
@@ -551,14 +552,14 @@ impl Core {
             // Unbalanced rather than harmless: it means a caller reported a
             // load it never began, and the next thing to go wrong will be a
             // bar that never fills.
-            tracing::warn!(?what, "fin de chargement sans début correspondant");
+            tracing::warn!(?what, "end of a load with no matching start");
             return;
         };
         tracing::info!(
             ?what,
             done = progress.done,
             total = progress.total,
-            "chargé"
+            "loaded"
         );
         let finished = progress.is_idle();
         self.broker
@@ -643,7 +644,7 @@ impl Core {
             // either, with nothing having to remember which is which.
             if let Some(conversation) = self.current_conversation() {
                 let at = agent::clock::now();
-                self.with_history("l'identifiant natif d'une session", |history| {
+                self.with_history("a session's native id", |history| {
                     history.attach_native(conversation, id, &native_id, at)
                 });
             }
@@ -860,11 +861,11 @@ impl Core {
         } else if crate::mcp::hooks::is_unasked(naming, tool) {
             // Reading the hooks, and asking for a secret through ARIA's own
             // form, which is itself the user's answer (`mcp::hooks`).
-            permissions::registry::Verdict::by_tool(permissions::Risk::Low, "hooks d'ARIA")
+            permissions::registry::Verdict::by_tool(permissions::Risk::Low, crate::tr!(fr: "hooks d'ARIA", en: "ARIA's hooks"))
         } else if crate::mcp::screen::is_tool(naming, tool) {
             // The screen asks the user itself, every time (`crate::screen`):
             // a card here would be the same question twice.
-            permissions::registry::Verdict::by_tool(permissions::Risk::Low, "capture d'écran d'ARIA")
+            permissions::registry::Verdict::by_tool(permissions::Risk::Low, crate::tr!(fr: "capture d'écran d'ARIA", en: "ARIA's screen capture"))
         } else if crate::mcp::subagent::is_read_tool(naming, tool) {
             // Decision 106. Reading ARIA's memory is answered without asking,
             // and for the same two reasons the tile tool is: the registry
@@ -879,7 +880,7 @@ impl Core {
             // door left open for them.
             permissions::registry::Verdict::by_tool(
                 permissions::Risk::Low,
-                "lecture de la mémoire d'ARIA",
+                crate::tr!(fr: "lecture de la mémoire d'ARIA", en: "reading ARIA's memory"),
             )
         } else {
             match &command {
@@ -952,8 +953,8 @@ impl Core {
             // ended with questions open, and the journal should read that way.
             self.record_decision(
                 Some(session),
-                "session abandonnée",
-                Some(format!("{} demande(s) encore ouverte(s)", ids.len())),
+                crate::tr!(fr: "session abandonnée", en: "session abandoned"),
+                Some(crate::tr!(fr: format!("{} demande(s) encore ouverte(s)", ids.len()), en: format!("{} request(s) still open", ids.len()))),
                 permissions::Risk::Low,
                 Decision::Deny,
                 Channel::Registry,
@@ -1012,7 +1013,7 @@ impl Core {
     /// Called from `app/`, which is the only place that knows where
     /// `~/.aria/memories` is (decision 94).
     pub fn attach_memory(&self, memory: store::Memory) {
-        tracing::info!(pages = memory.len(), "mémoire attachée");
+        tracing::info!(pages = memory.len(), "memory attached");
         *self.memory.lock().unwrap() = Some(memory);
     }
 
@@ -1104,12 +1105,12 @@ impl Core {
             Ok(swept) if !swept.is_empty() => tracing::info!(
                 conversations = swept.conversations,
                 sessions = swept.sessions,
-                "rétention appliquée au démarrage"
+                "retention applied at start-up"
             ),
             Ok(_) => {}
             // A sweep that fails is not a reason to start without a history:
             // the worst case is a file that keeps rows it could have dropped.
-            Err(e) => tracing::warn!("la rétention n'a pas pu s'appliquer : {e}"),
+            Err(e) => tracing::warn!("retention could not be applied: {e}"),
         }
         *self.history.lock().unwrap() = Some(history);
     }
@@ -1134,7 +1135,7 @@ impl Core {
         match f(history) {
             Ok(value) => Some(value),
             Err(e) => {
-                tracing::warn!("{what} : {e}");
+                tracing::warn!("{what}: {e}");
                 None
             }
         }
@@ -1142,7 +1143,7 @@ impl Core {
 
     /// Every conversation, most recently used first — the left-hand menu.
     pub fn conversations(&self) -> Vec<store::history::Conversation> {
-        self.with_history("la liste des conversations", |history| {
+        self.with_history("listing the conversations", |history| {
             history.conversations()
         })
         .unwrap_or_default()
@@ -1158,7 +1159,7 @@ impl Core {
     /// What starting the application does. The user's answer on 2026-11-13: a
     /// new exchange by default, the old ones waiting in the menu.
     pub fn start_conversation(&self) -> Option<store::history::ConversationId> {
-        let id = self.with_history("l'ouverture d'une conversation", |history| {
+        let id = self.with_history("opening a conversation", |history| {
             // The thread being left, and any other that was never spoken in,
             // goes before the new one opens — there is nothing in it to resume.
             history.sweep_empty(None)?;
@@ -1180,7 +1181,7 @@ impl Core {
         &self,
         id: store::history::ConversationId,
     ) -> Option<Vec<agent::journal::Entry>> {
-        let thread = self.with_history("la reprise d'une conversation", |history| {
+        let thread = self.with_history("resuming a conversation", |history| {
             history.sweep_empty(Some(id))?;
             history.touch(id, agent::clock::now())?;
             history.thread(id)
@@ -1193,7 +1194,7 @@ impl Core {
 
     /// Drop a thread and everything hanging off it. The audit is untouched.
     pub fn forget_conversation(&self, id: store::history::ConversationId) {
-        self.with_history("l'oubli d'une conversation", |history| history.forget(id));
+        self.with_history("forgetting a conversation", |history| history.forget(id));
         if self.current_conversation() == Some(id) {
             *self.thread.lock().unwrap() = None;
         }
@@ -1226,7 +1227,7 @@ impl Core {
                 expired: false,
             }
         };
-        self.with_history("l'enregistrement d'une session de projet", |history| {
+        self.with_history("saving a project session", |history| {
             history.remember_session(conversation, &entry)
         });
     }
@@ -1236,7 +1237,7 @@ impl Core {
         &self,
         conversation: store::history::ConversationId,
     ) -> Vec<store::history::ProjectSession> {
-        self.with_history("la liste des sessions d'une conversation", |history| {
+        self.with_history("listing a conversation's sessions", |history| {
             history.sessions(conversation)
         })
         .unwrap_or_default()
@@ -1252,7 +1253,7 @@ impl Core {
         let Some(conversation) = self.current_conversation() else {
             return;
         };
-        self.with_history("le marquage d'une session expirée", |history| {
+        self.with_history("marking a session expired", |history| {
             history.mark_expired(conversation, session)
         });
     }
@@ -1280,14 +1281,14 @@ impl Core {
             decision,
             channel: by,
         };
-        self.with_history("l'écriture d'une décision à l'audit", |history| {
+        self.with_history("writing a decision to the audit", |history| {
             history.record(&entry)
         });
     }
 
     /// The audit, most recent first.
     pub fn audit(&self, limit: usize) -> Vec<store::history::audit::Decided> {
-        self.with_history("la lecture de l'audit", |history| history.audit(limit))
+        self.with_history("reading the audit", |history| history.audit(limit))
             .unwrap_or_default()
     }
 
@@ -1341,7 +1342,7 @@ impl Core {
     ) -> anyhow::Result<SessionId> {
         let provider = self
             .provider()
-            .ok_or_else(|| anyhow::anyhow!("aucun fournisseur attaché"))?;
+            .ok_or_else(|| anyhow::anyhow!(crate::tr!(fr: "aucun fournisseur attaché", en: "no provider attached")))?;
         self.supervisor
             .launch(self, provider.as_ref(), title, spec)
             .await
@@ -1409,7 +1410,7 @@ impl Core {
             );
         };
         let Some(provider) = self.provider() else {
-            anyhow::bail!("aucun moteur n'est attaché : la session ne peut pas être reprise");
+            anyhow::bail!(crate::tr!(fr: "aucun moteur n'est attaché : la session ne peut pas être reprise", en: "no engine is attached: the session cannot be resumed"));
         };
 
         let title = self
@@ -1420,7 +1421,7 @@ impl Core {
             .map(|s| s.title.clone())
             .unwrap_or_else(|| "Reprise".to_string());
 
-        tracing::info!("reprise de la session {id} pour lui rendre un formulaire");
+        tracing::info!("resuming the session {id} to hand it a form");
         let resumed = self
             .supervisor
             .launch(
@@ -1453,7 +1454,7 @@ impl Core {
                 // the ability to continue, not the memory of what was done —
                 // without the trace the user simply asks again and watches the
                 // agent start over with nobody able to say why.
-                tracing::warn!("la session {id} n'est plus reprenable : {e:#}");
+                tracing::warn!("the session {id} can no longer be resumed: {e:#}");
                 self.mark_session_expired(id);
                 Err(e)
             }
@@ -1509,8 +1510,7 @@ impl Core {
                 };
                 if talked_past {
                     tracing::info!(
-                        "trois tours d'affilée sans qu'on me nomme — ce n'est pas à moi qu'on \
-                         parle, je me remets en veille"
+                        "three turns in a row without being named — I am not the one spoken to, going back to sleep"
                     );
                 }
                 // Not with an ear that hears (epic 10): the resting mode is

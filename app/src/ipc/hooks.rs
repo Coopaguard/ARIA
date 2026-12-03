@@ -108,7 +108,7 @@ pub fn hook_ask_secret(ipc: State<'_, Ipc>, id: String, name: String) {
     let core = std::sync::Arc::clone(&ipc.core);
     tauri::async_runtime::spawn(async move {
         if let Err(e) = core.ask_secret_from_tab(&id, &name).await {
-            tracing::warn!(hook = %id, "secret non demandé : {e}");
+            tracing::warn!(hook = %id, "secret not asked: {e}");
         }
     });
 }

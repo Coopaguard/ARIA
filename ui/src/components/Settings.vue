@@ -83,6 +83,7 @@ import {
   type AsrVariant,
   type Sensitivity,
 } from "../lib/contract";
+import { lang, LANGUAGES, tr } from "../lib/i18n";
 import { store } from "../lib/store";
 import { checkUpdate, update } from "../lib/update";
 import { getVersion } from "@tauri-apps/api/app";
@@ -94,7 +95,9 @@ async function recheck() {
   const found = await checkUpdate();
   // Asked for by hand, so a « plus tard » given earlier no longer holds.
   update.declined = null;
-  updateNote.value = found ? `${found.version} est disponible.` : "Aucune version plus récente.";
+  updateNote.value = found
+    ? `${found.version} ${tr({ fr: "est disponible.", en: "is available." })}`
+    : tr({ fr: "Aucune version plus récente.", en: "No newer version." });
 }
 
 /**
@@ -103,7 +106,7 @@ async function recheck() {
  * invariant, one implementation per component. `only` also drops the rows a
  * newcomer has no use for — the command, the model, the persona.
  */
-type Group = "agent" | "voice" | "listen" | "startup";
+type Group = "language" | "agent" | "voice" | "listen" | "startup";
 const props = defineProps<{ only?: Group }>();
 const full = computed(() => !props.only);
 const show = (group: Group) => !props.only || props.only === group;
@@ -122,7 +125,7 @@ getConfig()
     draft.value = config;
     void checkKyutai();
   })
-  .catch((e) => (error.value = `Réglages illisibles : ${e}`));
+  .catch((e) => (error.value = `${tr({ fr: "Réglages illisibles :", en: "Settings unreadable:" })} ${e}`));
 
 /**
  * Start at login, read from Windows and not from `aria.toml`: the entry can be
@@ -158,23 +161,34 @@ const VENDOR_LABEL = { nvidia: "NVIDIA", amd: "AMD", intel: "Intel" } as const;
 const cardLine = computed(() => {
   const c = card.value;
   if (!c) return "";
-  if (!c.vendor) return "Aucune carte reconnue : DirectML est utilisé.";
+  if (!c.vendor) return tr({ fr: "Aucune carte reconnue : DirectML est utilisé.", en: "No known card: DirectML is used." });
   const found = c.name || VENDOR_LABEL[c.vendor];
   // AMD: ROCm has no Windows build (decision 131). Intel: OpenVINO refuses
   // Parakeet (2026-11-27, `aria_voice::gpu::Stack::available`).
   if (c.native && c.native !== c.runs) {
-    const why = c.native === "oneapi" ? "ne lit pas encore le modèle d'écoute" : "n'existe pas sous Windows";
+    const why =
+      c.native === "oneapi"
+        ? tr({ fr: "ne lit pas encore le modèle d'écoute", en: "cannot read the listening model yet" })
+        : tr({ fr: "n'existe pas sous Windows", en: "does not exist on Windows" });
     return `${found} — ${GPU_STACK_LABEL[c.native]} ${why} : DirectML.`;
   }
   if (c.loaded === c.runs) return `${found} — ${GPU_STACK_LABEL[c.runs]}.`;
   // The maker's runtime is downloaded on demand and loaded at the next start.
   if (c.installed) {
-    return `${found} — ${GPU_STACK_LABEL[c.runs]} installé : actif au prochain démarrage d'ARIA.`;
+    return `${found} — ${GPU_STACK_LABEL[c.runs]} ${tr({
+      fr: "installé : actif au prochain démarrage d'ARIA.",
+      en: "installed: active at ARIA's next start.",
+    })}`;
   }
-  return `${found} — ${GPU_STACK_LABEL[c.runs]} n'est pas encore installé : DirectML en attendant.`;
+  return `${found} — ${GPU_STACK_LABEL[c.runs]} ${tr({
+    fr: "n'est pas encore installé : DirectML en attendant.",
+    en: "is not installed yet: DirectML meanwhile.",
+  })}`;
 });
 /** What the maker's runtime weighs, to say before it is fetched. */
-const DOWNLOAD_SIZE: Partial<Record<string, string>> = { cuda: "1,4 Go", oneapi: "43 Mo" };
+const DOWNLOAD_SIZE = computed<Partial<Record<string, string>>>(() =>
+  lang.value === "en" ? { cuda: "1.4 GB", oneapi: "43 MB" } : { cuda: "1,4 Go", oneapi: "43 Mo" },
+);
 const gpuSwitchable = computed(() => !!card.value?.vendor);
 
 /**
@@ -222,7 +236,7 @@ const voiceModels = computed<ModelChoice[]>(() => {
       id: set,
       display_name: set,
       tier: "standard",
-      note: "Réglé à la main dans aria.toml.",
+      note: tr({ fr: "Réglé à la main dans aria.toml.", en: "Set by hand in aria.toml." }),
     },
   ];
 });
@@ -261,21 +275,21 @@ function pickEngine(post: "voice" | "delegation", event: Event | string) {
  * CLI — both are fed a transcript.
  */
 type AgentKind = "local" | "cli";
-const AGENT_KINDS: { kind: AgentKind; label: string }[] = [
+const AGENT_KINDS = computed<{ kind: AgentKind; label: string }[]>(() => [
   { kind: "cli", label: "Parakeet + CLI" },
-  { kind: "local", label: "modèle vocal local" },
-];
+  { kind: "local", label: tr({ fr: "modèle vocal local", en: "local voice model" }) },
+]);
 const kindOf = (k: EngineKind): AgentKind => (k === "local" ? "local" : "cli");
 
-const SENSITIVITIES: { value: Sensitivity; label: string }[] = [
-  { value: "low", label: "faible" },
-  { value: "normal", label: "normale" },
-  { value: "high", label: "forte" },
-];
-const ASR_VARIANTS: { value: AsrVariant; label: string }[] = [
-  { value: "full", label: "complet" },
-  { value: "int8", label: "léger" },
-];
+const SENSITIVITIES = computed<{ value: Sensitivity; label: string }[]>(() => [
+  { value: "low", label: tr({ fr: "faible", en: "low" }) },
+  { value: "normal", label: tr({ fr: "normale", en: "normal" }) },
+  { value: "high", label: tr({ fr: "forte", en: "high" }) },
+]);
+const ASR_VARIANTS = computed<{ value: AsrVariant; label: string }[]>(() => [
+  { value: "full", label: tr({ fr: "complet", en: "full" }) },
+  { value: "int8", label: tr({ fr: "léger", en: "light" }) },
+]);
 function agentChoices(kind: AgentKind): EngineChoice[] {
   return (engineList.value?.voice.choices ?? []).filter((c) => kindOf(c.kind) === kind);
 }
@@ -364,14 +378,39 @@ async function loadPhononVoices() {
   }
 }
 
+/** ARIA's language, as its tag. */
+const language = computed(
+  () => draft.value?.voice.language.toLowerCase().split(/[-_]/)[0] ?? "fr",
+);
+
+/**
+ * Switch ARIA's language. The voices chosen were the former language's: each
+ * engine goes back to the new language's own default, which the core does too
+ * when the screen does not.
+ */
+function chooseLanguage(tag: string) {
+  if (!draft.value || language.value === tag) return;
+  const voice = draft.value.voice;
+  voice.language = tag;
+  voice.phonon.model = "";
+  voice.phonon.voice = "";
+  voice.kyutai.voice = "";
+  void save();
+  void checkPhonon();
+}
+
 /** The catalogue's language tags, as the screen says them. */
-const LANGUAGE: Record<string, string> = {
-  de: "allemand",
-  en: "anglais",
-  es: "espagnol",
-  fr: "français",
-  pt: "portugais",
-};
+function languageName(tag: string): string {
+  const names: Record<string, [string, string]> = {
+    de: ["allemand", "German"],
+    en: ["anglais", "English"],
+    es: ["espagnol", "Spanish"],
+    fr: ["français", "French"],
+    pt: ["portugais", "Portuguese"],
+  };
+  const pair = names[tag];
+  return pair ? tr({ fr: pair[0], en: pair[1] }) : tag;
+}
 
 /**
  * The voices the model in force offers: the fifteen French ones with the
@@ -475,13 +514,17 @@ interface Persona {
 
 /** The empty choice, which both engines have and neither names the same way. */
 /** The catalogue is in English; the screen is not. */
-const GENDER: Record<string, string> = { female: "femme", male: "homme" };
+function genderName(gender: string): string {
+  if (gender === "female") return tr({ fr: "femme", en: "female" });
+  if (gender === "male") return tr({ fr: "homme", en: "male" });
+  return gender;
+}
 
-const BEST: Persona = {
+const best = (): Persona => ({
   id: "",
-  name: "la meilleure pour la langue",
+  name: tr({ fr: "la meilleure pour la langue", en: "the best for the language" }),
   shippable: true,
-};
+});
 
 /**
  * The voices on offer for the engine currently selected.
@@ -495,11 +538,11 @@ const personas = computed<Persona[]>(() => {
   switch (draft.value.voice.engine) {
     case "kyutai":
       return [
-        BEST,
+        best(),
         ...catalogue.value.map((v) => ({
           id: v.id,
           name: v.id,
-          note: v.commercial ? undefined : "licence non commerciale",
+          note: v.commercial ? undefined : tr({ fr: "licence non commerciale", en: "non-commercial licence" }),
           shippable: v.commercial,
         })),
       ];
@@ -509,15 +552,15 @@ const personas = computed<Persona[]>(() => {
       // so nothing here is flagged — the licence that bites for this engine
       // is the model's, one row below.
       return [
-        BEST,
+        best(),
         ...phononVoicesOffered.value.map((v, i) => ({
           id: v.id,
-          name: v.name || `Voix ${i + 1}`,
+          name: v.name || `${tr({ fr: "Voix", en: "Voice" })} ${i + 1}`,
           tag: v.id.slice(0, 6),
           note:
             [
-              v.language === "fr" ? "" : (LANGUAGE[v.language] ?? v.language),
-              GENDER[v.gender] ?? v.gender,
+              v.language === language.value ? "" : languageName(v.language),
+              genderName(v.gender),
               v.description,
             ]
               .filter(Boolean)
@@ -590,7 +633,7 @@ async function hear(id?: string) {
       voice.kyutai.quantize,
     );
   } catch (e) {
-    error.value = `La voix n'a rien dit : ${e}`;
+    error.value = `${tr({ fr: "La voix n'a rien dit :", en: "The voice said nothing:" })} ${e}`;
   } finally {
     trying.value = null;
   }
@@ -620,7 +663,7 @@ async function prepare() {
     await checkKyutai();
     await checkPhonon();
   } catch (e) {
-    error.value = `Le modèle n'a pas pu être préparé : ${e}`;
+    error.value = `${tr({ fr: "Le modèle n'a pas pu être préparé :", en: "The model could not be prepared:" })} ${e}`;
   } finally {
     preparing.value = false;
   }
@@ -726,7 +769,10 @@ function captureKey(event: KeyboardEvent) {
   // because Windows 11 reassigns Win+C to Copilot. Someone who insists can
   // still edit aria.toml.
   if (parts.length === 0) {
-    error.value = "Un raccourci global a besoin d'au moins un modificateur.";
+    error.value = tr({
+      fr: "Un raccourci global a besoin d'au moins un modificateur.",
+      en: "A global shortcut needs at least one modifier.",
+    });
     return;
   }
   parts.push(key.length === 1 ? key.toUpperCase() : key);
@@ -790,24 +836,48 @@ async function save() {
   <div>
     <div class="settings" aria-labelledby="setTitle">
       <h2 v-if="full" id="setTitle">
-        réglages
+        {{ tr({ fr: "réglages", en: "settings" }) }}
         <span class="sp" />
         <!-- In the pinned header, because it is the one place a confirmation
              is visible from wherever you are in the list — and a save that
              happens on leaving a field needs to be seen, or nobody believes
              it happened. -->
         <Transition name="fade">
-          <span v-if="saved" class="ok">enregistré</span>
+          <span v-if="saved" class="ok">{{ tr({ fr: "enregistré", en: "saved" }) }}</span>
         </Transition>
       </h2>
 
       <template v-if="draft">
+        <!-- ARIA's one language (2026-12-02): the screen, the ear, the voice
+             and the agents. Its name stays in both languages, so whoever opens
+             the screen in the language they do not read can still find it. -->
+        <div v-if="show('language')" class="srow">
+          <div class="lbl">
+            <div class="n">Langue · Language</div>
+            <div class="d">
+              {{ tr({ fr: "Ce qu'ARIA entend, dit et écrit. Change la voix et relance l'agent.", en: "What ARIA hears, says and writes. Changes the voice and restarts the agent." }) }}
+            </div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Langue · Language">
+            <button
+              v-for="l in LANGUAGES"
+              :key="l.tag"
+              role="radio"
+              :aria-checked="language === l.tag"
+              :data-on="language === l.tag ? '1' : '0'"
+              @click="chooseLanguage(l.tag)"
+            >
+              {{ l.name }}
+            </button>
+          </div>
+        </div>
+
         <!-- Two selectors, because the two posts are two jobs. The one that
              speaks is a dispatcher under a byte budget whose every word is
              spoken; the one that is delegated to does the work. Asked of the
              core, never listed here. -->
         <template v-if="show('agent')">
-        <h3 v-if="full" class="grp">Agent principal</h3>
+        <h3 v-if="full" class="grp">{{ tr({ fr: "Agent principal", en: "Main agent" }) }}</h3>
 
         <!-- The mode first, then the engine within it: which of the two
              decides what the rest of the group even offers. -->
@@ -815,13 +885,13 @@ async function save() {
           <div class="lbl">
             <div class="n">Mode</div>
             <div class="d">
-              <b>Parakeet + CLI</b> (recommandé) : ta voix est transcrite en
-              texte, puis confiée à un assistant en ligne. <b>Modèle vocal
-              local</b> : l'IA tourne sur cet ordinateur et entend directement
-              ta voix — plus rapide, mais moins capable.
+              <b>Parakeet + CLI</b>
+              {{ tr({ fr: "(recommandé) : ta voix est transcrite en texte, puis confiée à un assistant en ligne.", en: "(recommended): your voice is transcribed to text, then handed to an online assistant." }) }}
+              <b>{{ tr({ fr: "Modèle vocal local", en: "Local voice model" }) }}</b>
+              {{ tr({ fr: ": l'IA tourne sur cet ordinateur et entend directement ta voix — plus rapide, mais moins capable.", en: ": the AI runs on this computer and hears your voice directly — faster, but less capable." }) }}
             </div>
           </div>
-          <div class="seg" role="radiogroup" aria-label="Mode de l'agent principal">
+          <div class="seg" role="radiogroup" :aria-label="tr({ fr: 'Mode de l\'agent principal', en: 'Main agent\'s mode' })">
             <button
               v-for="k in AGENT_KINDS"
               :key="k.kind"
@@ -841,18 +911,16 @@ async function save() {
              that depends on it. The card found is named, with what runs on it. -->
         <div class="srow">
           <div class="lbl">
-            <div class="n">Calcul sur la carte graphique</div>
+            <div class="n">{{ tr({ fr: "Calcul sur la carte graphique", en: "Compute on the graphics card" }) }}</div>
             <div class="d">
-              ARIA est plus rapide sur la carte graphique, pour écouter comme
-              pour parler. Décoche pour la laisser libre, pendant un jeu par
-              exemple : ARIA sera plus lente.
+              {{ tr({ fr: "ARIA est plus rapide sur la carte graphique, pour écouter comme pour parler. Décoche pour la laisser libre, pendant un jeu par exemple : ARIA sera plus lente.", en: "ARIA is faster on the graphics card, to listen as well as to speak. Untick to leave it free, during a game for example: ARIA will be slower." }) }}
               <template v-if="cardLine"><br /><b>{{ cardLine }}</b></template>
               <template
                 v-if="card && !card.installed && DOWNLOAD_SIZE[card.runs] && card.loaded !== card.runs"
               >
-                <br />Activé, ARIA télécharge une fois
+                <br />{{ tr({ fr: "Activé, ARIA télécharge une fois", en: "On, ARIA downloads once" }) }}
                 {{ GPU_STACK_LABEL[card.runs] }} ({{ DOWNLOAD_SIZE[card.runs] }}),
-                utilisé au démarrage suivant.
+                {{ tr({ fr: "utilisé au démarrage suivant.", en: "used at the next start." }) }}
               </template>
             </div>
           </div>
@@ -862,7 +930,7 @@ async function save() {
             :data-on="(gpuSwitchable ? draft.gpu : true) ? '1' : '0'"
             :aria-checked="gpuSwitchable ? draft.gpu : true"
             :disabled="!gpuSwitchable"
-            aria-label="Calcul sur la carte graphique"
+            :aria-label="tr({ fr: 'Calcul sur la carte graphique', en: 'Compute on the graphics card' })"
             @click="draft.gpu = !draft.gpu; save()"
           />
         </div>
@@ -870,13 +938,13 @@ async function save() {
         <div class="srow">
           <div class="lbl">
             <div class="n">
-              {{ agentKind === "local" ? "Modèle vocal" : "CLI" }}
+              {{ agentKind === "local" ? tr({ fr: "Modèle vocal", en: "Voice model" }) : "CLI" }}
             </div>
           </div>
           <select
             class="txt wide"
             :value="draft.agent.engine"
-            :aria-label="agentKind === 'local' ? 'Modèle vocal' : 'CLI'"
+            :aria-label="agentKind === 'local' ? tr({ fr: 'Modèle vocal', en: 'Voice model' }) : 'CLI'"
             @change="pickEngine('voice', $event)"
           >
             <option
@@ -898,19 +966,18 @@ async function save() {
              this post answers every sentence and is never billed per token. -->
         <div class="srow">
           <div class="lbl">
-            <div class="n">Modèle</div>
+            <div class="n">{{ tr({ fr: "Modèle", en: "Model" }) }}</div>
             <div class="d">
-              Le plus rapide suffit pour la conversation. L'agent principal
-              redémarre aussitôt avec le modèle choisi.
+              {{ tr({ fr: "Le plus rapide suffit pour la conversation. L'agent principal redémarre aussitôt avec le modèle choisi.", en: "The fastest is enough for conversation. The main agent restarts at once with the model chosen." }) }}
             </div>
           </div>
           <select
             v-model="draft.agent.model"
             @change="save()"
             class="txt wide"
-            aria-label="Modèle de l'agent principal"
+            :aria-label="tr({ fr: 'Modèle de l\'agent principal', en: 'Main agent\'s model' })"
           >
-            <option value="">le plus rapide (automatique)</option>
+            <option value="">{{ tr({ fr: "le plus rapide (automatique)", en: "the fastest (automatic)" }) }}</option>
             <option v-for="m in voiceModels" :key="m.id" :value="m.id">
               {{ m.display_name }} — {{ TIER_LABEL[m.tier] }}
             </option>
@@ -924,14 +991,13 @@ async function save() {
         <div v-if="full" class="srow col">
           <div class="lbl">
             <div class="n">
-              Consignes personnelles
+              {{ tr({ fr: "Consignes personnelles", en: "Personal instructions" }) }}
               <button class="hudbtn tiny" @click="promptOpen = !promptOpen">
-                {{ promptOpen ? "masquer" : "voir les règles" }}
+                {{ promptOpen ? tr({ fr: "masquer", en: "hide" }) : tr({ fr: "voir les règles", en: "see the rules" }) }}
               </button>
             </div>
             <div class="d">
-              Ce qu'ARIA doit savoir de toi, ou comment elle doit te parler.
-              Elles s'ajoutent à ses règles de base sans les remplacer.
+              {{ tr({ fr: "Ce qu'ARIA doit savoir de toi, ou comment elle doit te parler. Elles s'ajoutent à ses règles de base sans les remplacer.", en: "What ARIA should know about you, or how she should speak to you. They add to her base rules without replacing them." }) }}
             </div>
           </div>
           <pre v-if="promptOpen" class="shipped">{{ shipped }}</pre>
@@ -940,32 +1006,32 @@ async function save() {
             @blur="save"
             class="area"
             rows="3"
-            placeholder="Tutoie-moi. Je m'appelle…"
-            aria-label="Consignes personnelles"
+            :placeholder="tr({ fr: 'Tutoie-moi. Je m\'appelle…', en: 'Call me by my first name. My name is…' })"
+            :aria-label="tr({ fr: 'Consignes personnelles', en: 'Personal instructions' })"
           />
         </div>
 
         </template>
 
         <template v-if="show('voice')">
-        <h3 v-if="full" class="grp">Voix</h3>
+        <h3 v-if="full" class="grp">{{ tr({ fr: "Voix", en: "Voice" }) }}</h3>
 
         <!-- No on/off switch: silencing ARIA is the orb's job.
              The engine, before the voice: which engine is speaking decides
              what the next row even offers. -->
         <div v-if="ENGINES.length > 1" class="srow">
           <div class="lbl">
-            <div class="n">Moteur de voix</div>
+            <div class="n">{{ tr({ fr: "Moteur de voix", en: "Voice engine" }) }}</div>
             <div class="d">
               {{ ENGINE_EXPLAINED[draft.voice.engine] }}
-              <b>Lu au démarrage : le changement prend effet au prochain lancement.</b>
+              <b>{{ tr({ fr: "Lu au démarrage : le changement prend effet au prochain lancement.", en: "Read at start-up: the change takes effect at the next launch." }) }}</b>
             </div>
           </div>
           <select
             v-model="draft.voice.engine"
             @change="save(); checkKyutai()"
             class="txt wide"
-            aria-label="Moteur de voix"
+            :aria-label="tr({ fr: 'Moteur de voix', en: 'Voice engine' })"
           >
             <option v-for="e in ENGINES" :key="e" :value="e">
               {{ ENGINE_LABEL[e] }}
@@ -987,27 +1053,30 @@ async function save() {
         <div class="srow col">
           <div class="lbl">
             <div class="n">
-              Voix
+              {{ tr({ fr: "Voix", en: "Voice" }) }}
               <button class="hudbtn tiny" @click="personasOpen = !personasOpen">
-                {{ personasOpen ? "replier" : `choisir (${personas.length})` }}
+                {{
+                  personasOpen
+                    ? tr({ fr: "replier", en: "fold" })
+                    : `${tr({ fr: "choisir", en: "choose" })} (${personas.length})`
+                }}
               </button>
             </div>
             <div class="d">
               <template v-if="draft.voice.engine === 'kyutai'">
-                {{ catalogue.length }} voix livrées avec le modèle, les mêmes
-                sur toutes les machines. Le défaut en français est
-                <code>estelle</code>, en CC0.
+                {{ catalogue.length }}
+                {{ tr({ fr: "voix livrées avec le modèle, les mêmes sur toutes les machines. Le défaut en français est", en: "voices shipped with the model, the same on every machine. The French default is" }) }}
+                <code>estelle</code>, {{ tr({ fr: "en CC0.", en: "under CC0." }) }}
                 <b v-if="!chosenIsCommercial">
-                  Celle choisie est en CC-BY-NC : pas d'usage commercial.
+                  {{ tr({ fr: "Celle choisie est en CC-BY-NC : pas d'usage commercial.", en: "The one chosen is CC-BY-NC: no commercial use." }) }}
                 </b>
                 <b v-else-if="kyutai && !kyutai.loaded">
-                  Le modèle n'est pas encore en mémoire : la première
-                  « écoute » prendra quelques secondes, les suivantes non.
+                  {{ tr({ fr: "Le modèle n'est pas encore en mémoire : la première « écoute » prendra quelques secondes, les suivantes non.", en: "The model is not in memory yet: the first « listen » will take a few seconds, the next ones will not." }) }}
                 </b>
               </template>
               <template v-else-if="draft.voice.engine === 'phonon'">
-                {{ phononVoicesOffered.length }} voix disponibles avec ce modèle. « Écouter » en
-                essaie une sans la choisir.
+                {{ phononVoicesOffered.length }}
+                {{ tr({ fr: "voix disponibles avec ce modèle. « Écouter » en essaie une sans la choisir.", en: "voices available with this model. « Listen » tries one without choosing it." }) }}
               </template>
             </div>
           </div>
@@ -1031,11 +1100,11 @@ async function save() {
               :disabled="trying !== null"
               @click="hear()"
             >
-              {{ trying !== null ? "…" : "écouter" }}
+              {{ trying !== null ? "…" : tr({ fr: "écouter", en: "listen" }) }}
             </button>
           </div>
 
-          <div v-else class="personas" role="radiogroup" aria-label="Voix">
+          <div v-else class="personas" role="radiogroup" :aria-label="tr({ fr: 'Voix', en: 'Voice' })">
             <div
               v-for="p in personas"
               :key="p.id"
@@ -1061,26 +1130,25 @@ async function save() {
                 :disabled="trying !== null"
                 @click="hear(p.id)"
               >
-                {{ trying === p.id ? "…" : "écouter" }}
+                {{ trying === p.id ? "…" : tr({ fr: "écouter", en: "listen" }) }}
               </button>
             </div>
           </div>
         </div>
 
-        <!-- Phonon : le modèle, et la licence qui va avec. Le reste — la voix —
-             est le sous-menu partagé au-dessus. -->
+        <!-- Phonon: the model, and the licence that goes with it. The rest — the
+             voice — is the shared sub-menu above. -->
         <template v-if="draft.voice.engine === 'phonon'">
           <div class="srow">
             <div class="lbl">
-              <div class="n">Modèle de voix</div>
+              <div class="n">{{ tr({ fr: "Modèle de voix", en: "Voice model" }) }}</div>
               <div class="d">
-                Change dès la phrase suivante, après quelques secondes de
-                chargement.
+                {{ tr({ fr: "Change dès la phrase suivante, après quelques secondes de chargement.", en: "Changes from the next sentence, after a few seconds of loading." }) }}
                 <b v-if="draft.voice.language.startsWith('fr') && phononModel?.language === 'en'">
-                  Ce modèle est anglais : il parlera français avec un accent.
+                  {{ tr({ fr: "Ce modèle est anglais : il parlera français avec un accent.", en: "This model is English: it will speak French with an accent." }) }}
                 </b>
                 <b v-if="phononModel?.gated && !phononModel.cached">
-                  Son téléchargement demande un compte Hugging Face.
+                  {{ tr({ fr: "Son téléchargement demande un compte Hugging Face.", en: "Its download needs a Hugging Face account." }) }}
                 </b>
               </div>
             </div>
@@ -1088,36 +1156,35 @@ async function save() {
               :value="phononModel?.repo"
               @change="chooseModel(($event.target as HTMLSelectElement).value)"
               class="txt wide"
-              aria-label="Modèle Phonon"
+              :aria-label="tr({ fr: 'Modèle Phonon', en: 'Phonon model' })"
             >
               <option v-for="m in phononOffered" :key="m.repo" :value="m.repo">
                 {{ m.repo.replace("gradium/phonon-", "") }} ·
-                {{ m.voices.length > 1 ? "multilingue" : m.language }}{{ m.commercial ? "" : " (NC)" }}
+                {{ m.voices.length > 1 ? tr({ fr: "multilingue", en: "multilingual" }) : m.language }}{{ m.commercial ? "" : " (NC)" }}
               </option>
             </select>
           </div>
           <div v-if="phononVoicesFailed" class="srow">
             <div class="lbl">
-              <div class="n">Liste des voix</div>
+              <div class="n">{{ tr({ fr: "Liste des voix", en: "Voice list" }) }}</div>
               <div class="d">
                 <b>
-                  La liste n'a pas pu être chargée (pas de connexion ?). La voix
-                  par défaut est utilisée en attendant.
+                  {{ tr({ fr: "La liste n'a pas pu être chargée (pas de connexion ?). La voix par défaut est utilisée en attendant.", en: "The list could not be loaded (no connection?). The default voice is used meanwhile." }) }}
                 </b>
               </div>
             </div>
-            <button class="hudbtn" @click="loadPhononVoices">réessayer</button>
+            <button class="hudbtn" @click="loadPhononVoices">{{ tr({ fr: "réessayer", en: "retry" }) }}</button>
           </div>
         </template>
 
-        <!-- Kyutai : où vont ses poids, et en quelle précision. La voix, elle,
-             est le sous-menu partagé au-dessus.
+        <!-- Kyutai: where its weights go, and at what precision. The voice is
+             the shared sub-menu above.
 
-             **Deux lignes de moins qu'avant, et c'est l'objet de la décision
-             56.** Il y avait une ligne « Binaire Pocket TTS » — un chemin à
-             remplir, un .zip à aller chercher sur une page de releases — et un
-             port à régler parce qu'un port peut être pris. Lier le modèle n'a
-             pas répondu à ces deux questions : il les a supprimées. -->
+             **Two rows fewer than before, and that is the point of decision
+             56.** There was a « Pocket TTS binary » row — a path to fill in, a
+             .zip to fetch from a releases page — and a port to set because a
+             port can be taken. Linking the model did not answer those two
+             questions: it removed them. -->
         <template v-if="draft.voice.engine === 'kyutai'">
           <!-- The weights, downloaded when the engine is chosen instead of at
                the next launch.
@@ -1129,34 +1196,29 @@ async function save() {
           <div class="srow col">
             <div class="lbl">
               <div class="n">
-                Modèle
+                {{ tr({ fr: "Modèle", en: "Model" }) }}
                 <button class="hudbtn tiny" :disabled="preparing" @click="prepare">
                   {{
                     preparing
-                      ? "chargement…"
+                      ? tr({ fr: "chargement…", en: "loading…" })
                       : kyutai?.loaded
-                        ? "recharger"
+                        ? tr({ fr: "recharger", en: "reload" })
                         : kyutai?.weights
-                          ? "charger la voix"
-                          : "télécharger la voix"
+                          ? tr({ fr: "charger la voix", en: "load the voice" })
+                          : tr({ fr: "télécharger la voix", en: "download the voice" })
                   }}
                 </button>
               </div>
               <div class="d">
                 <template v-if="kyutai?.weights">
-                  Déjà sur la machine, dans <code>{{ kyutai.cache }}</code>.
+                  {{ tr({ fr: "Déjà sur la machine, dans", en: "Already on the machine, in" }) }} <code>{{ kyutai.cache }}</code>.
                 </template>
                 <template v-else>
-                  Environ 400 Mo, depuis un dépôt public : aucun compte ni jeton
-                  Hugging Face n'est nécessaire. Ils vont dans
-                  <code>{{ kyutai?.cache }}</code> — un dossier qu'ARIA impose,
-                  parce que la bibliothèque mettrait sinon son cache là d'où
-                  ARIA a été lancée, c'est-à-dire dans le dépôt.
+                  {{ tr({ fr: "Environ 400 Mo, depuis un dépôt public : aucun compte ni jeton Hugging Face n'est nécessaire. Ils vont dans", en: "About 400 MB, from a public repository: no Hugging Face account or token is needed. They go in" }) }}
+                  <code>{{ kyutai?.cache }}</code>
+                  {{ tr({ fr: "— un dossier qu'ARIA impose, parce que la bibliothèque mettrait sinon son cache là d'où ARIA a été lancée, c'est-à-dire dans le dépôt.", en: "— a folder ARIA sets, because the library would otherwise put its cache where ARIA was launched from, that is in the repository." }) }}
                 </template>
-                Le modèle reste ensuite en mémoire dans le processus d'ARIA :
-                les voix du sous-menu sont écoutables tout de suite, et il n'y
-                a qu'un seul exemplaire chargé, partagé entre l'écoute d'essai
-                et la voix qui parle.
+                {{ tr({ fr: "Le modèle reste ensuite en mémoire dans le processus d'ARIA : les voix du sous-menu sont écoutables tout de suite, et il n'y a qu'un seul exemplaire chargé, partagé entre l'écoute d'essai et la voix qui parle.", en: "The model then stays in memory in ARIA's process: the sub-menu's voices can be heard at once, and only one copy is loaded, shared between the trial and the voice that speaks." }) }}
               </div>
             </div>
             <div v-if="prepared" class="result">{{ prepared }}</div>
@@ -1164,12 +1226,9 @@ async function save() {
 
           <div class="srow">
             <div class="lbl">
-              <div class="n">Mémoire</div>
+              <div class="n">{{ tr({ fr: "Mémoire", en: "Memory" }) }}</div>
               <div class="d">
-                Les poids en int8 tiennent moins de mémoire, pour un son
-                légèrement différent. C'est le seul réglage qui change ce qu'on
-                entend — et basculer le fait charger un second exemplaire,
-                jusqu'au prochain lancement.
+                {{ tr({ fr: "Les poids en int8 tiennent moins de mémoire, pour un son légèrement différent. C'est le seul réglage qui change ce qu'on entend — et basculer le fait charger un second exemplaire, jusqu'au prochain lancement.", en: "int8 weights take less memory, for a slightly different sound. It is the only setting that changes what you hear — and switching loads a second copy, until the next launch." }) }}
               </div>
             </div>
             <button
@@ -1177,7 +1236,7 @@ async function save() {
               role="switch"
               :data-on="draft.voice.kyutai.quantize ? '1' : '0'"
               :aria-checked="draft.voice.kyutai.quantize"
-              aria-label="Poids int8"
+              :aria-label="tr({ fr: 'Poids int8', en: 'int8 weights' })"
               @click="draft.voice.kyutai.quantize = !draft.voice.kyutai.quantize; save()"
             />
           </div>
@@ -1187,14 +1246,14 @@ async function save() {
              headset brushing a cheek made them. `crate::voice::Sensitivity`. -->
         <div class="srow">
           <div class="lbl">
-            <div class="n">Sensibilité de l'interruption</div>
+            <div class="n">{{ tr({ fr: "Sensibilité de l'interruption", en: "Interruption sensitivity" }) }}</div>
             <div class="d">
-              À quel point ARIA se tait quand tu lui parles dessus. <b>Faible</b>
-              ignore les frottements du micro, mais il faut parler un peu plus
-              longtemps pour la couper.
+              {{ tr({ fr: "À quel point ARIA se tait quand tu lui parles dessus.", en: "How readily ARIA falls silent when you talk over her." }) }}
+              <b>{{ tr({ fr: "Faible", en: "Low" }) }}</b>
+              {{ tr({ fr: "ignore les frottements du micro, mais il faut parler un peu plus longtemps pour la couper.", en: "ignores the microphone rubbing, but you have to speak a little longer to cut her off." }) }}
             </div>
           </div>
-          <div class="seg" role="radiogroup" aria-label="Sensibilité de l'interruption">
+          <div class="seg" role="radiogroup" :aria-label="tr({ fr: 'Sensibilité de l\'interruption', en: 'Interruption sensitivity' })">
             <button
               v-for="s in SENSITIVITIES"
               :key="s.value"
@@ -1212,14 +1271,15 @@ async function save() {
              audio itself, and nothing here would change. -->
         <div v-if="agentKind === 'cli'" class="srow">
           <div class="lbl">
-            <div class="n">Modèle de transcription</div>
+            <div class="n">{{ tr({ fr: "Modèle de transcription", en: "Transcription model" }) }}</div>
             <div class="d">
-              <b>Complet</b> : le plus précis, 2,5 Go de mémoire.
-              <b>Léger</b> : 670 Mo, pour un ordinateur modeste, un peu moins
-              précis. Téléchargé une fois, puis chargé aussitôt.
+              <b>{{ tr({ fr: "Complet", en: "Full" }) }}</b>
+              {{ tr({ fr: ": le plus précis, 2,5 Go de mémoire.", en: ": the most accurate, 2.5 GB of memory." }) }}
+              <b>{{ tr({ fr: "Léger", en: "Light" }) }}</b>
+              {{ tr({ fr: ": 670 Mo, pour un ordinateur modeste, un peu moins précis. Téléchargé une fois, puis chargé aussitôt.", en: ": 670 MB, for a modest computer, a little less accurate. Downloaded once, then loaded at once." }) }}
             </div>
           </div>
-          <div class="seg" role="radiogroup" aria-label="Modèle de transcription">
+          <div class="seg" role="radiogroup" :aria-label="tr({ fr: 'Modèle de transcription', en: 'Transcription model' })">
             <button
               v-for="v in ASR_VARIANTS"
               :key="v.value"
@@ -1236,17 +1296,16 @@ async function save() {
         </template>
 
         <template v-if="show('listen')">
-        <h3 v-if="full" class="grp">Écoute</h3>
+        <h3 v-if="full" class="grp">{{ tr({ fr: "Écoute", en: "Listening" }) }}</h3>
 
         <!-- Calibration. First tier: the noise floor, which is the one number
              that depends on the room rather than on the voice. -->
         <div class="srow col">
           <div class="lbl">
-            <div class="n">Calibrer le micro</div>
+            <div class="n">{{ tr({ fr: "Calibrer le micro", en: "Calibrate the microphone" }) }}</div>
             <div class="d">
-              ARIA écoute six secondes de silence pour régler la sensibilité
-              du micro. À refaire si elle t'entend mal ou réagit au bruit.
-              <b v-if="store.mode === 'off'">Active d'abord le micro.</b>
+              {{ tr({ fr: "ARIA écoute six secondes de silence pour régler la sensibilité du micro. À refaire si elle t'entend mal ou réagit au bruit.", en: "ARIA listens to six seconds of silence to set the microphone's sensitivity. Do it again if she hears you badly or reacts to noise." }) }}
+              <b v-if="store.mode === 'off'">{{ tr({ fr: "Active d'abord le micro.", en: "Turn the microphone on first." }) }}</b>
             </div>
           </div>
           <div class="pair">
@@ -1255,17 +1314,17 @@ async function save() {
               :disabled="measuring || store.mode === 'off'"
               @click="measure"
             >
-              {{ measuring ? "ne dis rien…" : "mesurer" }}
+              {{ measuring ? tr({ fr: "ne dis rien…", en: "say nothing…" }) : tr({ fr: "mesurer", en: "measure" }) }}
             </button>
           </div>
           <div v-if="noise" class="result">
             <p>{{ noise.verdict }}</p>
             <div class="pair">
-              <button class="hudbtn" @click="applyNoise">appliquer</button>
-              <button class="hudbtn" @click="noise = null">ignorer</button>
+              <button class="hudbtn" @click="applyNoise">{{ tr({ fr: "appliquer", en: "apply" }) }}</button>
+              <button class="hudbtn" @click="noise = null">{{ tr({ fr: "ignorer", en: "ignore" }) }}</button>
             </div>
             <p class="tiny-note">
-              Réglage propre à ce micro : {{ noise.device }}.
+              {{ tr({ fr: "Réglage propre à ce micro :", en: "Setting for this microphone only:" }) }} {{ noise.device }}.
             </p>
           </div>
         </div>
@@ -1273,27 +1332,27 @@ async function save() {
         </template>
 
         <template v-if="full">
-        <h3 class="grp">Tâches déléguées</h3>
+        <h3 class="grp">{{ tr({ fr: "Tâches déléguées", en: "Delegated tasks" }) }}</h3>
 
         <div class="srow">
           <div class="lbl">
-            <div class="n">Moteur des tâches déléguées</div>
+            <div class="n">{{ tr({ fr: "Moteur des tâches déléguées", en: "Delegated tasks' engine" }) }}</div>
             <div class="d">
-              Le programme qui fait les tâches longues qu'ARIA lui confie.<br />
+              {{ tr({ fr: "Le programme qui fait les tâches longues qu'ARIA lui confie.", en: "The program that does the long tasks ARIA hands it." }) }}<br />
               {{
                 provider
                   ? availabilityLabel(provider.availability)
-                  : "aucun moteur attaché"
+                  : tr({ fr: "aucun moteur attaché", en: "no engine attached" })
               }}
               <!-- The three words the voice agent chooses between on its own,
                    and what each one will actually run. Shown because it picks
                    one without asking, and the user is entitled to know. -->
               <span v-for="row in engineList?.delegation.tiers ?? []" :key="row.word">
                 <br />{{ TIER_LABEL[row.tier] }} →
-                {{ row.model ? row.model.display_name : "défaut du moteur" }}
+                {{ row.model ? row.model.display_name : tr({ fr: "défaut du moteur", en: "engine's default" }) }}
               </span>
               <b v-if="unsupported.length">
-                Profils non pris en charge par {{ provider?.display_name }} :
+                {{ tr({ fr: "Profils non pris en charge par", en: "Profiles not supported by" }) }} {{ provider?.display_name }}{{ tr({ fr: " :", en: ":" }) }}
                 {{ unsupported.join(", ") }}.
               </b>
               <!-- A capability you cannot see missing is as much a trap as a
@@ -1307,7 +1366,7 @@ async function save() {
           <select
             class="txt wide"
             :value="draft.delegation.engine"
-            aria-label="Moteur des tâches déléguées"
+            :aria-label="tr({ fr: 'Moteur des tâches déléguées', en: 'Delegated tasks\' engine' })"
             @change="pickEngine('delegation', $event)"
           >
             <option
@@ -1327,14 +1386,12 @@ async function save() {
 
         <div class="srow" v-if="autostartRead">
           <div class="lbl">
-            <div class="n">Lancer ARIA au démarrage de Windows</div>
+            <div class="n">{{ tr({ fr: "Lancer ARIA au démarrage de Windows", en: "Start ARIA with Windows" }) }}</div>
             <div class="d" v-if="autostart !== null">
-              À l'ouverture de ta session, ARIA démarre en arrière-plan, près de
-              l'horloge.
+              {{ tr({ fr: "À l'ouverture de ta session, ARIA démarre en arrière-plan, près de l'horloge.", en: "When you log in, ARIA starts in the background, by the clock." }) }}
             </div>
             <div class="d" v-else>
-              Disponible dans ARIA installée : la version de développement ne
-              s'inscrit pas au démarrage.
+              {{ tr({ fr: "Disponible dans ARIA installée : la version de développement ne s'inscrit pas au démarrage.", en: "Available in installed ARIA: the development build does not register itself at start-up." }) }}
             </div>
           </div>
           <button
@@ -1343,7 +1400,7 @@ async function save() {
             :data-on="autostart ? '1' : '0'"
             :aria-checked="!!autostart"
             :disabled="autostart === null"
-            aria-label="Lancer ARIA au démarrage de Windows"
+            :aria-label="tr({ fr: 'Lancer ARIA au démarrage de Windows', en: 'Start ARIA with Windows' })"
             @click="toggleAutostart"
           />
         </div>
@@ -1352,13 +1409,11 @@ async function save() {
         <template v-if="full">
         <div class="srow">
           <div class="lbl">
-            <div class="n">Rester en arrière-plan</div>
+            <div class="n">{{ tr({ fr: "Rester en arrière-plan", en: "Stay in the background" }) }}</div>
             <div class="d">
-              ARIA reste disponible quand sa fenêtre est fermée, et les tâches
-              en cours se terminent.
+              {{ tr({ fr: "ARIA reste disponible quand sa fenêtre est fermée, et les tâches en cours se terminent.", en: "ARIA stays available when her window is closed, and running tasks finish." }) }}
               <b v-if="!draft.stay_in_background">
-                Décoché, fermer la fenêtre quitte ARIA et arrête les tâches en
-                cours.
+                {{ tr({ fr: "Décoché, fermer la fenêtre quitte ARIA et arrête les tâches en cours.", en: "Unticked, closing the window quits ARIA and stops running tasks." }) }}
               </b>
             </div>
           </div>
@@ -1367,20 +1422,18 @@ async function save() {
             role="switch"
             :data-on="draft.stay_in_background ? '1' : '0'"
             :aria-checked="draft.stay_in_background"
-            aria-label="Rester en arrière-plan"
+            :aria-label="tr({ fr: 'Rester en arrière-plan', en: 'Stay in the background' })"
             @click="draft.stay_in_background = !draft.stay_in_background; save()"
           />
         </div>
 
         <div class="srow">
           <div class="lbl">
-            <div class="n">Hooks depuis le réseau</div>
+            <div class="n">{{ tr({ fr: "Hooks depuis le réseau", en: "Hooks from the network" }) }}</div>
             <div class="d">
-              D'autres programmes (n8n, Home Assistant) envoient leurs nouvelles à ARIA, chacun avec sa clé.
-              Décoché, seuls ceux de cette machine le peuvent.
+              {{ tr({ fr: "D'autres programmes (n8n, Home Assistant) envoient leurs nouvelles à ARIA, chacun avec sa clé. Décoché, seuls ceux de cette machine le peuvent.", en: "Other programs (n8n, Home Assistant) send their news to ARIA, each with its key. Unticked, only those on this machine can." }) }}
               <b v-if="draft.hooks.network">
-                Ouvert à l'adresse saisie, port 7422 : celle de cette machine sur ton réseau local. Pris en
-                compte au prochain démarrage.
+                {{ tr({ fr: "Ouvert à l'adresse saisie, port 7422 : celle de cette machine sur ton réseau local. Pris en compte au prochain démarrage.", en: "Open on the address entered, port 7422: this machine's on your local network. Taken into account at the next start." }) }}
               </b>
             </div>
           </div>
@@ -1389,20 +1442,20 @@ async function save() {
             role="switch"
             :data-on="draft.hooks.network ? '1' : '0'"
             :aria-checked="draft.hooks.network"
-            aria-label="Hooks depuis le réseau"
+            :aria-label="tr({ fr: 'Hooks depuis le réseau', en: 'Hooks from the network' })"
             @click="draft.hooks.network = !draft.hooks.network; save()"
           />
         </div>
         <div class="srow" v-if="draft.hooks.network">
           <div class="lbl">
-            <div class="n">Adresse d'écoute</div>
-            <div class="d">Par exemple 192.168.1.20. 127.0.0.1 reste sur cette machine.</div>
+            <div class="n">{{ tr({ fr: "Adresse d'écoute", en: "Listening address" }) }}</div>
+            <div class="d">{{ tr({ fr: "Par exemple 192.168.1.20. 127.0.0.1 reste sur cette machine.", en: "For example 192.168.1.20. 127.0.0.1 stays on this machine." }) }}</div>
           </div>
           <input
             class="txt"
             :value="draft.hooks.address"
             placeholder="192.168.1.20"
-            aria-label="Adresse d'écoute des hooks"
+            :aria-label="tr({ fr: 'Adresse d\'écoute des hooks', en: 'Hooks\' listening address' })"
             spellcheck="false"
             @change="draft.hooks.address = ($event.target as HTMLInputElement).value.trim(); save()"
           />
@@ -1410,23 +1463,21 @@ async function save() {
 
         <div class="srow">
           <div class="lbl">
-            <div class="n">Raccourci global</div>
+            <div class="n">{{ tr({ fr: "Raccourci global", en: "Global shortcut" }) }}</div>
             <div class="d">
-              Affiche ou cache ARIA depuis n'importe où. Clique, puis appuie
-              sur la combinaison voulue.
+              {{ tr({ fr: "Affiche ou cache ARIA depuis n'importe où. Clique, puis appuie sur la combinaison voulue.", en: "Shows or hides ARIA from anywhere. Click, then press the combination you want." }) }}
             </div>
           </div>
           <button class="skbd" @click="capturing = true">
-            {{ capturing ? "appuie…" : draft.global_shortcut }}
+            {{ capturing ? tr({ fr: "appuie…", en: "press…" }) : draft.global_shortcut }}
           </button>
         </div>
 
         <div class="srow">
           <div class="lbl">
-            <div class="n">Libérer la mémoire en veille</div>
+            <div class="n">{{ tr({ fr: "Libérer la mémoire en veille", en: "Free memory when asleep" }) }}</div>
             <div class="d">
-              ARIA prend moins de mémoire quand elle dort, mais met environ
-              4 secondes à se réveiller.
+              {{ tr({ fr: "ARIA prend moins de mémoire quand elle dort, mais met environ 4 secondes à se réveiller.", en: "ARIA takes less memory when she sleeps, but takes about 4 seconds to wake up." }) }}
             </div>
           </div>
           <button
@@ -1434,18 +1485,16 @@ async function save() {
             role="switch"
             :data-on="draft.unload_audio_on_sleep ? '1' : '0'"
             :aria-checked="draft.unload_audio_on_sleep"
-            aria-label="Décharger les modèles audio en veille"
+            :aria-label="tr({ fr: 'Décharger les modèles audio en veille', en: 'Unload the audio models when asleep' })"
             @click="draft.unload_audio_on_sleep = !draft.unload_audio_on_sleep; save()"
           />
         </div>
 
         <div class="srow">
           <div class="lbl">
-            <div class="n">Recherche approfondie dans la mémoire</div>
+            <div class="n">{{ tr({ fr: "Recherche approfondie dans la mémoire", en: "Deep memory search" }) }}</div>
             <div class="d">
-              ARIA retrouve ses souvenirs par le sens, pas seulement par les
-              mots. Décoche pour libérer environ 1 Go de mémoire : elle
-              cherchera par mots seulement.
+              {{ tr({ fr: "ARIA retrouve ses souvenirs par le sens, pas seulement par les mots. Décoche pour libérer environ 1 Go de mémoire : elle cherchera par mots seulement.", en: "ARIA finds her memories by meaning, not only by words. Untick to free about 1 GB of memory: she will search by words only." }) }}
             </div>
           </div>
           <button
@@ -1453,22 +1502,22 @@ async function save() {
             role="switch"
             :data-on="draft.memory.deep_search ? '1' : '0'"
             :aria-checked="draft.memory.deep_search"
-            aria-label="Recherche approfondie dans la mémoire"
+            :aria-label="tr({ fr: 'Recherche approfondie dans la mémoire', en: 'Deep memory search' })"
             @click="draft.memory.deep_search = !draft.memory.deep_search; save()"
           />
         </div>
 
         <div class="srow">
           <div class="lbl">
-            <div class="n">Mises à jour</div>
+            <div class="n">{{ tr({ fr: "Mises à jour", en: "Updates" }) }}</div>
             <div class="d">
-              Version {{ version || "…" }}. ARIA vérifie au démarrage puis toutes
-              les six heures, et propose l'installation.
+              Version {{ version || "…" }}.
+              {{ tr({ fr: "ARIA vérifie au démarrage puis toutes les six heures, et propose l'installation.", en: "ARIA checks at start-up and then every six hours, and offers to install." }) }}
               <b v-if="updateNote">{{ updateNote }}</b>
             </div>
           </div>
           <button class="hudbtn" :disabled="update.checking" @click="recheck">
-            {{ update.checking ? "…" : "vérifier" }}
+            {{ update.checking ? "…" : tr({ fr: "vérifier", en: "check" }) }}
           </button>
         </div>
 
@@ -1477,13 +1526,12 @@ async function save() {
         <div v-if="error" class="swarn">{{ error }}</div>
 
         <p v-if="full" class="muted foot">
-          Les réglages s'enregistrent tout seuls. Certains ne s'appliquent
-          qu'au prochain démarrage.
+          {{ tr({ fr: "Les réglages s'enregistrent tout seuls. Certains ne s'appliquent qu'au prochain démarrage.", en: "Settings save themselves. Some only apply at the next start." }) }}
         </p>
       </template>
 
       <div v-else-if="error" class="swarn">{{ error }}</div>
-      <div v-else class="muted">Lecture des réglages…</div>
+      <div v-else class="muted">{{ tr({ fr: "Lecture des réglages…", en: "Reading the settings…" }) }}</div>
     </div>
   </div>
 </template>

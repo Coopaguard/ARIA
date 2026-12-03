@@ -69,7 +69,7 @@ impl Pending {
         {
             let mut slot = self.0.lock().expect("calibration poisoned");
             if slot.is_some() {
-                return Err("une mesure est déjà en cours".into());
+                return Err(aria_core::tr!(fr: "une mesure est déjà en cours", en: "a measurement is already running").into());
             }
             *slot = Some(Request {
                 until: Instant::now() + Duration::from_secs_f32(seconds),
@@ -86,7 +86,7 @@ impl Pending {
             })
             .map_err(|_| {
                 self.0.lock().expect("calibration poisoned").take();
-                "le micro n'écoute pas — ouvre le canal vocal d'abord".to_string()
+                aria_core::tr!(fr: "le micro n'écoute pas — ouvre le canal vocal d'abord", en: "the microphone is not listening — open the voice channel first").to_string()
             })
     }
 
@@ -132,15 +132,14 @@ fn report(samples: &[f32]) -> Noise {
     let default_threshold = Calibration::default().speech_rms;
 
     let verdict = if rms.is_empty() {
-        "Rien n'a été capturé — le micro est-il ouvert ?".to_string()
+        aria_core::tr!(fr: "Rien n'a été capturé — le micro est-il ouvert ?", en: "Nothing was captured — is the microphone open?").to_string()
     } else if suggested > default_threshold * 1.5 {
-        "Ton micro est trop bruyant pour le seuil par défaut : la porte ne trouverait \
-         jamais de silence, donc rien ne serait transcrit."
+        aria_core::tr!(fr: "Ton micro est trop bruyant pour le seuil par défaut : la porte ne trouverait jamais de silence, donc rien ne serait transcrit.", en: "Your microphone is too noisy for the default threshold: the gate would never find silence, so nothing would be transcribed.")
             .to_string()
     } else if suggested < default_threshold * 0.5 {
-        "Micro très propre. Le défaut marche ; plus bas rendrait l'écoute plus vive.".to_string()
+        aria_core::tr!(fr: "Micro très propre. Le défaut marche ; plus bas rendrait l'écoute plus vive.", en: "A very clean microphone. The default works; lower would make listening livelier.").to_string()
     } else {
-        "Le seuil par défaut convient.".to_string()
+        aria_core::tr!(fr: "Le seuil par défaut convient.", en: "The default threshold is right.").to_string()
     };
 
     Noise {
