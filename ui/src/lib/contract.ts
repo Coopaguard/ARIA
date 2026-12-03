@@ -702,9 +702,9 @@ export interface ProviderInfo {
 export function availabilityLabel(a: Availability): string {
   switch (a.state) {
     case "ready":
-      return `CLI ${a.version} — prête`;
+      return `CLI ${a.version} — ${tr({ fr: "prête", en: "ready" })}`;
     case "missing":
-      return `CLI introuvable (${a.reason})`;
+      return `${tr({ fr: "CLI introuvable", en: "CLI not found" })} (${a.reason})`;
   }
 }
 
