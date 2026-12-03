@@ -8,7 +8,7 @@ sessions that you can see and authorise.
 | | Today | Planned |
 |---|---|---|
 | **Language** | French, English | [Spanish, Italian, then others](docs/todos/other-languages.md) |
-| **Agent** | Claude Code, Antigravity CLI, Codex CLI, Mistral Vibe; Gemma or Voxtral on your machine, through `llama-server` | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini |
+| **Agent** | Claude Code, Antigravity CLI, Codex CLI, Mistral Vibe; Gemma or Voxtral on your machine, through `llama-server` | [opencode](docs/todos/other-engines.md) |
 | **System** | Windows | [Linux](docs/todos/linux.md) |
 
 ![ARIA answering aloud, with a weather table beside it](docs/images/conversation.webp)
