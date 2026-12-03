@@ -1475,23 +1475,6 @@ async function save() {
 
         <div class="srow">
           <div class="lbl">
-            <div class="n">{{ tr({ fr: "Libérer la mémoire en veille", en: "Free memory when asleep" }) }}</div>
-            <div class="d">
-              {{ tr({ fr: "ARIA prend moins de mémoire quand elle dort, mais met environ 4 secondes à se réveiller.", en: "ARIA takes less memory when she sleeps, but takes about 4 seconds to wake up." }) }}
-            </div>
-          </div>
-          <button
-            class="sw"
-            role="switch"
-            :data-on="draft.unload_audio_on_sleep ? '1' : '0'"
-            :aria-checked="draft.unload_audio_on_sleep"
-            :aria-label="tr({ fr: 'Décharger les modèles audio en veille', en: 'Unload the audio models when asleep' })"
-            @click="draft.unload_audio_on_sleep = !draft.unload_audio_on_sleep; save()"
-          />
-        </div>
-
-        <div class="srow">
-          <div class="lbl">
             <div class="n">{{ tr({ fr: "Recherche approfondie dans la mémoire", en: "Deep memory search" }) }}</div>
             <div class="d">
               {{ tr({ fr: "ARIA retrouve ses souvenirs par le sens, pas seulement par les mots. Décoche pour libérer environ 1 Go de mémoire : elle cherchera par mots seulement.", en: "ARIA finds her memories by meaning, not only by words. Untick to free about 1 GB of memory: she will search by words only." }) }}

@@ -131,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "aria"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "aria-core",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "aria-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "aria-memory"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "aria-core",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "aria-voice"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "handy-cpal",
