@@ -33,11 +33,27 @@ import {
   saveHfToken,
 } from "../lib/bridge";
 import { LOAD_LABEL, type PhononModel, type ProviderInfo } from "../lib/contract";
+import { lang, tr } from "../lib/i18n";
 import { store } from "../lib/store";
 
 const emit = defineEmits<{ done: [] }>();
 
-const STEPS = ["Bienvenue", "Agent", "Voix", "Micro", "Prêt"] as const;
+const STEPS = ["welcome", "agent", "voice", "micro", "ready"] as const;
+
+function stepName(key: (typeof STEPS)[number]): string {
+  switch (key) {
+    case "welcome":
+      return tr({ fr: "Bienvenue", en: "Welcome" });
+    case "agent":
+      return "Agent";
+    case "voice":
+      return tr({ fr: "Voix", en: "Voice" });
+    case "micro":
+      return tr({ fr: "Micro", en: "Microphone" });
+    case "ready":
+      return tr({ fr: "Prêt", en: "Ready" });
+  }
+}
 const step = ref(0);
 
 // ------------------------------------------------------------ Claude Code
@@ -97,11 +113,11 @@ watch(
   step,
   (now) => {
     window.clearInterval(poll);
-    if (STEPS[now] === "Voix") {
+    if (STEPS[now] === "voice") {
       void checkToken();
       poll = window.setInterval(checkToken, 3000);
     }
-    if (STEPS[now] === "Bienvenue") void checkCli();
+    if (STEPS[now] === "welcome") void checkCli();
   },
   { immediate: true },
 );
@@ -109,8 +125,12 @@ onBeforeUnmount(() => window.clearInterval(poll));
 
 // ------------------------------------------------------------- progress
 function size(bytes: number): string {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1).replace(".", ",")} Go`;
-  return `${Math.round(bytes / 1e6)} Mo`;
+  const en = lang.value === "en";
+  if (bytes >= 1e9) {
+    const n = (bytes / 1e9).toFixed(1);
+    return en ? `${n} GB` : `${n.replace(".", ",")} Go`;
+  }
+  return `${Math.round(bytes / 1e6)} ${en ? "MB" : "Mo"}`;
 }
 
 const download = computed(() => {
@@ -119,8 +139,10 @@ const download = computed(() => {
   const share = d.size > 0 ? Math.min(1, d.received / d.size) : 0;
   return {
     line:
-      `Téléchargement ${d.count > 1 ? `${d.index}/${d.count} ` : ""}: ${d.file}` +
-      (d.size > 0 ? ` — ${size(d.received)} sur ${size(d.size)}` : ""),
+      `${tr({ fr: "Téléchargement", en: "Download" })} ${d.count > 1 ? `${d.index}/${d.count} ` : ""}: ${d.file}` +
+      (d.size > 0
+        ? ` — ${size(d.received)} ${tr({ fr: "sur", en: "of" })} ${size(d.size)}`
+        : ""),
     share,
   };
 });
@@ -149,14 +171,14 @@ async function finish() {
   <div class="scrim" role="dialog" aria-modal="true" aria-labelledby="frTitle">
     <div class="card ring">
       <header>
-        <h2 id="frTitle">Premier démarrage</h2>
+        <h2 id="frTitle">{{ tr({ fr: "Premier démarrage", en: "First start" }) }}</h2>
         <ol class="steps">
           <li
             v-for="(name, i) in STEPS"
             :key="name"
             :data-state="i === step ? 'on' : i < step ? 'done' : 'todo'"
           >
-            <button :disabled="i > step" @click="step = i">{{ name }}</button>
+            <button :disabled="i > step" @click="step = i">{{ stepName(name) }}</button>
           </li>
         </ol>
       </header>
@@ -164,29 +186,28 @@ async function finish() {
       <div class="body">
         <!-- 1 ─ Welcome, and the one thing that cannot be fixed from here. -->
         <section v-if="step === 0">
-          <p class="lead">Bonjour, je suis <b>ARIA</b>.</p>
+          <p class="lead">{{ tr({ fr: "Bonjour, je suis", en: "Hello, I'm" }) }} <b>ARIA</b>.</p>
+          <Settings only="language" />
           <p>
-            Tu me parles, je réponds à voix haute, et je confie les tâches
-            longues à des agents qui travaillent pendant que tu fais autre chose.
-            Quatre réglages, et c'est parti. Les modèles se téléchargent déjà en
-            arrière-plan.
+            {{ tr({ fr: "Tu me parles, je réponds à voix haute, et je confie les tâches longues à des agents qui travaillent pendant que tu fais autre chose. Quatre réglages, et c'est parti. Les modèles se téléchargent déjà en arrière-plan.", en: "You talk to me, I answer aloud, and I hand long tasks to agents that work while you do something else. Four settings, and off we go. The models are already downloading in the background." }) }}
           </p>
           <div class="check" :data-ok="cliReady ? '1' : '0'">
-            <template v-if="checking && !provider">Recherche d'une CLI…</template>
+            <template v-if="checking && !provider">{{ tr({ fr: "Recherche d'une CLI…", en: "Looking for a CLI…" }) }}</template>
             <template v-else-if="cliReady">
-              ✓ {{ provider?.display_name }} est installé : c'est lui qui fera
-              réfléchir ARIA.
+              ✓ {{ provider?.display_name }}
+              {{ tr({ fr: "est installé : c'est lui qui fera réfléchir ARIA.", en: "is installed: it is what will make ARIA think." }) }}
             </template>
             <template v-else>
-              <b>Aucune CLI trouvée.</b> C'est elle qui fait réfléchir ARIA.
-              Installe Claude Code en suivant
+              <b>{{ tr({ fr: "Aucune CLI trouvée.", en: "No CLI found." }) }}</b>
+              {{ tr({ fr: "C'est elle qui fait réfléchir ARIA. Installe Claude Code en suivant", en: "It is what makes ARIA think. Install Claude Code by following" }) }}
               <a href="https://claude.com/claude-code" @click.prevent="openLink('https://claude.com/claude-code')">claude.com/claude-code</a>,
-              puis connecte-toi en lançant <code>claude</code> une fois dans un
-              terminal. Antigravity CLI (<code>agy</code>), Codex CLI
-              (<code>codex</code>) et Mistral Vibe (<code>vibe</code>) conviennent
-              aussi : relance alors ARIA pour qu'elle les trouve.
+              {{ tr({ fr: "puis connecte-toi en lançant", en: "then log in by running" }) }} <code>claude</code>
+              {{ tr({ fr: "une fois dans un terminal.", en: "once in a terminal." }) }}
+              Antigravity CLI (<code>agy</code>), Codex CLI (<code>codex</code>) {{ tr({ fr: "et", en: "and" }) }}
+              Mistral Vibe (<code>vibe</code>)
+              {{ tr({ fr: "conviennent aussi : relance alors ARIA pour qu'elle les trouve.", en: "work too: then restart ARIA so she finds them." }) }}
               <button class="hudbtn" :disabled="checking" @click="checkCli">
-                {{ checking ? "…" : "vérifier à nouveau" }}
+                {{ checking ? "…" : tr({ fr: "vérifier à nouveau", en: "check again" }) }}
               </button>
             </template>
           </div>
@@ -195,8 +216,7 @@ async function finish() {
         <!-- 2 ─ The main agent. -->
         <section v-else-if="step === 1">
           <p>
-            Qui te répond. Le mode recommandé transcrit ta voix et la confie à
-            une CLI ; un modèle local tourne entièrement sur cet ordinateur.
+            {{ tr({ fr: "Qui te répond. Le mode recommandé transcrit ta voix et la confie à une CLI ; un modèle local tourne entièrement sur cet ordinateur.", en: "Who answers you. The recommended mode transcribes your voice and hands it to a CLI; a local model runs entirely on this computer." }) }}
           </p>
           <Settings only="agent" />
         </section>
@@ -204,16 +224,16 @@ async function finish() {
         <!-- 3 ─ The voice, and the token the French ones need. -->
         <section v-else-if="step === 2">
           <div v-if="needsToken" class="check" data-ok="0">
-            <b>Le modèle de voix choisi demande un compte Hugging Face.</b>
+            <b>{{ tr({ fr: "Le modèle de voix choisi demande un compte Hugging Face.", en: "The voice model chosen needs a Hugging Face account." }) }}</b>
             <ol class="howto">
               <li>
-                Accepte la licence du modèle sur
+                {{ tr({ fr: "Accepte la licence du modèle sur", en: "Accept the model's licence on" }) }}
                 <a href="https://huggingface.co/gradium" target="_blank" rel="noreferrer">huggingface.co/gradium</a>.
               </li>
               <li>
-                Crée un jeton en lecture sur
+                {{ tr({ fr: "Crée un jeton en lecture sur", en: "Create a read token on" }) }}
                 <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer">huggingface.co/settings/tokens</a>,
-                puis colle-le ici.
+                {{ tr({ fr: "puis colle-le ici.", en: "then paste it here." }) }}
               </li>
             </ol>
             <div class="pair">
@@ -223,17 +243,17 @@ async function finish() {
                 type="password"
                 placeholder="hf_…"
                 spellcheck="false"
-                aria-label="Jeton Hugging Face"
+                :aria-label="tr({ fr: 'Jeton Hugging Face', en: 'Hugging Face token' })"
                 @keydown.enter="sendToken"
               />
               <button class="hudbtn" :disabled="!token.trim()" @click="sendToken">
-                enregistrer
+                {{ tr({ fr: "enregistrer", en: "save" }) }}
               </button>
             </div>
             <p v-if="tokenError" class="err">{{ tokenError }}</p>
           </div>
           <p v-else-if="tokenSaved" class="check" data-ok="1">
-            ✓ Jeton enregistré : la voix se charge.
+            ✓ {{ tr({ fr: "Jeton enregistré : la voix se charge.", en: "Token saved: the voice is loading." }) }}
           </p>
           <Settings only="voice" />
         </section>
@@ -241,29 +261,30 @@ async function finish() {
         <!-- 4 ─ The microphone. -->
         <section v-else-if="step === 3">
           <p>
-            Pour qu'ARIA t'entende bien et ignore le bruit de la pièce. Facultatif,
-            mais conseillé.
+            {{ tr({ fr: "Pour qu'ARIA t'entende bien et ignore le bruit de la pièce. Facultatif, mais conseillé.", en: "So that ARIA hears you well and ignores the room's noise. Optional, but advised." }) }}
           </p>
           <Settings only="listen" />
         </section>
 
         <!-- 5 ─ Ready, or nearly. -->
         <section v-else>
-          <p class="lead" v-if="ready">Tout est prêt.</p>
-          <p class="lead" v-else>Presque prêt.</p>
+          <p class="lead" v-if="ready">{{ tr({ fr: "Tout est prêt.", en: "All set." }) }}</p>
+          <p class="lead" v-else>{{ tr({ fr: "Presque prêt.", en: "Nearly ready." }) }}</p>
           <ul class="tips">
-            <li>Dis « <b>Aria</b> » suivi de ta demande, ou écris-la en bas.</li>
             <li>
-              <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> affiche ou cache ARIA
-              depuis n'importe où.
+              {{ tr({ fr: "Dis", en: "Say" }) }} « <b>Aria</b> »
+              {{ tr({ fr: "suivi de ta demande, ou écris-la en bas.", en: "followed by your request, or type it below." }) }}
             </li>
-            <li>Fermer la fenêtre ne l'arrête pas : elle reste près de l'horloge.</li>
-            <li>Tout se change ensuite dans les réglages, menu de gauche.</li>
+            <li>
+              <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd>
+              {{ tr({ fr: "affiche ou cache ARIA depuis n'importe où.", en: "shows or hides ARIA from anywhere." }) }}
+            </li>
+            <li>{{ tr({ fr: "Fermer la fenêtre ne l'arrête pas : elle reste près de l'horloge.", en: "Closing the window does not stop her: she stays by the clock." }) }}</li>
+            <li>{{ tr({ fr: "Tout se change ensuite dans les réglages, menu de gauche.", en: "Everything can be changed later in the settings, left menu." }) }}</li>
           </ul>
           <Settings only="startup" />
           <p v-if="!ready" class="muted">
-            Tu peux commencer maintenant : le reste finit de se charger en
-            arrière-plan.
+            {{ tr({ fr: "Tu peux commencer maintenant : le reste finit de se charger en arrière-plan.", en: "You can start now: the rest finishes loading in the background." }) }}
           </p>
         </section>
       </div>
@@ -274,17 +295,17 @@ async function finish() {
             <div class="bar"><i :style="{ width: `${download.share * 100}%` }" /></div>
             <span>{{ download.line }}</span>
           </template>
-          <span v-else-if="loading">Chargement : {{ loading }}…</span>
-          <span v-else class="muted">Modèles prêts.</span>
+          <span v-else-if="loading">{{ tr({ fr: "Chargement :", en: "Loading:" }) }} {{ loading }}…</span>
+          <span v-else class="muted">{{ tr({ fr: "Modèles prêts.", en: "Models ready." }) }}</span>
         </div>
         <div class="nav">
-          <button v-if="step > 0" class="hudbtn" @click="step -= 1">précédent</button>
+          <button v-if="step > 0" class="hudbtn" @click="step -= 1">{{ tr({ fr: "précédent", en: "back" }) }}</button>
           <button
             v-if="step < STEPS.length - 1"
             class="hudbtn primary"
             @click="step += 1"
           >
-            suivant
+            {{ tr({ fr: "suivant", en: "next" }) }}
           </button>
           <button
             v-else
@@ -292,7 +313,7 @@ async function finish() {
             :disabled="finishing"
             @click="finish"
           >
-            commencer
+            {{ tr({ fr: "commencer", en: "start" }) }}
           </button>
         </div>
       </footer>

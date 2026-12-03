@@ -103,7 +103,7 @@ async function recheck() {
  * invariant, one implementation per component. `only` also drops the rows a
  * newcomer has no use for — the command, the model, the persona.
  */
-type Group = "agent" | "voice" | "listen" | "startup";
+type Group = "language" | "agent" | "voice" | "listen" | "startup";
 const props = defineProps<{ only?: Group }>();
 const full = computed(() => !props.only);
 const show = (group: Group) => !props.only || props.only === group;
@@ -832,7 +832,7 @@ async function save() {
         <!-- ARIA's one language (2026-12-02): the screen, the ear, the voice
              and the agents. Labelled in both languages until the screen itself
              is translated, so whoever opens it can find it. -->
-        <div v-if="full" class="srow">
+        <div v-if="show('language')" class="srow">
           <div class="lbl">
             <div class="n">Langue · Language</div>
             <div class="d">
