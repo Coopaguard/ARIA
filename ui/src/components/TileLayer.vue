@@ -29,6 +29,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { closeTile, openLink, submitTileForm, tileCall } from "../lib/bridge";
+import { tr } from "../lib/i18n";
 import { store, type Tile } from "../lib/store";
 
 /** Geometry, per tile, kept here because none of it is persisted (decision 11). */
@@ -217,9 +218,9 @@ function answers(uri: string): Record<string, string> {
   for (const field of tile?.form?.fields ?? []) {
     seeded[field.name] =
       field.kind === "toggle"
-        ? field.value.trim() === "oui"
-          ? "oui"
-          : "non"
+        ? ["yes", "oui", "true"].includes(field.value.trim().toLowerCase())
+          ? "yes"
+          : "no"
         : field.value;
   }
   typed.value.set(uri, seeded);
@@ -232,10 +233,10 @@ async function submit(tile: Tile) {
   sending.value.delete(tile.uri);
   try {
     await submitTileForm(tile.uri, { ...answers(tile.uri) });
-    sending.value.set(tile.uri, "envoyé");
+    sending.value.set(tile.uri, tr({ fr: "envoyé", en: "sent" }));
   } catch (refusal) {
     // Shown on the tile rather than only logged: the session may have ended,
-    // and "rien ne s'est passé" is the worst possible answer to a button.
+    // and "nothing happened" is the worst possible answer to a button.
     sending.value.set(tile.uri, String(refusal));
   } finally {
     const still = new Set(busy.value);
@@ -329,7 +330,7 @@ function onFrameLoad(uri: string) {
   if (!frame || !tile) return;
   // Cross-origin by then, so there is nothing to read and nothing to report
   // beyond the fact itself — which is worth saying out loud.
-  console.warn(`tuile ${uri} : navigation refusée, retour au contenu servi`);
+  console.warn(`tile ${uri}: navigation refused, back to the served content`);
   loads.set(uri, 0);
   frame.src = tile.source;
 }
@@ -446,7 +447,7 @@ async function onMessage(event: MessageEvent) {
         reply(uri, message.id, {
           error: {
             code: -32601,
-            message: `ARIA ne gère pas encore ${message.method}.`,
+            message: `ARIA does not handle ${message.method} yet.`,
           },
         });
       }
@@ -509,8 +510,8 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
         <button
           class="x"
           type="button"
-          title="Fermer"
-          :aria-label="`Fermer la tuile ${tile.title}`"
+          :title="tr({ fr: 'Fermer', en: 'Close' })"
+          :aria-label="`${tr({ fr: 'Fermer la tuile', en: 'Close the tile' })} ${tile.title}`"
           @pointerdown.stop
           @click="close(tile)"
         >
@@ -522,21 +523,21 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
            dans le panneau. Vu le 2026-11-03 : ça se lit comme « les tuiles
            sont cassées » alors que le port était simplement pris. -->
       <div v-if="missing.has(tile.uri)" class="down">
-        <p class="what">Tuile injoignable</p>
+        <p class="what">{{ tr({ fr: "Tuile injoignable", en: "Tile unreachable" }) }}</p>
         <p class="why">
-          Le contenu n'est jamais arrivé depuis
+          {{ tr({ fr: "Le contenu n'est jamais arrivé depuis", en: "The content never arrived from" }) }}
           <code>{{ origin(tile) }}</code
           >.
           <template v-if="!store.tilesServed">
-            Le core dit que le bac à sable <strong>n'a pas démarré</strong> —
-            le port était probablement pris.
+            {{ tr({ fr: "Le core dit que le bac à sable", en: "The core says the sandbox" }) }}
+            <strong>{{ tr({ fr: "n'a pas démarré", en: "did not start" }) }}</strong> —
+            {{ tr({ fr: "le port était probablement pris.", en: "the port was probably taken." }) }}
           </template>
           <template v-else>
-            Le core dit pourtant l'avoir ouvert : une autre instance d'ARIA
-            tourne-t-elle, qui le tiendrait sans le servir ?
+            {{ tr({ fr: "Le core dit pourtant l'avoir ouvert : une autre instance d'ARIA tourne-t-elle, qui le tiendrait sans le servir ?", en: "Yet the core says it opened it: is another instance of ARIA running, holding it without serving it?" }) }}
           </template>
-          Sous Windows le wrapper npm meurt sans ses enfants :
-          <code>taskkill /IM aria.exe /F</code>, puis relance.
+          {{ tr({ fr: "Sous Windows le wrapper npm meurt sans ses enfants :", en: "On Windows the npm wrapper dies without its children:" }) }}
+          <code>taskkill /IM aria.exe /F</code>, {{ tr({ fr: "puis relance.", en: "then restart." }) }}
         </p>
       </div>
 
@@ -590,13 +591,13 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
             v-else-if="field.kind === 'toggle'"
             type="checkbox"
             class="sw"
-            :checked="answers(tile.uri)[field.name] === 'oui'"
+            :checked="answers(tile.uri)[field.name] === 'yes'"
             @change="
               answers(tile.uri)[field.name] = (
                 $event.target as HTMLInputElement
               ).checked
-                ? 'oui'
-                : 'non'
+                ? 'yes'
+                : 'no'
             "
           />
 
@@ -612,14 +613,14 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
             sending.get(tile.uri)
           }}</span>
           <button type="submit" :disabled="busy.has(tile.uri)">
-            {{ busy.has(tile.uri) ? "…" : tile.form.submit.trim() || "Envoyer" }}
+            {{ busy.has(tile.uri) ? "…" : tile.form.submit.trim() || tr({ fr: "Envoyer", en: "Send" }) }}
           </button>
         </div>
       </form>
 
       <div
         class="grip"
-        title="Redimensionner"
+        :title="tr({ fr: 'Redimensionner', en: 'Resize' })"
         @pointerdown="startResize(tile.uri, $event)"
       ></div>
     </div>
