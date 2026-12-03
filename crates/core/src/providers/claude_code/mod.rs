@@ -279,9 +279,9 @@ async fn run_mcp_list(command: &str) -> anyhow::Result<String> {
         .kill_on_drop(true)
         .output()
         .await
-        .map_err(|e| anyhow::anyhow!("`{command} mcp list` n'a pas pu être lancé : {e}"))?;
+        .map_err(|e| anyhow::anyhow!("`{command} mcp list` could not be started: {e}"))?;
     if !output.status.success() {
-        anyhow::bail!("`{command} mcp list` a échoué : {}", output.status);
+        anyhow::bail!("`{command} mcp list` failed: {}", output.status);
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

@@ -251,7 +251,7 @@ impl Player {
             .play()
             .map_err(|e| anyhow!("cannot start the output: {e}"))?;
 
-        tracing::info!("voix {} — sortie à {output_rate} Hz", voice.name());
+        tracing::info!("voice {} — output at {output_rate} Hz", voice.name());
         Ok(Self {
             shared,
             _stream: stream,
@@ -284,7 +284,7 @@ impl Player {
     /// microphone thread keeps its authority to cut without being told that
     /// anything changed. Primed phrases go with the old voice.
     pub fn replace_voice(&mut self, voice: Box<dyn Voice>) {
-        tracing::info!("voix remplacée : {} → {}", self.voice.name(), voice.name());
+        tracing::info!("voice replaced: {} → {}", self.voice.name(), voice.name());
         self.voice = voice;
         self.primed.lock().expect("primed phrases poisoned").clear();
     }
@@ -334,14 +334,14 @@ impl Player {
                         .insert(text.to_string(), Arc::new(samples));
                     ready += 1;
                 }
-                Err(e) => tracing::warn!("« {text} » n'a pas pu être préparée : {e:#}"),
+                Err(e) => tracing::warn!("« {text} » could not be prepared: {e:#}"),
             }
         }
         tracing::info!(
             ready,
             asked = texts.len(),
             ms = started.elapsed().as_millis(),
-            "phrases d'attente prêtes, et le moteur est préchauffé"
+            "waiting phrases ready, and the engine is warmed up"
         );
         ready
     }
@@ -403,7 +403,7 @@ impl Player {
                 queue.pending.extend_from_slice(&samples);
             } else {
                 tracing::debug!(
-                    "phrase prête abandonnée : la file a été coupée avant la mise en file"
+                    "ready sentence dropped: the queue was cut before queuing"
                 );
             }
             return Ok(started.elapsed());
@@ -428,7 +428,7 @@ impl Player {
         match outcome {
             Ok(()) => {}
             Err(e) if e.to_string() == "interrupted" => {
-                tracing::debug!("synthèse abandonnée : la file a été coupée en cours de phrase");
+                tracing::debug!("synthesis dropped: the queue was cut mid-sentence");
             }
             Err(e) => return Err(e),
         }
@@ -625,7 +625,7 @@ where
                     queue.reclaim();
                 }
             },
-            |error| tracing::error!("le flux de sortie a lâché : {error}"),
+            |error| tracing::error!("the output stream gave out: {error}"),
             None,
         )
         .map_err(|e| anyhow!("cannot open the output: {e}"))

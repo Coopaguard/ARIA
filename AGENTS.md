@@ -22,8 +22,9 @@ one page per task in [docs/todos/](docs/todos/). A task that is done leaves both
   commits use a GitHub `noreply` address.
 - **Code, comments and documentation in English. What the user reads or hears is in their language**, French or
   English, through `aria_core::tr!` or a `match` on `aria_core::lang::Lang`. **What a model reads is in English**, and
-  the prompt ends with `Lang::directive`. A global rename also catches displayed strings: read the neighbours of any
-  French.
+  the prompt ends with `Lang::directive`. **Logs are in English only**, whatever the language chosen: `tracing` lines,
+  their field names, and an error that reaches nothing but the log. A global rename also catches displayed strings:
+  read the neighbours of any French.
 - **Never split a crate ahead of need.** The boundary that pays is "the core compiles without a window".
 - Integration branch: `develop`, by pull request.
 - After removing a folder, look at what its `.gitignore` was hiding before `git add -A`.

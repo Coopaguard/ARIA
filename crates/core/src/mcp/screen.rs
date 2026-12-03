@@ -99,7 +99,7 @@ impl ScreenTools {
                 )]),
             },
             Err(e) => {
-                tracing::warn!("capture d'écran impossible : {e}");
+                tracing::warn!("screen capture impossible: {e}");
                 CallToolResult::error(vec![ContentBlock::text(format!(
                     "The capture failed: {e}"
                 ))])

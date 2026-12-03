@@ -107,7 +107,7 @@ impl Core {
             }
             pending.insert(ask.id.clone(), (ask.clone(), Some(tx)));
         }
-        tracing::info!(hook, name, "secret demandé à l'utilisateur");
+        tracing::info!(hook, name, "secret asked of the user");
         self.broker.publish(Event::SecretAsked { ask });
         // A dropped sender is a desk that went away: nothing was stored.
         Ok(rx.await.unwrap_or(false))

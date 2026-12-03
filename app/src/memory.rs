@@ -61,7 +61,7 @@ pub fn attach(app: &AppHandle, core: &Core) {
     let path = match pages_dir(app) {
         Ok(path) => path,
         Err(e) => {
-            tracing::error!("dossier de mémoire introuvable : {e}");
+            tracing::error!("memory folder not found: {e}");
             return;
         }
     };
@@ -70,13 +70,13 @@ pub fn attach(app: &AppHandle, core: &Core) {
         .and_then(|root| Memory::open(root).map_err(|e| e.to_string()));
     match opened {
         Ok(memory) => {
-            tracing::info!(pages = memory.len(), "mémoire ouverte dans {}", path.display());
+            tracing::info!(pages = memory.len(), "memory opened in {}", path.display());
             if !memory.unreadable().is_empty() {
-                tracing::warn!(pages = ?memory.unreadable(), "pages illisibles, ignorées");
+                tracing::warn!(pages = ?memory.unreadable(), "unreadable pages, ignored");
             }
             core.attach_memory(memory);
         }
-        Err(e) => tracing::error!("mémoire non ouverte ({}) : {e}", path.display()),
+        Err(e) => tracing::error!("memory not opened ({}): {e}", path.display()),
     }
 }
 
@@ -97,9 +97,9 @@ pub fn set_deep_search(app: &AppHandle, core: &Arc<Core>, on: bool) {
         spawn_vectoriser(app, Arc::clone(core));
     } else if !on {
         match core.with_memory(|memory| Ok(memory.detach_embedder())) {
-            Ok(true) => tracing::info!("recherche approfondie coupée : vectoriseur déchargé"),
-            Ok(false) => tracing::info!("recherche approfondie coupée"),
-            Err(e) => tracing::warn!("vectoriseur non détaché : {e}"),
+            Ok(true) => tracing::info!("deep search turned off: embedder unloaded"),
+            Ok(false) => tracing::info!("deep search turned off"),
+            Err(e) => tracing::warn!("embedder not detached: {e}"),
         }
     }
 }
@@ -127,7 +127,7 @@ fn spawn_vectoriser(app: &AppHandle, core: Arc<Core>) {
             let environment = match aria_voice::asr::environment() {
                 Ok(environment) => Some(environment),
                 Err(e) => {
-                    tracing::warn!("environnement ONNX indisponible pour la mémoire : {e:#}");
+                    tracing::warn!("ONNX environment unavailable for memory: {e:#}");
                     None
                 }
             };
@@ -136,19 +136,19 @@ fn spawn_vectoriser(app: &AppHandle, core: Arc<Core>) {
                 // The first run downloads about a gigabyte, so this is also
                 // what an offline first start looks like. Logged and dropped.
                 Err(e) => {
-                    tracing::warn!("vectoriseur non chargé, recherche lexicale seule : {e}");
+                    tracing::warn!("embedder not loaded, lexical search only: {e}");
                     return;
                 }
             };
             if !DEEP_SEARCH.load(Ordering::SeqCst) {
-                tracing::info!("recherche approfondie coupée pendant le chargement : vectoriseur abandonné");
+                tracing::info!("deep search turned off during loading: embedder dropped");
                 return;
             }
             if let Err(e) = core.with_memory(|memory| {
                 memory.attach_embedder(model, cache.as_deref())?;
                 Ok(memory.pending_vectors())
             }) {
-                tracing::warn!("vectoriseur non attaché : {e}");
+                tracing::warn!("embedder not attached: {e}");
                 return;
             }
             // Deliberately not catching up here. Decision 92: vectorising
@@ -163,14 +163,14 @@ fn spawn_vectoriser(app: &AppHandle, core: Arc<Core>) {
             // model did, pages edited in an editor, and a write whose forward
             // pass failed. On a first start with an empty folder it is zero.
             match core.with_memory(|memory| Ok(memory.pending_vectors())) {
-                Ok(0) => tracing::info!("vectoriseur attaché, rien à rattraper"),
+                Ok(0) => tracing::info!("embedder attached, nothing to catch up"),
                 Ok(pending) => tracing::info!(
                     pending,
-                    "vectoriseur attaché ; le rattrapage attend un silence"
+                    "embedder attached; the catch-up waits for a silence"
                 ),
-                Err(e) => tracing::warn!("état du rattrapage inconnu : {e}"),
+                Err(e) => tracing::warn!("catch-up state unknown: {e}"),
             }
         })
         .map(|_| ())
-        .unwrap_or_else(|e| tracing::error!("fil du vectoriseur non lancé : {e}"));
+        .unwrap_or_else(|e| tracing::error!("embedder thread not started: {e}"));
 }

@@ -7,7 +7,6 @@ Left to do:
 
 - **Measure French again**: the voice post's prompt went from French to English. Ignored tests `bridge` and
   `relay`, then a day of real use.
-- **The logs**: `tracing` lines are still French. Not shown on screen; English by the code rule.
 - **The debug scenarios** (`app/src/ipc/mod.rs`, debug builds only) are still French.
 - **Memory pages** keep French section names (`Résumé`, `# Journal des changements`): a format on disk, not text.
   Changing it means reading both.

@@ -350,7 +350,7 @@ impl Journal {
                 tracing::warn!(
                     turns = lines.len(),
                     kept = kept.len(),
-                    "fil trop long pour être rejoué en entier : le début est omis"
+                    "thread too long to replay whole: the start is left out"
                 );
                 kept.push(REPLAY_TRUNCATED);
                 break;

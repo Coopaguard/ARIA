@@ -294,7 +294,7 @@ async fn list_models(command: &str) -> anyhow::Result<Vec<Listed>> {
             .map(|all| all.iter().filter_map(Listed::from_json).collect())
             .unwrap_or_default());
     }
-    anyhow::bail!("Codex s'est arrêté avant de lister ses modèles")
+    anyhow::bail!("Codex stopped before listing its models")
 }
 
 /// Ask Codex which models this account has, and keep the answer.
@@ -306,15 +306,15 @@ pub async fn detect_models(command: &str) -> Vec<ModelChoice> {
         Ok(Ok(listed)) => {
             let found = tiers(&listed);
             tracing::info!(
-                modeles = ?listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-                "modèles Codex de ce compte"
+                models = ?listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+                "this account's Codex models"
             );
             if !found.is_empty() {
                 *DETECTED.lock().unwrap() = found;
             }
         }
-        Ok(Err(e)) => tracing::warn!("modèles Codex non lus : {e:#}"),
-        Err(_) => tracing::warn!("modèles Codex non lus : pas de réponse en dix secondes"),
+        Ok(Err(e)) => tracing::warn!("Codex models not read: {e:#}"),
+        Err(_) => tracing::warn!("Codex models not read: no answer in ten seconds"),
     }
     DETECTED.lock().unwrap().clone()
 }

@@ -594,7 +594,7 @@ async fn read_stream(
             CliEvent::System(SystemEvent::Init {
                 session_id, tools, ..
             }) => {
-                tracing::debug!("outils de la session : {}", tools.join(", "));
+                tracing::debug!("session tools: {}", tools.join(", "));
                 Some(Speech::Started {
                     native_id: session_id,
                     tools,

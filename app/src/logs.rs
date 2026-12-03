@@ -63,7 +63,7 @@ pub fn init() -> Option<tracing_appender::non_blocking::WorkerGuard> {
 
     let Some(appender) = file else {
         tracing_subscriber::registry().with(console).init();
-        tracing::warn!("le journal n'a pas de dossier : il ne part qu'à la console");
+        tracing::warn!("the log has no folder: it goes to the console only");
         return None;
     };
     let (writer, guard) = tracing_appender::non_blocking(appender);
@@ -82,7 +82,7 @@ pub fn init() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     }));
 
     for (path, error) in swept {
-        tracing::warn!("ancien journal non supprimé, {} : {error}", path.display());
+        tracing::warn!("old log not deleted, {}: {error}", path.display());
     }
     Some(guard)
 }

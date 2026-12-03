@@ -76,7 +76,7 @@ impl PermissionAsker for VoicePolicy {
         if crate::mcp::voice::approve_as(McpToolNaming::SingleUnderscore, tool) {
             Decision::Allow
         } else {
-            tracing::info!(outil = tool, ?command, "le poste vocal a voulu agir lui-même : refusé");
+            tracing::info!(tool = tool, ?command, "the voice post tried to act itself: refused");
             Decision::Deny
         }
     }

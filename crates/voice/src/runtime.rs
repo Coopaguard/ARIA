@@ -222,7 +222,7 @@ pub fn init() -> Result<&'static Loaded> {
     // Loads the DLL and checks its version; the environment is built by
     // `asr::environment`.
     ort::init_from(&dylib).map_err(|e| anyhow!("{e}"))?;
-    tracing::info!(?stack, dossier = %dir.display(), "ONNX Runtime chargé");
+    tracing::info!(?stack, folder = %dir.display(), "ONNX Runtime loaded");
     Ok(LOADED.get_or_init(|| Loaded { stack, dir }))
 }
 
@@ -277,7 +277,7 @@ pub fn ready() -> bool {
         match probe() {
             Ok(()) => true,
             Err(e) => {
-                tracing::warn!(?stack, "le fournisseur de la carte refuse de s'enregistrer : {e:#}");
+                tracing::warn!(?stack, "the card's provider refuses to register: {e:#}");
                 false
             }
         }
@@ -300,19 +300,19 @@ pub fn ensure_wanted() -> Option<Stack> {
         return None;
     }
     if stack == Stack::Cuda && !nvidia_driver() {
-        tracing::warn!("carte NVIDIA sans pilote CUDA (nvcuda.dll) : DirectML");
+        tracing::warn!("NVIDIA card without a CUDA driver (nvcuda.dll): DirectML");
         return None;
     }
     match ensure(bundle(stack).expect("filtered above")) {
         Ok(()) => {
             tracing::info!(
                 ?stack,
-                "runtime de la carte installé : il sera utilisé au prochain démarrage d'ARIA"
+                "card runtime installed: it will be used at ARIA's next start"
             );
             Some(stack)
         }
         Err(e) => {
-            tracing::warn!(?stack, "runtime de la carte indisponible, DirectML à la place : {e:#}");
+            tracing::warn!(?stack, "card runtime unavailable, DirectML instead: {e:#}");
             None
         }
     }
@@ -339,8 +339,8 @@ fn ensure(bundle: &Bundle) -> Result<()> {
     let total: u64 = bundle.archives.iter().map(|a| a.size).sum();
     tracing::info!(
         stack = ?bundle.stack,
-        mo = total / 1_000_000,
-        "téléchargement du runtime de la carte"
+        mb = total / 1_000_000,
+        "downloading the card's runtime"
     );
 
     let _over = crate::models::Over;

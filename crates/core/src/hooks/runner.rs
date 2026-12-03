@@ -124,7 +124,7 @@ pub async fn run(job: &Job, runs: &Runs) -> Ran {
         Ok(stdout) => {
             let shown = truncate(stdout.trim(), 500);
             if !shown.is_empty() {
-                tracing::debug!(hook = %job.id, "sortie du script : {}", mask(&shown, &job.secrets));
+                tracing::debug!(hook = %job.id, "script output: {}", mask(&shown, &job.secrets));
             }
             if !posted.is_empty() {
                 Verdict::Event(super::inbox::merge(posted))

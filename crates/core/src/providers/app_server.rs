@@ -610,7 +610,7 @@ async fn answer(
         match asker {
             Some(asker) => asker.0.ask(&tool, command).await,
             None => {
-                tracing::warn!("demande d'autorisation sans personne pour répondre : refusée");
+                tracing::warn!("permission request with nobody to answer: refused");
                 Decision::Deny
             }
         }
@@ -631,7 +631,7 @@ async fn answer(
             let meta = &params["_meta"];
             if meta["codex_approval_kind"] != "mcp_tool_call" {
                 // A real form from an MCP server: ARIA has nowhere to show it.
-                tracing::info!(serveur = %params["serverName"], "élicitation MCP refusée");
+                tracing::info!(server = %params["serverName"], "MCP elicitation refused");
                 return Some(json!({ "action": "decline", "content": null, "_meta": null }));
             }
             let tool = McpToolNaming::DoubleUnderscore.render(

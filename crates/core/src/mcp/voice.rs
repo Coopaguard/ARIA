@@ -300,7 +300,7 @@ impl VoiceTools {
             // propagated: the model can retry, and a protocol error would end
             // its turn instead.
             Err(e) => {
-                tracing::error!("écriture en mémoire interrompue : {e}");
+                tracing::error!("writing to memory interrupted: {e}");
                 refuse("The memory could not be written.")
             }
         }
@@ -325,7 +325,7 @@ impl VoiceTools {
             Ok(Ok(())) => CallToolResult::success(vec![ContentBlock::text("Corrected.".to_string())]),
             Ok(Err(e)) => memory_refusal(e),
             Err(e) => {
-                tracing::error!("correction en mémoire interrompue : {e}");
+                tracing::error!("correction in memory interrupted: {e}");
                 refuse("The correction could not be written.")
             }
         }
@@ -354,7 +354,7 @@ impl VoiceTools {
             ))]),
             Ok(Err(e)) => memory_refusal(e),
             Err(e) => {
-                tracing::error!("renommage en mémoire interrompu : {e}");
+                tracing::error!("renaming in memory interrupted: {e}");
                 refuse("The rename could not be written.")
             }
         }
@@ -402,7 +402,7 @@ impl VoiceTools {
                 },
             )]),
             Err(e) => {
-                tracing::warn!("la délégation a échoué : {e}");
+                tracing::warn!("delegation failed: {e}");
                 // The user hears about this through the model, which is the
                 // one path that works here: the launch failed, so no session
                 // exists to report `task.error`, and the waiting phrase has
@@ -508,7 +508,7 @@ fn decide(arguments: JsonObject) -> CallToolResult {
     };
 
     if approve(&params.tool_name) {
-        tracing::debug!("poste vocal : {} autorisé", params.tool_name);
+        tracing::debug!("voice post: {} allowed", params.tool_name);
         // The input goes back unchanged, as the relay does: rewriting what was
         // asked for is a power neither of them takes.
         super::allow(&params.input)
@@ -517,7 +517,7 @@ fn decide(arguments: JsonObject) -> CallToolResult {
         // session to the catalogue, so a name that is not in it means the
         // restriction did not hold.
         tracing::warn!(
-            "le poste vocal a refusé {} — un outil hors catalogue",
+            "the voice post refused {} — a tool outside the catalogue",
             params.tool_name
         );
         super::deny("This tool does not belong to ARIA's voice post.")
@@ -568,7 +568,7 @@ fn memory_refusal(error: crate::store::MemoryError) -> CallToolResult {
             refuse("Deep search is not available; keywords are.")
         }
         other => {
-            tracing::warn!("mémoire : {other}");
+            tracing::warn!("memory: {other}");
             refuse("The memory could not be written.")
         }
     }

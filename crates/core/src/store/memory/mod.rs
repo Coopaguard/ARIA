@@ -153,7 +153,7 @@ impl Memory {
             model = embedder.id(),
             dims = embedder.dims(),
             held = vectors.len(),
-            "vectoriseur attaché"
+            "embedder attached"
         );
         self.deep = Some(Deep { embedder, vectors });
         Ok(())
@@ -343,7 +343,7 @@ impl Memory {
         self.index.rebuild(&pages)?;
         if !self.unreadable.is_empty() {
             tracing::warn!(count = self.unreadable.len(), pages = ?self.unreadable,
-                "pages de mémoire illisibles, ignorées");
+                "unreadable memory pages, ignored");
         }
         Ok(())
     }
@@ -633,7 +633,7 @@ impl Memory {
         // not loaded. The page simply stays stale, and that is a state the
         // catch-up already knows how to read.
         if let Err(e) = self.vectorise_now(&id) {
-            tracing::warn!(page = %id, "vecteur non écrit, la page reste à vectoriser : {e}");
+            tracing::warn!(page = %id, "vector not written, the page is still to embed: {e}");
         }
         Ok(())
     }

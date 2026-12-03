@@ -171,13 +171,13 @@ impl AgentProvider for Echo {
         // settings screen is telling the user the same thing in French.
         match &spec.policy {
             Some(policy) => tracing::info!(
-                permis = policy.allow.len(),
-                refuses = policy.deny.len(),
-                inconnu_permis = policy.allow_unknown,
-                "écho lancé sous une politique figée"
+                allowed = policy.allow.len(),
+                denied = policy.deny.len(),
+                unknown_allowed = policy.allow_unknown,
+                "echo launched under a frozen policy"
             ),
             None => tracing::warn!(
-                "écho lancé sans politique : le superviseur a cru que ce moteur savait demander"
+                "echo launched without a policy: the supervisor believed this engine could ask"
             ),
         }
 

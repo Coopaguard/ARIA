@@ -351,7 +351,7 @@ impl Relay {
             // Same answer as an unrouted approval, and for the same reason: a
             // tile from a caller we cannot name is a tile we cannot attribute
             // in the interface.
-            tracing::warn!("une tuile est arrivée sur un point d'accès non routé");
+            tracing::warn!("a tile arrived on an unrouted endpoint");
             return Ok(deny("ARIA could not tie this tile to a session."));
         };
         if params.body.trim().is_empty() {
@@ -366,7 +366,7 @@ impl Relay {
         // on screen. The message says what to send instead, so the retry is
         // one turn.
         if let Some(reason) = overrides_the_design(&params.body) {
-            tracing::warn!("tuile refusée : {reason}");
+            tracing::warn!("tile refused: {reason}");
             return Ok(deny(&reason));
         }
         // Same treatment as the body, and for the same reason: a form quietly
@@ -392,7 +392,7 @@ impl Relay {
 
         let form = params.form;
         if let Some(reason) = form.as_ref().and_then(crate::tiles::Form::refused) {
-            tracing::warn!("formulaire de tuile refusé : {reason}");
+            tracing::warn!("tile form refused: {reason}");
             return Ok(deny(&reason));
         }
 
@@ -403,7 +403,7 @@ impl Relay {
         let uri = self
             .core
             .show_tile(session, title, params.body, files, form);
-        tracing::info!("tuile affichée : {uri}");
+        tracing::info!("tile shown: {uri}");
 
         // The URI is in the text and not only in `_meta`: the CLI does not
         // show `_meta` to the model, and without the URI a session asked to
@@ -444,7 +444,7 @@ impl Relay {
             return Ok(deny(&reason));
         }
         if self.core.refresh_tile(&params.uri, body) {
-            tracing::info!("tuile actualisée : {}", params.uri);
+            tracing::info!("tile refreshed: {}", params.uri);
             Ok(CallToolResult::success(vec![ContentBlock::text(
                 "The tile is refreshed.",
             )]))

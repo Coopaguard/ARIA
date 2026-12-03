@@ -469,7 +469,7 @@ impl PhononVoice {
         // refuses, speaks from the processor as before: slower beats mute.
         let mut synth = if crate::asr::gpu() {
             build(DeviceKind::Vulkan).or_else(|e| {
-                tracing::warn!("Vulkan refuse Phonon, la voix reste sur le processeur : {e:#}");
+                tracing::warn!("Vulkan refuses Phonon, the voice stays on the processor: {e:#}");
                 build(DeviceKind::Cpu)
             })?
         } else {
@@ -485,14 +485,14 @@ impl PhononVoice {
             load_s = loading.elapsed().as_secs_f32(),
             device = %synth.device_name(),
             rate = synth.sample_rate(),
-            "modèle Phonon en mémoire"
+            "Phonon model in memory"
         );
         if !chosen.commercial {
             // Said at every start, not once in a settings tooltip: a licence
             // that forbids commercial use must not be missing from the log.
             tracing::warn!(
                 repo = chosen.repo,
-                "ce modèle est en CC-BY-NC : pas d'usage commercial"
+                "this model is CC-BY-NC: no commercial use"
             );
         }
 

@@ -46,7 +46,7 @@ pub fn attach(core: &aria_core::Core, settings: &Delegation, home: Option<&Path>
     let provider = delegation(settings, home);
     let warning = provider.warnings().into_iter().next();
     if let Some(said) = &warning {
-        tracing::warn!(moteur = provider.id(), "{said}");
+        tracing::warn!(engine = provider.id(), "{said}");
     }
     core.set_fault(aria_core::events::Part::Delegation, warning);
     core.attach_provider(provider);
@@ -112,7 +112,7 @@ pub async fn first_engine(config: &mut crate::config::Config) -> bool {
     } else {
         return false;
     };
-    tracing::info!(moteur = id, "Claude Code absent : choisi pour les deux postes");
+    tracing::info!(engine = id, "Claude Code missing: chosen for both posts");
     config.agent.engine = id.into();
     config.agent.command.clear();
     config.agent.model = model;
@@ -265,9 +265,9 @@ fn resolve(post: Post, asked: &str) -> String {
         .unwrap_or_else(|| aria_core::providers::claude_code::ID.to_string());
     if !asked.trim().is_empty() {
         tracing::warn!(
-            demande = asked,
-            utilise = %fallback,
-            "moteur inconnu dans la configuration"
+            asked = asked,
+            using = %fallback,
+            "unknown engine in the configuration"
         );
     }
     fallback

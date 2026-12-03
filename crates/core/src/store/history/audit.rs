@@ -95,7 +95,7 @@ pub fn read(db: &Connection, limit: usize) -> rusqlite::Result<Vec<Decided>> {
             decision_from(&decision, scope),
             channel_from(&channel),
         ) else {
-            tracing::warn!(tool, "entrée d'audit illisible, ignorée à la lecture");
+            tracing::warn!(tool, "unreadable audit entry, ignored on reading");
             continue;
         };
         found.push(Decided {

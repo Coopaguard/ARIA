@@ -183,10 +183,10 @@ impl LocalAgent {
             .await
             .map_err(|e| anyhow!("{}", crate::tr!(fr: format!("le tour de chauffe a échoué : {e:#}"), en: format!("the warm-up turn failed: {e:#}"))))?;
         tracing::info!(
-            modele = self.brain.model.display_name,
+            model = self.brain.model.display_name,
             ms = started.elapsed().as_millis(),
             prompt_tokens = completion.prompt_tokens,
-            "modèle local préchauffé : la première phrase ne paiera ni le prompt ni l'encodeur audio"
+            "local model warmed up: the first sentence pays for neither the prompt nor the audio encoder"
         );
         Ok(())
     }
@@ -214,7 +214,7 @@ impl Brain {
         while let Some(message) = told.recv().await {
             self.turn(message, &out).await;
         }
-        tracing::info!("plus rien à dire au modèle local, arrêt");
+        tracing::info!("nothing more to tell the local model, stopping");
     }
 
     fn system_message(&self) -> Value {
@@ -304,25 +304,25 @@ impl Brain {
                 // worse than losing the call.
                 match native {
                     Some(call) if completion.calls.is_empty() => {
-                        tracing::info!(outil = %call.name, "appel natif rattrapé dans le texte");
+                        tracing::info!(tool = %call.name, "native call caught in the text");
                         completion.calls = vec![call];
                     }
                     Some(_) => {}
                     None => tracing::warn!(
                         brut = %unstamp.held.chars().take(400).collect::<String>(),
-                        "le modèle a écrit un appel d'outil illisible — ni prononcé ni exécuté"
+                        "the model wrote an unreadable tool call — neither spoken nor run"
                     ),
                 }
                 completion.text.clear();
             }
             tracing::info!(
-                modele = self.model.display_name,
-                tour = round,
-                premier_ms = ?completion.first_ms,
+                model = self.model.display_name,
+                round = round,
+                first_ms = ?completion.first_ms,
                 total_ms = completion.total_ms,
                 prompt_tokens = completion.prompt_tokens,
-                appels = completion.calls.len(),
-                "modèle local"
+                calls = completion.calls.len(),
+                "local model"
             );
             usage.input_tokens += completion.prompt_tokens;
             usage.output_tokens += completion.completion_tokens;
@@ -341,8 +341,8 @@ impl Brain {
                 // missing call is the failure. One silent round to make it.
                 if from_user && !called && !silent && announces_work(&text) {
                     tracing::warn!(
-                        reponse = %text,
-                        "le modèle local annonce une tâche sans l'avoir lancée : rappel"
+                        answer = %text,
+                        "the local model announces a task without launching it: reminded"
                     );
                     let nudge = json!({ "role": "user", "content": NUDGE });
                     messages.push(nudge.clone());
@@ -396,7 +396,7 @@ impl Brain {
                 added.push(message);
             }
             if round + 1 == MAX_ROUNDS {
-                tracing::warn!("le modèle local appelle encore des outils après {MAX_ROUNDS} tours : coupé");
+                tracing::warn!("the local model still calls tools after {MAX_ROUNDS} rounds: cut");
             }
         }
 
@@ -480,7 +480,7 @@ fn emit(spoken: &mut String, first_of_round: &mut bool, out: &mpsc::Sender<Speec
     *first_of_round = false;
     spoken.push_str(&fragment);
     if out.try_send(Speech::Delta(fragment)).is_err() {
-        tracing::warn!("un fragment de réponse n'a pas pu être transmis");
+        tracing::warn!("a fragment of the answer could not be passed on");
     }
 }
 

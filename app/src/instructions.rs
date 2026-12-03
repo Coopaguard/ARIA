@@ -40,7 +40,7 @@ pub fn attach(app: &AppHandle, core: &Core) {
     let home = match app.path().home_dir() {
         Ok(home) => home.join(DIR),
         Err(e) => {
-            tracing::error!("dossier personnel introuvable, consignes ignorées : {e}");
+            tracing::error!("home folder not found, instructions ignored: {e}");
             return;
         }
     };
@@ -63,11 +63,11 @@ pub fn attach(app: &AppHandle, core: &Core) {
         subagents_dir: usable(&subagents),
     };
     tracing::info!(
-        poste = ?found.main,
-        taches = ?found.subagents,
-        dossier = ?found.dir,
-        dossier_taches = ?found.subagents_dir,
-        "consignes et dossiers attachés"
+        post = ?found.main,
+        tasks = ?found.subagents,
+        folder = ?found.dir,
+        tasks_folder = ?found.subagents_dir,
+        "instructions and folders attached"
     );
     core.set_home(found);
 }
@@ -83,7 +83,7 @@ fn usable(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     if !dir.is_dir() {
-        tracing::error!("{} n'est pas un dossier", dir.display());
+        tracing::error!("{} is not a folder", dir.display());
         return None;
     }
     Some(dir.to_path_buf())
@@ -105,8 +105,8 @@ fn refresh(path: &Path, default: &str, previous: &[&str]) {
         return;
     }
     match std::fs::write(path, default) {
-        Ok(()) => tracing::info!("consignes mises à jour : {}", path.display()),
-        Err(e) => tracing::warn!("{} non mis à jour : {e}", path.display()),
+        Ok(()) => tracing::info!("instructions updated: {}", path.display()),
+        Err(e) => tracing::warn!("{} not updated: {e}", path.display()),
     }
 }
 
@@ -118,23 +118,23 @@ fn ensure(path: &Path, default: &str) -> Option<PathBuf> {
     // reported as present and then handed to the CLI, which would fail at
     // launch with something unhelpful.
     if path.exists() {
-        tracing::warn!("{} n'est pas un fichier, consignes ignorées", path.display());
+        tracing::warn!("{} is not a file, instructions ignored", path.display());
         return None;
     }
 
     if let Some(parent) = path.parent()
         && let Err(e) = std::fs::create_dir_all(parent)
     {
-        tracing::warn!("{} non créé : {e}", parent.display());
+        tracing::warn!("{} not created: {e}", parent.display());
         return None;
     }
     match std::fs::write(path, default) {
         Ok(()) => {
-            tracing::info!("consignes créées : {}", path.display());
+            tracing::info!("instructions created: {}", path.display());
             Some(path.to_path_buf())
         }
         Err(e) => {
-            tracing::warn!("{} non écrit : {e}", path.display());
+            tracing::warn!("{} not written: {e}", path.display());
             None
         }
     }

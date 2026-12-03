@@ -108,7 +108,7 @@ impl Mouth {
                 if matches!(told, Told::Heard { .. }) {
                     // Nothing in the chain sends sound to the CLI; if it ever
                     // does, the placeholder goes rather than nothing.
-                    tracing::warn!("un message vocal envoyé à la CLI, qui n'entend pas");
+                    tracing::warn!("a voice message sent to the CLI, which does not hear");
                 }
                 // Joined images and PDFs go as blocks: Claude Code sees them.
                 let blocks = crate::attachments::blocks(told.attached());
@@ -182,7 +182,7 @@ impl Pilot {
         let mut agent = MainAgent::start(config).await?;
         agent.warm_up().await?;
         tracing::info!(
-            "agent principal prêt{}",
+            "main agent ready{}",
             agent
                 .native_id()
                 .map(|id| format!(" ({id})"))
@@ -202,7 +202,7 @@ impl Pilot {
         let model = config.model.display_name;
         let mut agent = LocalAgent::start(Arc::clone(&core), config).await?;
         agent.warm_up().await?;
-        tracing::info!("agent principal prêt (modèle local {model})");
+        tracing::info!("main agent ready (local model {model})");
         let (input, speech, task) = agent.split();
         Ok(Self::wire(core, Mouth::Local(input), speech, Some(task)))
     }
@@ -210,21 +210,21 @@ impl Pilot {
     /// The same post on Antigravity CLI, over ACP. See [`super::acp`].
     pub async fn start_acp(core: Arc<Core>, config: super::acp::Config) -> Result<Self> {
         let (voice, speech) = super::acp::start(config).await?;
-        tracing::info!("agent principal prêt (Antigravity)");
+        tracing::info!("main agent ready (Antigravity)");
         Ok(Self::wire(core, Mouth::Acp(voice), speech, None))
     }
 
     /// The same post on Codex CLI, through its app server. See [`super::codex`].
     pub async fn start_codex(core: Arc<Core>, config: super::codex::Config) -> Result<Self> {
         let (voice, speech) = super::codex::start(config).await?;
-        tracing::info!("agent principal prêt (Codex)");
+        tracing::info!("main agent ready (Codex)");
         Ok(Self::wire(core, Mouth::Codex(voice), speech, None))
     }
 
     /// The same post on Mistral Vibe, over ACP. See [`super::vibe`].
     pub async fn start_vibe(core: Arc<Core>, config: super::vibe::Config) -> Result<Self> {
         let (voice, speech) = super::vibe::start(config).await?;
-        tracing::info!("agent principal prêt (Vibe)");
+        tracing::info!("main agent ready (Vibe)");
         Ok(Self::wire(core, Mouth::Vibe(voice), speech, None))
     }
 
@@ -529,7 +529,7 @@ async fn read(
                     .collect();
                 if !extra.is_empty() {
                     tracing::warn!(
-                        "le poste vocal porte des outils qu'on ne lui a pas donnés : {}",
+                        "the voice post carries tools it was not given: {}",
                         extra.join(", ")
                     );
                 }
@@ -641,14 +641,14 @@ async fn read(
                     // Not written down either: a « … » in the thread is noise
                     // to whoever reopens it, and the agent loses nothing — the
                     // turn it stayed out of is in the journal as heard.
-                    tracing::debug!("l'agent se tait : le tour ne lui était pas adressé");
+                    tracing::debug!("the agent stays silent: the turn was not meant for it");
                 } else if !text.is_empty() {
                     // Always written down — the journal is the conversation's
                     // memory whether or not anyone heard it — and said only
                     // when the turn was the user's.
                     conversation.answered(&text);
                     if cut.is_some() {
-                        tracing::debug!("tour coupé par l'utilisateur : la fin n'est pas prononcée");
+                        tracing::debug!("turn cut by the user: the end is not spoken");
                     } else if turn.is_aloud() {
                         // Only the tail: the sentences already spoken are not
                         // said again, and a final text that is not a
@@ -658,13 +658,13 @@ async fn read(
                             Some(rest) if !rest.is_empty() => conversation.say(rest).await,
                             Some(_) => {}
                             None => tracing::warn!(
-                                "la réponse finale ne prolonge pas ce qui a déjà été dit — \
-                                 la fin n'est pas prononcée pour ne pas tout répéter : « {text} »"
+                                "the final answer does not extend what was already said — \
+                                 the end is not spoken, so as not to repeat it all: « {text} »"
                             ),
                         }
                     } else {
                         tracing::debug!(
-                            "réponse à un résultat de session, non prononcée : « {text} »"
+                            "answer to a session result, not spoken: « {text} »"
                         );
                     }
                 }
@@ -687,7 +687,7 @@ async fn read(
             // Ended by us for a result waiting on it: finished as an answer.
             // Everything after its delegation was muted, so nothing is said.
             Speech::Interrupted(text) if turn.was_released(turn.current()) => {
-                tracing::info!("tour terminé après sa délégation : le résultat peut être dit");
+                tracing::info!("turn ended after its delegation: the result can be said");
                 let text = text.trim().to_string();
                 core.mark(Mark::TurnFinished {
                     aloud: turn.is_aloud(),
@@ -706,7 +706,7 @@ async fn read(
             }
 
             Speech::Interrupted(text) => {
-                tracing::info!("tour interrompu à la CLI");
+                tracing::info!("turn interrupted at the CLI");
                 core.mark(Mark::TurnFinished {
                     aloud: turn.is_aloud(),
                     text: format!("interrompu : {text}"),
@@ -724,7 +724,7 @@ async fn read(
             }
 
             Speech::Failed(message) => {
-                tracing::error!("l'agent principal a échoué : {message}");
+                tracing::error!("the main agent failed: {message}");
                 // Only a login is a lasting fault; a turn that failed once may
                 // well succeed the next time, and is already said aloud below.
                 if needs_login(&message) {
@@ -763,16 +763,16 @@ async fn read(
             } => {
                 let percent = utilization * 100.0;
                 if warning {
-                    tracing::warn!("quota {window} à {percent:.0} %");
+                    tracing::warn!("quota {window} at {percent:.0} %");
                 } else {
-                    tracing::debug!("quota {window} à {percent:.0} %");
+                    tracing::debug!("quota {window} at {percent:.0} %");
                 }
             }
 
-            Speech::Unknown(line) => tracing::debug!("ligne non modélisée : {line}"),
+            Speech::Unknown(line) => tracing::debug!("unmodelled line: {line}"),
         }
     }
-    tracing::warn!("le flux de l'agent principal s'est fermé");
+    tracing::warn!("the main agent's stream closed");
 }
 
 /// Everything the agent is told, plus the waiting phrase it cannot be fast
@@ -810,7 +810,7 @@ async fn write(
         // itself for a local model. See `super::clock`.
         if let Err(e) = speaker.say(&told).await {
             tracing::error!(
-                "impossible de parler à l'agent principal : {e} — {}",
+                "cannot talk to the main agent: {e} — {}",
                 speaker.stderr().await
             );
             return;
@@ -856,7 +856,7 @@ async fn write(
             }
         }
     }
-    tracing::info!("plus rien à dire à l'agent principal, arrêt");
+    tracing::info!("nothing more to tell the main agent, stopping");
     speaker.stop().await;
 }
 
@@ -869,16 +869,16 @@ async fn write(
 /// a few milliseconds later and the model still sees what it had begun to say.
 async fn stop_turn(turn: &Turn, speaker: &mut Mouth) {
     if !turn.cut() {
-        tracing::debug!("coupure après la fin du tour : rien à arrêter côté agent");
+        tracing::debug!("cut after the turn ended: nothing to stop on the agent's side");
         return;
     }
     if !turn.may_stop() {
-        tracing::info!("coupure pendant un appel d'outil : le tour est tu, pas arrêté");
+        tracing::info!("cut during a tool call: the turn is silenced, not stopped");
         return;
     }
     match speaker.interrupt().await {
-        Ok(()) => tracing::info!("coupure : le tour en cours est arrêté"),
-        Err(e) => tracing::warn!("l'arrêt du tour n'a pas pu être envoyé : {e}"),
+        Ok(()) => tracing::info!("cut: the running turn is stopped"),
+        Err(e) => tracing::warn!("the turn's stop could not be sent: {e}"),
     }
 }
 
@@ -891,8 +891,8 @@ async fn release_turn(turn: &Turn, speaker: &mut Mouth) {
         return;
     }
     match speaker.interrupt().await {
-        Ok(()) => tracing::info!("un résultat attend : le tour qui a délégué est terminé"),
-        Err(e) => tracing::warn!("la fin du tour n'a pas pu être envoyée : {e}"),
+        Ok(()) => tracing::info!("a result is waiting: the turn that delegated is ended"),
+        Err(e) => tracing::warn!("the end of the turn could not be sent: {e}"),
     }
 }
 

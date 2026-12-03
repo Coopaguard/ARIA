@@ -189,7 +189,7 @@ pub fn set_config(
     let language_changed = config.lang() != previous.lang();
     if language_changed {
         aria_core::lang::set(config.lang());
-        tracing::info!(langue = config.lang().tag(), "langue d'ARIA changée");
+        tracing::info!(language = config.lang().tag(), "ARIA's language changed");
         // A voice of the former language, unless one was chosen with the new
         // language: each engine falls back on the language's own default.
         if config.voice.phonon == previous.voice.phonon {
@@ -230,8 +230,8 @@ pub fn set_config(
     // its engine is read at start-up and the screen says so on the row itself.
     if config.delegation != previous.delegation || language_changed {
         tracing::info!(
-            moteur = %config.delegation.engine,
-            "moteur des tâches déléguées remplacé"
+            engine = %config.delegation.engine,
+            "delegated tasks' engine replaced"
         );
         use tauri::Manager;
         crate::engines::attach(
@@ -293,7 +293,7 @@ pub fn set_config(
     *current.lock().unwrap() = config;
     // After the settings are stored: `pilot::start` reads them back.
     if restart_agent {
-        tracing::info!("moteur de l'agent principal remplacé : rechargement");
+        tracing::info!("main agent's engine replaced: reloading");
         let core = Arc::clone(&ipc.core);
         tauri::async_runtime::spawn(crate::pilot::restart(app, core));
     }
@@ -1362,7 +1362,7 @@ const SCENARIO_TILE: &str = r#"<p class="label">Lyon &middot; donn&eacute;es de 
 #[tauri::command]
 pub fn tile_call(tool: String, _arguments: serde_json::Value) -> Result<serde_json::Value, String> {
     if !aria_core::tiles::may_call_from_tile(&tool) {
-        tracing::warn!("une tuile a tenté d'appeler {tool} — refusé");
+        tracing::warn!("a tile tried to call {tool} — refused");
         return Err(format!(
             "The tool {tool} does not carry the « app » visibility: a tile cannot call it."
         ));
@@ -1384,7 +1384,7 @@ pub fn tile_call(tool: String, _arguments: serde_json::Value) -> Result<serde_js
 pub fn close_tile(ipc: State<'_, Ipc>, uri: String) -> bool {
     let gone = ipc.core.tiles().remove(&uri);
     if gone {
-        tracing::debug!("tuile fermée : {uri}");
+        tracing::debug!("tile closed: {uri}");
     }
     gone
 }
@@ -1418,12 +1418,12 @@ pub fn close_tile(ipc: State<'_, Ipc>, uri: String) -> bool {
 #[tauri::command]
 pub fn tile_open_link(url: String) -> Result<(), String> {
     if !aria_core::tiles::openable(&url) {
-        tracing::warn!("une tuile a tenté d'ouvrir {url} — refusé");
+        tracing::warn!("a tile tried to open {url} — refused");
         return Err(aria_core::tr!(fr: "Seuls les liens http et https peuvent être ouverts depuis une tuile.", en: "Only http and https links can be opened from a tile.").into());
     }
     // Loud on purpose: this is the one thing a tile does that leaves the
     // machine's screen, so "why did my browser just open" has an answer.
-    tracing::info!("ouverture dans le navigateur : {url}");
+    tracing::info!("opening in the browser: {url}");
     open::that_detached(&url).map_err(|e| {
         aria_core::tr!(fr: format!("le navigateur n'a pas pu s'ouvrir : {e}"), en: format!("the browser could not open: {e}"))
     })
@@ -1507,7 +1507,7 @@ pub fn conversations(ipc: State<'_, Ipc>) -> Conversations {
 #[tauri::command]
 pub fn conversation_thread(ipc: State<'_, Ipc>, id: ConversationId) -> Vec<Entry> {
     ipc.core
-        .with_history("la lecture d'un fil", |history| history.thread(id))
+        .with_history("reading a thread", |history| history.thread(id))
         .unwrap_or_default()
 }
 
@@ -1546,7 +1546,7 @@ pub async fn open_conversation(
         Some(conversation) => conversation.resume(thread).await,
         // The agent did not come back up. The thread is still the live one, so
         // what is said next lands in it; only the past is not handed over.
-        None => tracing::warn!("fil reprise sans agent : le contexte n'a pas été transmis"),
+        None => tracing::warn!("thread resumed with no agent: the context was not passed on"),
     }
     Ok(())
 }

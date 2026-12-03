@@ -127,7 +127,7 @@ impl Wire {
     pub(super) async fn reply(&self, id: Value, result: Value) {
         let message = json!({ "jsonrpc": "2.0", "id": id, "result": result });
         if let Err(e) = self.write(&message).await {
-            tracing::debug!("réponse ACP non écrite : {e}");
+            tracing::debug!("ACP answer not written: {e}");
         }
     }
 
@@ -136,7 +136,7 @@ impl Wire {
             "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message }
         });
         if let Err(e) = self.write(&answer).await {
-            tracing::debug!("refus ACP non écrit : {e}");
+            tracing::debug!("ACP refusal not written: {e}");
         }
     }
 }
@@ -424,7 +424,7 @@ async fn handshake(
         // engine's default.
         for (method, params) in model_calls(setting, &session_id, model) {
             if let Err(e) = wire.call(method, params).await {
-                tracing::warn!("modèle {model} refusé, défaut du moteur : {e:#}");
+                tracing::warn!("model {model} refused, engine's default: {e:#}");
             }
         }
     }
@@ -683,7 +683,7 @@ async fn permission_answer(params: &Value, asker: Option<&Asker>) -> Value {
     let decision = match asker {
         Some(asker) => asker.0.ask(&tool_name(call), command_of(call)).await,
         None => {
-            tracing::warn!("demande d'autorisation sans personne pour répondre : refusée");
+            tracing::warn!("permission request with nobody to answer: refused");
             Decision::Deny
         }
     };

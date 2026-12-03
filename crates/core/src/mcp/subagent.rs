@@ -355,7 +355,7 @@ fn memory_refusal(error: crate::store::MemoryError) -> CallToolResult {
             refuse("Search by meaning is unavailable; try again with exact words.")
         }
         other => {
-            tracing::warn!("mémoire : {other}");
+            tracing::warn!("memory: {other}");
             refuse("ARIA's memory could not answer.")
         }
     }

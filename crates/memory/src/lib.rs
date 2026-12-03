@@ -99,7 +99,7 @@ impl E5Base {
             dims == DIMS,
             "the model gives {dims} dimensions, {DIMS} were expected"
         );
-        tracing::info!(model = MODEL_ID, dims, ms = started.elapsed().as_millis(), "vectoriseur prêt");
+        tracing::info!(model = MODEL_ID, dims, ms = started.elapsed().as_millis(), "embedder ready");
 
         Ok(Self { inner: Mutex::new(model) })
     }

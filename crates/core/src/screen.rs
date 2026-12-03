@@ -63,7 +63,7 @@ impl Core {
             }
             *open = Some((id.clone(), tx));
         }
-        tracing::info!("capture d'écran demandée à l'utilisateur");
+        tracing::info!("screen capture asked of the user");
         self.broker.publish(Event::ScreenAsked { id });
         if rx.await.unwrap_or(false) {
             Asked::Allowed

@@ -122,7 +122,7 @@ pub struct Audio(pub Arc<[f32]>);
 
 impl std::fmt::Debug for Audio {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Audio({} échantillons)", self.0.len())
+        write!(f, "Audio({} samples)", self.0.len())
     }
 }
 
@@ -347,7 +347,7 @@ impl Conversation {
             .expect("journal poisoned")
             .said(told.at(), format!("{text}{names}"));
         if let Err(e) = self.to_agent.try_send(told) {
-            tracing::warn!("l'agent principal n'a pas reçu « {text} » : {e}");
+            tracing::warn!("the main agent did not receive « {text} »: {e}");
         }
     }
 
@@ -369,7 +369,7 @@ impl Conversation {
             .expect("journal poisoned")
             .said(told.at(), format!("{}{names}", told.text()));
         if let Err(e) = self.to_agent.try_send(told) {
-            tracing::warn!("l'agent principal n'a pas reçu un message vocal : {e}");
+            tracing::warn!("the main agent did not receive a voice message: {e}");
         }
     }
 
@@ -399,7 +399,7 @@ impl Conversation {
             return;
         };
         if self.to_agent.send(Told::resumed(replay)).await.is_err() {
-            tracing::warn!("l'agent principal n'a pas reçu le fil repris");
+            tracing::warn!("the main agent did not receive the resumed thread");
         }
     }
 
@@ -451,7 +451,7 @@ impl Conversation {
                     .await
                 {
                     Ok(reached) => {
-                        tracing::info!(tache = %call.task, suite_de = previous, "suite envoyée à la même session");
+                        tracing::info!(task = %call.task, follows = previous, "follow-up sent to the same session");
                         self.delegations.record(&id, reached);
                         let pending = self
                             .journal
@@ -461,13 +461,13 @@ impl Conversation {
                         return Ok(format!("Task {id}, follows {previous}. {pending}"));
                     }
                     Err(e) => tracing::warn!(
-                        suite_de = previous,
-                        "la session de la tâche ne répond plus, une nouvelle est ouverte : {e:#}"
+                        follows = previous,
+                        "the task's session no longer answers, a new one is opened: {e:#}"
                     ),
                 },
                 None => tracing::warn!(
-                    suite_de = previous,
-                    "tâche inconnue pour une suite : une nouvelle session est ouverte"
+                    follows = previous,
+                    "unknown task for a follow-up: a new session is opened"
                 ),
             }
         }
@@ -482,10 +482,10 @@ impl Conversation {
         let tier = call.tier();
         let model = crate::providers::model_for(&provider.models(), tier).map(|m| m.id.clone());
         tracing::info!(
-            tache = %call.task,
+            task = %call.task,
             tier = tier.word(),
-            modele = ?model,
-            "tâche déléguée"
+            model = ?model,
+            "task delegated"
         );
 
         // An ordinary task goes to the session kept ready, whose connectors
@@ -670,8 +670,7 @@ impl Conversation {
                         // nothing else would explain it.
                         tracing::warn!(
                             missed,
-                            "la conversation a pris du retard sur le flux — un résultat a pu être \
-                             manqué"
+                            "the conversation fell behind the stream — a result may have been missed"
                         );
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
@@ -746,7 +745,7 @@ async fn hold_returns(
                 }
                 release_asked = false;
                 if oldest >= MAX_HOLD {
-                    tracing::warn!("un résultat attendait depuis {} s : dit quand même", oldest.as_secs());
+                    tracing::warn!("a result waited {} s: said anyway", oldest.as_secs());
                 }
                 // All of them: nothing is being answered, so they follow one
                 // another and nothing else comes between.
@@ -804,7 +803,7 @@ impl crate::agent::journal::Sink for ToHistory {
             return;
         };
         self.core
-            .with_history("l'écriture d'un tour", |history| {
+            .with_history("writing a turn", |history| {
                 history.append(thread, entry)
             });
     }

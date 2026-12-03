@@ -78,7 +78,7 @@ pub fn attach(app: &AppHandle, core: &Core) {
     let path = match path(app) {
         Ok(path) => path,
         Err(e) => {
-            tracing::error!("dossier personnel introuvable, historique ignoré : {e}");
+            tracing::error!("home folder not found, history ignored: {e}");
             return;
         }
     };
@@ -92,8 +92,7 @@ pub fn attach(app: &AppHandle, core: &Core) {
             core.start_conversation();
         }
         Err(e) => tracing::error!(
-            "historique indisponible ({}) : les conversations ne seront pas \
-             sauvegardées — {e}",
+            "history unavailable ({}): conversations will not be saved — {e}",
             path.display()
         ),
     }

@@ -748,7 +748,7 @@ impl Hooks {
             Verdict::Failed(message) => {
                 book.failures += 1;
                 if book.failures == MAX_FAILURES {
-                    tracing::warn!(hook = id, "hook coupé après {MAX_FAILURES} échecs : {message}");
+                    tracing::warn!(hook = id, "hook turned off after {MAX_FAILURES} failures: {message}");
                 }
             }
             _ => book.failures = 0,
@@ -1017,7 +1017,7 @@ pub fn discover(root: &Path) -> Vec<Found> {
         .filter_map(|e| {
             let id = e.file_name().to_string_lossy().to_string();
             if !is_hook_id(&id) {
-                tracing::warn!("dossier de hook ignoré, nom invalide : {id}");
+                tracing::warn!("hook folder ignored, invalid name: {id}");
                 return None;
             }
             let dir = e.path();

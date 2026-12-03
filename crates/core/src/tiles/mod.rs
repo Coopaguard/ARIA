@@ -816,7 +816,7 @@ pub fn bind() -> anyhow::Result<std::net::TcpListener> {
              afficherait des tuiles vides"
         )
     })?;
-    tracing::info!("bac à sable des tuiles sur http://{addr}/");
+    tracing::info!("tiles sandbox on http://{addr}/");
     Ok(listener)
 }
 
@@ -837,7 +837,7 @@ pub async fn serve_on(listener: std::net::TcpListener, tiles: Arc<Registry>) -> 
         .with_state(Sandbox { tiles });
     axum::serve(listener, app)
         .await
-        .context("le bac à sable des tuiles s'est arrêté")
+        .context("the tiles sandbox stopped")
 }
 
 async fn health() -> &'static str {
@@ -858,7 +858,7 @@ async fn tile(State(sandbox): State<Sandbox>, Path(id): Path<String>) -> Respons
     // Every knock is logged, because the question « did the window even
     // reach us? » had no answer on 2026-11-03 and cost two rounds of
     // guessing. One line per tile load is nothing.
-    tracing::debug!("bac à sable : document demandé pour la tuile {id}");
+    tracing::debug!("sandbox: document asked for the tile {id}");
     let Some(tile) = sandbox.tiles.by_id(&id) else {
         return (StatusCode::NOT_FOUND, "no tile").into_response();
     };
@@ -924,7 +924,7 @@ async fn tile_file(
     let Ok(bytes) = std::fs::read(&file.path) else {
         // The session owns the path and may have moved or deleted it since.
         // Said as a 404 rather than a 500: nothing is broken here.
-        tracing::warn!("tuile {id} : {} est illisible", file.path);
+        tracing::warn!("tile {id}: {} is unreadable", file.path);
         return (StatusCode::NOT_FOUND, "fichier illisible").into_response();
     };
 

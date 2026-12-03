@@ -258,7 +258,7 @@ async fn list_models(command: &str, cwd: &std::path::Path) -> anyhow::Result<Vec
         let _ = child.kill().await;
         return Ok(listed);
     }
-    anyhow::bail!("Vibe s'est arrêté avant d'ouvrir une session")
+    anyhow::bail!("Vibe stopped before opening a session")
 }
 
 /// Ask Vibe which models this account has, and keep the answer.
@@ -272,16 +272,16 @@ pub async fn detect_models(command: &str, cwd: &std::path::Path) -> Vec<ModelCho
     match asked {
         Ok(Ok(listed)) => {
             tracing::info!(
-                modeles = ?listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-                "modèles Vibe de ce compte"
+                models = ?listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+                "this account's Vibe models"
             );
             let found = tiers(&listed);
             if !found.is_empty() {
                 *DETECTED.lock().unwrap() = found;
             }
         }
-        Ok(Err(e)) => tracing::warn!("modèles Vibe non lus : {e:#}"),
-        Err(_) => tracing::warn!("modèles Vibe non lus : pas de réponse en vingt secondes"),
+        Ok(Err(e)) => tracing::warn!("Vibe models not read: {e:#}"),
+        Err(_) => tracing::warn!("Vibe models not read: no answer in twenty seconds"),
     }
     DETECTED.lock().unwrap().clone()
 }

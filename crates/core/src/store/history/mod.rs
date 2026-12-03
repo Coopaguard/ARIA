@@ -215,7 +215,7 @@ impl History {
                 db::stamp_from_sql(&started),
                 db::stamp_from_sql(&used),
             ) else {
-                tracing::warn!(%id, "conversation illisible, ignorée dans la liste");
+                tracing::warn!(%id, "unreadable conversation, left out of the list");
                 continue;
             };
             found.push(Conversation {
@@ -325,7 +325,7 @@ impl History {
         for row in rows {
             let (at, kind, text, task) = row?;
             let Some(at) = db::stamp_from_sql(&at) else {
-                tracing::warn!(%kind, "tour sans horodatage lisible, ignoré");
+                tracing::warn!(%kind, "turn without a readable timestamp, ignored");
                 continue;
             };
             if let Some(entry) = join(at, &kind, text, task) {
@@ -485,7 +485,7 @@ impl History {
             tracing::info!(
                 conversations = swept.conversations,
                 sessions = swept.sessions,
-                "rétention : {RETENTION_DAYS} jours sans usage"
+                "retention: {RETENTION_DAYS} days unused"
             );
         }
         Ok(swept)
@@ -531,7 +531,7 @@ fn join(at: Stamp, kind: &str, text: String, task: Option<String>) -> Option<Ent
             spoken: text,
         },
         _ => {
-            tracing::warn!(%kind, "tour d'un genre inconnu, ignoré");
+            tracing::warn!(%kind, "turn of an unknown kind, ignored");
             return None;
         }
     })

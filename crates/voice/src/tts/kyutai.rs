@@ -514,9 +514,7 @@ fn warn_if_slow_kernels() {
     SAID.get_or_init(|| {
         if !cfg!(target_feature = "avx2") {
             tracing::warn!(
-                "cette construction n'a pas AVX2 : la synthèse tournera à environ 0,49× le \
-                 temps réel, donc la voix sera hachée. C'est un choix de compilation — voir \
-                 `.cargo/config.toml` et la décision 63 — pas un défaut de la file audio."
+                "this build has no AVX2: synthesis will run at about 0.49× real time, so the voice will stutter. It is a build choice — see `.cargo/config.toml` and decision 63 — not a fault of the audio queue."
             );
         }
     });
@@ -555,7 +553,7 @@ fn model_in_memory(language: &str, quantize: bool) -> Result<Arc<Model>> {
         quantize,
         rate = model.sample_rate(),
         ms = started.elapsed().as_millis(),
-        "modèle Kyutai en mémoire, dans le processus"
+        "Kyutai model in memory, in the process"
     );
 
     let model = Arc::new(model);

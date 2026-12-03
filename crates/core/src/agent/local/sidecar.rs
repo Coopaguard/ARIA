@@ -56,7 +56,7 @@ impl Sidecar {
 
         let args = arguments(config);
         tracing::info!(
-            serveur = %config.server.display(),
+            server = %config.server.display(),
             "lancement de llama-server : {}",
             args.join(" ")
         );
@@ -99,7 +99,7 @@ impl Sidecar {
             if client.healthy().await {
                 tracing::info!(
                     ms = started.elapsed().as_millis(),
-                    "llama-server : modèle chargé"
+                    "llama-server: model loaded"
                 );
                 return Ok(());
             }
@@ -164,7 +164,7 @@ fn reap_orphan(server: &Path) -> bool {
         .map(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()))
         .unwrap_or(false);
     if ended {
-        tracing::warn!(pid, "un llama-server laissé par une session précédente a été arrêté");
+        tracing::warn!(pid, "a llama-server left by an earlier session was stopped");
     }
     ended
 }

@@ -200,7 +200,7 @@ pub fn ensure_weights(
     }
 
     tracing::info!(
-        "{} fichier(s) de modèle manquant(s) : téléchargement depuis le Hub",
+        "{} model file(s) missing: downloading from the Hub",
         wanted.len()
     );
     let client = client()?;
@@ -211,7 +211,7 @@ pub fn ensure_weights(
         fetch(&client, weight, index + 1, total)
             .with_context(|| format!("{}/{} could not be downloaded", weight.repo, weight.remote))?;
     }
-    tracing::info!("{total} fichier(s) de modèle téléchargé(s)");
+    tracing::info!("{total} model file(s) downloaded");
     Ok(total)
 }
 
@@ -226,7 +226,7 @@ fn fetch(client: &hf_hub::HFClientSync, weight: &Weight, index: usize, count: us
         .with_context(|| format!("cannot create {}", staging.display()))?;
 
     tracing::info!(
-        "{} → {} (dans {})",
+        "{} → {} (in {})",
         weight.remote,
         weight.local.display(),
         STAGING
@@ -302,11 +302,11 @@ fn adopt_from_hub_cache(weight: &Weight) {
         .or_else(|_| std::fs::copy(&source, &weight.local).map(|_| ()));
     match adopted {
         Ok(()) => tracing::info!(
-            "{} repris du cache Hugging Face ({})",
+            "{} taken from the Hugging Face cache ({})",
             weight.remote,
             source.display()
         ),
-        Err(e) => tracing::debug!("{} : reprise du cache impossible ({e})", weight.remote),
+        Err(e) => tracing::debug!("{}: cannot take it from the cache ({e})", weight.remote),
     }
 }
 

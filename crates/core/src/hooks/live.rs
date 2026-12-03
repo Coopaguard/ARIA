@@ -263,11 +263,11 @@ impl Core {
     /// Hand the core its hooks, with what `aria.db` says was validated.
     pub fn attach_hooks(&self, hooks: Arc<Hooks>) {
         if let Some(approvals) =
-            self.with_history("la lecture des hooks validés", |h| h.hook_approvals())
+            self.with_history("reading the approved hooks", |h| h.hook_approvals())
         {
             hooks.restore(approvals);
         }
-        tracing::info!(root = %hooks.root().display(), "hooks attachés");
+        tracing::info!(root = %hooks.root().display(), "hooks attached");
         *self.hooks.lock().unwrap() = Some(hooks);
         self.broker.publish(Event::HooksChanged);
     }
@@ -304,7 +304,7 @@ impl Core {
         self.secrets()
             .set(id, super::inlet::KEY_NAME, &super::sha256_hex(key.as_bytes()))
             .map_err(HookError::Secret)?;
-        tracing::info!(hook = id, "clé du webhook créée");
+        tracing::info!(hook = id, "webhook key created");
         self.broker.publish(Event::HooksChanged);
         Ok(key)
     }
@@ -314,7 +314,7 @@ impl Core {
     pub fn hook_webhook_create(&self, name: &str) -> Result<super::Created, HookError> {
         let hooks = self.attached()?;
         let id = hooks.create_webhook(name)?;
-        tracing::info!(hook = %id, "webhook créé depuis l'onglet");
+        tracing::info!(hook = %id, "webhook created from the tab");
         let key = self.hook_key_create(&id)?;
         Ok(super::Created { url: hooks.url(&id), id, key })
     }
@@ -337,7 +337,7 @@ impl Core {
             return Err(HookError::NotWebhook(id.into()));
         }
         self.secrets().delete(id, super::inlet::KEY_NAME);
-        tracing::info!(hook = id, "clé du webhook révoquée");
+        tracing::info!(hook = id, "webhook key revoked");
         self.broker.publish(Event::HooksChanged);
         Ok(())
     }
@@ -438,7 +438,7 @@ impl Core {
         let hooks = self.attached()?;
         let job = hooks.run_now(id, &*self.secrets())?;
         self.broker.publish(Event::HooksChanged);
-        tracing::info!(hook = id, "passage lancé depuis l'onglet");
+        tracing::info!(hook = id, "run started from the tab");
         let ran = hooks.run(&job).await;
         hooks.record(id, ran);
         self.broker.publish(Event::HooksChanged);
@@ -452,7 +452,7 @@ impl Core {
         let hooks = self.attached()?;
         let job = hooks.run_now(id, &*self.secrets())?;
         self.broker.publish(Event::HooksChanged);
-        tracing::info!(hook = id, "passage demandé par une session");
+        tracing::info!(hook = id, "run asked for by a session");
         let ran = hooks.run(&job).await;
         let answer = hooks.record_answered(id, ran);
         self.broker.publish(Event::HooksChanged);
@@ -552,7 +552,7 @@ impl Core {
 
     fn saved(&self, hooks: &Hooks) {
         let all: std::collections::HashMap<String, Approval> = hooks.approvals();
-        self.with_history("l'enregistrement des hooks validés", |h| {
+        self.with_history("saving the approved hooks", |h| {
             h.save_hook_approvals(&all)
         });
         self.broker.publish(Event::HooksChanged);
