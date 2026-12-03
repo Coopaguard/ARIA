@@ -405,6 +405,8 @@ impl AgentProvider for Codex {
             posture: posture(spec.profile),
             base_instructions: None,
             config: serde_json::Map::new(),
+            // A session's commentary is its progress on screen: shown as written.
+            hold_commentary: false,
         };
         let (session, events) = app_server::open(&options, spec).await?;
         Ok((Box::new(session), events))

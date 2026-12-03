@@ -59,6 +59,11 @@ pub struct Options {
     /// `config` keys beside our MCP servers: the voice post turns Codex's own
     /// tools off with them.
     pub config: Map<String, Value>,
+    /// Hold a `commentary` message until what follows it is known. The voice
+    /// post's: Codex sometimes writes its answer as commentary and then again
+    /// as the `final_answer`, and both were spoken. Measured on 2026-12-03:
+    /// the phase comes with `item/started`, before any delta.
+    pub hold_commentary: bool,
 }
 
 /// A model and its reasoning effort, as one id: `gpt-6-luna:low`.
@@ -91,6 +96,33 @@ struct Turn {
     done: Option<oneshot::Sender<Value>>,
     /// The paths of each file change, by item id: the request does not carry them.
     files: HashMap<String, String>,
+    /// [`Options::hold_commentary`].
+    hold_commentary: bool,
+    /// The message being written is commentary, and is being held.
+    in_commentary: bool,
+    /// Commentary not said yet: said before a tool or at the end of the turn,
+    /// dropped when a `final_answer` follows it.
+    held: String,
+}
+
+impl Turn {
+    /// Text to stream now, or to hold if it is commentary.
+    fn emit(&mut self, text: &str) -> Vec<ProviderEvent> {
+        if self.in_commentary {
+            self.held.push_str(text);
+            return vec![];
+        }
+        vec![ProviderEvent::TextDelta(text.to_string())]
+    }
+
+    /// The commentary held so far, to be said now.
+    fn release(&mut self) -> Vec<ProviderEvent> {
+        let held = std::mem::take(&mut self.held);
+        if held.trim().is_empty() {
+            return vec![];
+        }
+        vec![ProviderEvent::TextDelta(held)]
+    }
 }
 
 pub struct CodexSession {
@@ -243,6 +275,7 @@ pub async fn open(
         turn,
         thread_id.clone(),
         Arc::clone(&current),
+        options.hold_commentary,
     ));
     if !spec.prompt.trim().is_empty() {
         let _ = prompts.send(spec.prompt.clone());
@@ -321,11 +354,13 @@ async fn run_turns(
     turn: Arc<Mutex<Turn>>,
     thread_id: String,
     current: Arc<Mutex<Option<String>>>,
+    hold_commentary: bool,
 ) {
     while let Some(text) = queue.recv().await {
         let (done, completed) = oneshot::channel();
         *turn.lock().unwrap() = Turn {
             done: Some(done),
+            hold_commentary,
             ..Turn::default()
         };
         let started = wire
@@ -417,6 +452,11 @@ async fn read(
                         return;
                     }
                 }
+                // After the events, so commentary said at the end of a turn
+                // arrives before the turn's `Finished`.
+                if method == "turn/completed" {
+                    complete(&params, &mut turn.lock().unwrap());
+                }
             }
             _ => {}
         }
@@ -437,37 +477,56 @@ fn translate(method: &str, params: &Value, turn: &mut Turn) -> Vec<ProviderEvent
             }
             turn.thinking = false;
             turn.text.push_str(delta);
-            vec![ProviderEvent::TextDelta(delta.to_string())]
+            turn.emit(delta)
         }
         "item/started" => match item["type"].as_str().unwrap_or("") {
             "reasoning" if !turn.thinking => {
                 turn.thinking = true;
                 vec![ProviderEvent::Thinking]
             }
-            // Two messages in a turn (commentary, then the answer) would run
-            // together: a line between them.
-            "agentMessage" if !turn.text.is_empty() && !turn.text.ends_with(char::is_whitespace) => {
-                turn.text.push('\n');
-                vec![ProviderEvent::TextDelta("\n".into())]
+            "agentMessage" => {
+                // The answer says it again: what was held is not said.
+                if item["phase"] == "final_answer" && !turn.held.is_empty() {
+                    tracing::debug!(
+                        "commentary followed by the answer, not spoken: « {} »",
+                        turn.held.trim()
+                    );
+                    turn.held.clear();
+                }
+                turn.in_commentary = turn.hold_commentary && item["phase"] == "commentary";
+                // Two messages in a turn (commentary, then the answer) would
+                // run together: a line between them.
+                if !turn.text.is_empty() && !turn.text.ends_with(char::is_whitespace) {
+                    turn.text.push('\n');
+                    return turn.emit("\n");
+                }
+                vec![]
             }
             "fileChange" => {
                 turn.thinking = false;
+                turn.in_commentary = false;
                 let paths = file_paths(item);
                 if let Some(id) = item["id"].as_str() {
                     turn.files.insert(id.to_string(), paths.clone());
                 }
-                vec![ProviderEvent::ToolUse {
+                let mut events = turn.release();
+                events.push(ProviderEvent::ToolUse {
                     name: "apply_patch".into(),
                     command: Some(format!("apply_patch {paths}")),
-                }]
+                });
+                events
             }
             _ => match step_name(item) {
                 Some(name) => {
                     turn.thinking = false;
-                    vec![ProviderEvent::ToolUse {
+                    turn.in_commentary = false;
+                    // Commentary before a tool is the cover for its wait.
+                    let mut events = turn.release();
+                    events.push(ProviderEvent::ToolUse {
                         name,
                         command: step_command(item),
-                    }]
+                    });
+                    events
                 }
                 None => vec![],
             },
@@ -500,11 +559,11 @@ fn translate(method: &str, params: &Value, turn: &mut Turn) -> Vec<ProviderEvent
             vec![]
         }
         "account/rateLimits/updated" => quota(&params["rateLimits"]).into_iter().collect(),
+        // Commentary with nothing after it was the answer. The turn itself is
+        // woken by [`complete`], once these are sent.
         "turn/completed" => {
-            if let Some(done) = turn.done.take() {
-                let _ = done.send(params["turn"].clone());
-            }
-            vec![]
+            turn.in_commentary = false;
+            turn.release()
         }
         "error" => {
             if params["willRetry"] != true {
@@ -687,6 +746,13 @@ fn file_decision(decision: &Decision) -> &'static str {
 }
 
 /// `turn/completed`'s `turn`, as the end of a turn.
+/// Wake the turn waiting on `turn/completed`.
+fn complete(params: &Value, turn: &mut Turn) {
+    if let Some(done) = turn.done.take() {
+        let _ = done.send(params["turn"].clone());
+    }
+}
+
 fn turn_ended(ended: &Value, turn: &mut Turn) -> ProviderEvent {
     let said = std::mem::take(&mut turn.text);
     match ended["status"].as_str() {
@@ -754,6 +820,7 @@ mod tests {
             posture: posture(),
             base_instructions: None,
             config: Map::new(),
+            hold_commentary: false,
         }
     }
 
@@ -983,8 +1050,63 @@ mod tests {
             done: Some(done),
             ..Turn::default()
         };
-        translate("turn/completed", &json!({ "turn": { "status": "completed" } }), &mut turn);
+        complete(&json!({ "turn": { "status": "completed" } }), &mut turn);
         assert_eq!(completed.try_recv().unwrap()["status"], "completed");
+    }
+
+    /// What the voice post says of a turn: messages of the given phases, and tools.
+    fn spoken(steps: &[(&str, &str)]) -> String {
+        let mut turn = Turn { hold_commentary: true, ..Turn::default() };
+        let mut said = String::new();
+        let mut take = |events: Vec<ProviderEvent>| {
+            for event in events {
+                match event {
+                    ProviderEvent::TextDelta(text) => said.push_str(&text),
+                    ProviderEvent::ToolUse { .. } => said.push_str("<tool>"),
+                    _ => {}
+                }
+            }
+        };
+        for (phase, text) in steps {
+            if *phase == "tool" {
+                let item = json!({ "item": { "type": "mcpToolCall", "server": "aria", "tool": "recall" } });
+                take(translate("item/started", &item, &mut turn));
+                continue;
+            }
+            let item = json!({ "item": { "type": "agentMessage", "phase": phase } });
+            take(translate("item/started", &item, &mut turn));
+            take(translate("item/agentMessage/delta", &json!({ "delta": text }), &mut turn));
+        }
+        take(translate("turn/completed", &json!({ "turn": { "status": "completed" } }), &mut turn));
+        said
+    }
+
+    /// Seen on 2026-12-03: the answer as commentary, then again as the answer.
+    /// Only the answer is said.
+    #[test]
+    fn commentary_said_again_by_the_answer_is_not_spoken() {
+        let said = spoken(&[("commentary", "Je n'ai pas pu."), ("final_answer", "Je ne peux pas encore.")]);
+        assert_eq!(said.trim(), "Je ne peux pas encore.");
+    }
+
+    #[test]
+    fn commentary_before_a_tool_is_spoken_before_it() {
+        let said = spoken(&[("commentary", "Je regarde."), ("tool", ""), ("final_answer", "Trois.")]);
+        assert_eq!(said, "Je regarde.<tool>\nTrois.");
+    }
+
+    #[test]
+    fn commentary_alone_is_the_answer() {
+        assert_eq!(spoken(&[("commentary", "Bonjour.")]), "Bonjour.");
+    }
+
+    #[test]
+    fn a_session_streams_its_commentary_as_written() {
+        let mut turn = Turn::default();
+        let item = json!({ "item": { "type": "agentMessage", "phase": "commentary" } });
+        translate("item/started", &item, &mut turn);
+        let events = translate("item/agentMessage/delta", &json!({ "delta": "Je lance." }), &mut turn);
+        assert!(matches!(&events[..], [ProviderEvent::TextDelta(text)] if text == "Je lance."));
     }
 
     /// As measured on a free account: a thirty-day window.
