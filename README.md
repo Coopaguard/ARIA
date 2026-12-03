@@ -7,7 +7,7 @@ sessions that you can see and authorise.
 
 | | Today | Planned |
 |---|---|---|
-| **Language** | French | [English, then others](docs/todos/other-languages.md) |
+| **Language** | French, English | [Spanish, Italian, then others](docs/todos/other-languages.md) |
 | **Agent** | Claude Code, Antigravity CLI, Codex CLI, Mistral Vibe; Gemma or Voxtral on your machine, through `llama-server` | [the agent CLI you choose](docs/todos/other-engines.md): opencode, Gemini |
 | **System** | Windows | [Linux](docs/todos/linux.md) |
 
@@ -23,7 +23,8 @@ disk and a Claude account that can use Claude Code.
 2. **Download and run [the latest ARIA installer](https://github.com/Coopaguard/ARIA/releases/latest).** It is
    not signed yet, so Windows announces an unknown publisher: *More info*, then *Run anyway*.
 3. **Follow the first-start screen.** It checks Claude Code, downloads the models (about 3.8 GB, and 1.3 GB more
-   with an NVIDIA card), sets the voice and calibrates the microphone. The French voices need no account.
+   with an NVIDIA card), sets the language, the voice and the microphone. The French and English voices need no
+   account.
 
 ARIA then offers its own updates.
 
@@ -33,16 +34,16 @@ ARIA then offers its own updates.
 |---|---|
 | **Ask something** | Say "Aria" and your request, or type it at the bottom |
 | **Interrupt** | Speak over it |
-| **Put it to sleep** | "Merci Aria", "chut", "mets-toi en veille" |
+| **Put it to sleep** | "Thank you, Aria", "go to sleep", or in French "merci Aria", "chut" |
 | **Show or hide the window** | `Ctrl`+`Alt`+`C`, from anywhere. Closing the window leaves ARIA by the clock |
 | **Close the microphone** | Click the orb. Running tasks go on |
 | **Stop everything** | The red square: microphone and tasks |
 
 Two buttons at the top decide what ARIA may hear and do:
 
-- **Listening** — *nommé seulement*: nothing leaves the machine until its name is recognised. *À l'écoute*: it
-  answers everything, and goes back to its name after two minutes without an exchange.
-- **Profile** — what a task may do without asking: *plan* (reads only), *strict*, *normal*, *autonome*.
+- **Listening** — *name only*: nothing leaves the machine until its name is recognised. *Listening*: it answers
+  everything, and goes back to its name after two minutes without an exchange.
+- **Profile** — what a task may do without asking: *plan* (reads only), *strict*, *normal*, *autonomous*.
 
 What ARIA does not answer itself becomes a task, shown in the menu. When one needs your agreement, a card waits
 there until you answer:
@@ -53,7 +54,8 @@ there until you answer:
 
 ## What it does
 
-- **Talks.** Speech is heard and spoken on your machine: fifteen French voices, 87 others with the multilingual
+- **Talks**, in French or English: one setting for the window, the voice and the agents, and it hears both whatever
+  the setting. Speech is heard and spoken on your machine: fifteen French voices, 87 others with the multilingual
   model (a Hugging Face account). You can cut it off, and it does not hear itself.
 - **Delegates.** What it does not answer itself goes to an agent session, several at once, each shown in the menu
   with its steps. A follow-up goes to the same session.
@@ -61,7 +63,7 @@ there until you answer:
 - **Shows.** Tables, forms, PDF, audio and video in tiles beside the orb, isolated from the rest.
 - **Remembers** what you tell it, in `~/.aria/memories`, and resumes a past conversation.
 - **Watches** for you, with hooks: a script that checks something on its rhythm (every 20 seconds at the fastest)
-  and wakes ARIA only when there is news. Ask aloud, « préviens-moi quand… », and try it run by run before it
+  and wakes ARIA only when there is news. Ask aloud, "tell me when…", and try it run by run before it
   runs alone. Passwords are typed in ARIA's own form and kept by Windows, never seen by a model.
 - **Hears other programs.** n8n, Home Assistant, a CI: one address and one key per hook, made in the hooks tab.
 - **Takes files and screenshots**: a paperclip beside the field, or a capture it asks for each time.

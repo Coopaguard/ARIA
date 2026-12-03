@@ -27,7 +27,7 @@ what is already known; delete both when the task is done.
 - [ ] [Custom voices](todos/custom-voices.md)
 - [ ] [Move `pocket-tts` to the official package](todos/pocket-tts-official.md)
 - [ ] [Native speech-to-speech](todos/speech-to-speech.md)
-- [ ] [Other languages, English first](todos/other-languages.md)
+- [ ] [Other languages: Spanish, Italian, Chinese](todos/other-languages.md)
 
 ## Agent and security
 
