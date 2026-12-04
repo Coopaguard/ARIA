@@ -670,6 +670,8 @@ export interface PostEngines {
   /** What each tier resolves to — shown, because the voice agent picks one on
    *  its own and the user is entitled to see what those words will run. */
   tiers: ResolvedTier[];
+  /** The CLIs of `choices` this computer cannot launch, by id: shown greyed out. */
+  missing: string[];
 }
 
 /**

@@ -299,10 +299,20 @@ const agentKind = computed<AgentKind>(() => {
   if (c) return kindOf(c.kind);
   return id?.startsWith("local-") ? "local" : "cli";
 });
-/** Switching mode picks that mode's first engine; staying put does nothing. */
+/** A CLI this computer cannot launch: greyed out, never picked for the user. */
+function isMissing(post: "voice" | "delegation", id: string): boolean {
+  return engineList.value?.[post].missing?.includes(id) ?? false;
+}
+const NOT_INSTALLED = computed(() => tr({ fr: "non installé", en: "not installed" }));
+/**
+ * Switching mode picks that mode's first **installed** engine; staying put does
+ * nothing. The first entry, Claude Code, was picked on a machine without it
+ * (2026-12-04), which then answered "cannot start claude".
+ */
 function pickAgentKind(kind: AgentKind) {
   if (kind === agentKind.value) return;
-  const first = agentChoices(kind)[0];
+  const choices = agentChoices(kind);
+  const first = choices.find((c) => !isMissing("voice", c.id)) ?? choices[0];
   if (first) pickEngine("voice", first.id);
 }
 
@@ -951,8 +961,9 @@ async function save() {
               v-for="choice in agentChoices(agentKind)"
               :key="choice.id"
               :value="choice.id"
+              :disabled="isMissing('voice', choice.id)"
             >
-              {{ choice.display_name }}
+              {{ choice.display_name }}{{ isMissing("voice", choice.id) ? ` — ${NOT_INSTALLED}` : "" }}
             </option>
           </select>
         </div>
@@ -1373,8 +1384,9 @@ async function save() {
               v-for="choice in engineList?.delegation.choices ?? []"
               :key="choice.id"
               :value="choice.id"
+              :disabled="isMissing('delegation', choice.id)"
             >
-              {{ choice.display_name }} — {{ ENGINE_KIND[choice.kind] }}
+              {{ choice.display_name }} — {{ isMissing("delegation", choice.id) ? NOT_INSTALLED : ENGINE_KIND[choice.kind] }}
             </option>
           </select>
         </div>
