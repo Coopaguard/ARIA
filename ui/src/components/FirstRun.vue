@@ -33,8 +33,9 @@ import {
   saveHfToken,
 } from "../lib/bridge";
 import { LOAD_LABEL, type PhononModel, type ProviderInfo } from "../lib/contract";
-import { lang, tr } from "../lib/i18n";
+import { tr } from "../lib/i18n";
 import { store } from "../lib/store";
+import { describeDownload } from "../lib/download";
 
 const emit = defineEmits<{ done: [] }>();
 
@@ -124,28 +125,7 @@ watch(
 onBeforeUnmount(() => window.clearInterval(poll));
 
 // ------------------------------------------------------------- progress
-function size(bytes: number): string {
-  const en = lang.value === "en";
-  if (bytes >= 1e9) {
-    const n = (bytes / 1e9).toFixed(1);
-    return en ? `${n} GB` : `${n.replace(".", ",")} Go`;
-  }
-  return `${Math.round(bytes / 1e6)} ${en ? "MB" : "Mo"}`;
-}
-
-const download = computed(() => {
-  const d = store.download;
-  if (!d) return null;
-  const share = d.size > 0 ? Math.min(1, d.received / d.size) : 0;
-  return {
-    line:
-      `${tr({ fr: "Téléchargement", en: "Download" })} ${d.count > 1 ? `${d.index}/${d.count} ` : ""}: ${d.file}` +
-      (d.size > 0
-        ? ` — ${size(d.received)} ${tr({ fr: "sur", en: "of" })} ${size(d.size)}`
-        : ""),
-    share,
-  };
-});
+const download = computed(() => describeDownload(store.download));
 
 const loading = computed(() =>
   store.loading.pending.map((what) => LOAD_LABEL[what]).join(", "),

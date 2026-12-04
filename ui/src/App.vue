@@ -38,6 +38,7 @@ import {
 } from "./lib/bridge";
 import { LOAD_LABEL, MODE_LABEL, type Profile } from "./lib/contract";
 import { tr } from "./lib/i18n";
+import { describeDownload } from "./lib/download";
 import { applySecretAsks, exchange, liveSessions, markAsked, store } from "./lib/store";
 
 const leftOpen = ref(false);
@@ -310,6 +311,23 @@ const status = computed(() => {
  * Its own line rather than the status: the status is a short word in capitals,
  * and these are sentences that say what to do. Nothing truncates them.
  */
+/**
+ * A model coming down, under the orb: the ring alone says "loading" for the
+ * whole of a 4.6 GB download, and a sentence spoken meanwhile is lost. Until
+ * the agent is loaded, the line says so.
+ */
+const download = computed(() => {
+  const d = describeDownload(store.download);
+  if (!d) return null;
+  const waiting = store.loading.pending.includes("agent");
+  return {
+    ...d,
+    line: waiting
+      ? `${d.line}. ${tr({ fr: "ARIA répondra une fois le modèle chargé.", en: "ARIA will answer once the model is loaded." })}`
+      : d.line,
+  };
+});
+
 const faults = computed(() =>
   (["hearing", "agent", "main", "delegation"] as const).flatMap((part) => {
     const text = store.faults[part];
@@ -454,6 +472,10 @@ async function send(text: string) {
         @toggle="toggleAudio"
       />
       <div class="status">{{ status }}</div>
+      <div v-if="download" class="download" role="status">
+        <div class="bar"><i :style="{ width: `${download.share * 100}%` }" /></div>
+        <span>{{ download.line }}</span>
+      </div>
       <p v-for="fault in faults" :key="fault.part" class="fault">
         {{ fault.text }}
         <button
@@ -557,6 +579,28 @@ async function send(text: string) {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.download {
+  margin: 10px 16px 0;
+  width: min(34rem, calc(100% - 32px));
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+.download .bar {
+  height: 4px;
+  margin-bottom: 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.download .bar i {
+  display: block;
+  height: 100%;
+  background: var(--ring);
+  transition: width 0.3s;
 }
 
 .fault button:disabled {
