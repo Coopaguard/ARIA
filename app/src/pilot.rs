@@ -135,6 +135,10 @@ async fn start_engine(app: AppHandle, core: Arc<Core>) {
         (agent, model)
     };
 
+    // The last start's failure goes as this one begins: a log of 2026-12-04
+    // kept "cannot start claude" on screen for the rest of the day, after the
+    // engine had gone back to Gemma — which was then loading, not failing.
+    core.set_fault(Part::Agent, None);
     // Said to the voice thread first, so it starts swapping Parakeet in or out
     // while the agent loads — the two waits overlap instead of adding up.
     core.set_ear(ear_for(&agent.engine));
@@ -301,6 +305,33 @@ pub fn ear_for(engine: &str) -> Ear {
     }
 }
 
+/// The local models whose start is under way.
+static LOADING: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+/// Held for as long as a local model loads; releases it when dropped.
+struct Loading(&'static str);
+
+impl Loading {
+    /// `None` when this same model is already loading.
+    fn begin(model: &'static str) -> Option<Self> {
+        let mut loading = LOADING.lock().unwrap_or_else(|p| p.into_inner());
+        if loading.contains(&model) {
+            return None;
+        }
+        loading.push(model);
+        Some(Self(model))
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        LOADING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|model| *model != self.0);
+    }
+}
+
 /// A local model that hears, as the main agent — epic 10.
 ///
 /// Under [`Load::Agent`] from first to last, and that is the user's rule for
@@ -314,6 +345,15 @@ async fn start_local(
     agent: crate::config::Agent,
     skills: Option<String>,
 ) {
+    // A second start of the same model while the first still loads — a
+    // "Retry", a reopened conversation — would download it again beside the
+    // first and start a second `llama-server` on the same port. It leaves the
+    // work to the first, which installs its pilot if the model is still
+    // wanted when it is done.
+    let Some(loading) = Loading::begin(model.id) else {
+        tracing::info!(model = model.display_name, "local model already loading: left to that start");
+        return;
+    };
     core.begin_load(Load::Agent);
     let started = std::time::Instant::now();
     let gpu = app.state::<Mutex<crate::config::Config>>().lock().unwrap().gpu;
@@ -346,21 +386,27 @@ async fn start_local(
         }
         Err(e) if still_wanted => {
             core.finished_load(Load::Agent);
+            // Free for a retry while the backup starts.
+            drop(loading);
             fall_back_to_cli(app, core, model, agent, e).await;
             return;
         }
-        Err(e) => tracing::error!("agent principal local indisponible : {e:#}"),
+        Err(e) => tracing::error!("local main agent unavailable: {e:#}"),
     }
     core.finished_load(Load::Agent);
 }
 
-/// The backup: Claude Code, when the local model would not load.
+/// The backup: the delegated engine's CLI, when the local model would not load.
 ///
 /// The user's rule since Gemma became the default on 2026-11-18 — the CLI is
 /// the backup. A missing `llama-server`, a download cut short, a GPU without
 /// the memory: each would otherwise leave an ARIA that hears and never
 /// answers. **The setting is left alone**: the next start tries the local
 /// model again, so a fixed cause needs no trip to the settings screen.
+///
+/// **Which CLI: the one the tasks are delegated to**, Claude Code by default.
+/// It was always Claude Code until 2026-12-04, when a machine with Codex alone
+/// fell back to a program it did not have.
 ///
 /// The ear goes back to a transcript, so Parakeet reloads under its own bar
 /// while the CLI starts.
@@ -371,11 +417,33 @@ async fn fall_back_to_cli(
     agent: crate::config::Agent,
     error: anyhow::Error,
 ) {
+    let engine = core
+        .provider()
+        .map_or(aria_core::providers::claude_code::ID, |p| p.id());
     tracing::error!(
         model = model.display_name,
-        "local model unavailable, Claude Code takes over: {error:#}"
+        engine,
+        "local model unavailable, the delegated engine takes over: {error:#}"
     );
     core.set_ear(Ear::Transcript);
+    // The local model's command and model fields mean nothing to another CLI:
+    // each picks its own fastest, as on a fresh install.
+    let other = crate::config::Agent {
+        command: String::new(),
+        ..agent.clone()
+    };
+    if engine == codex::ID {
+        let skills = skills_line(&app, &core).await;
+        return start_codex(app, core, other, String::new(), skills).await;
+    }
+    if engine == vibe::ID {
+        let skills = skills_line(&app, &core).await;
+        return start_vibe(app, core, other, String::new(), skills).await;
+    }
+    if engine == antigravity::ID {
+        let skills = skills_line(&app, &core).await;
+        return start_antigravity(app, core, other, String::new(), skills).await;
+    }
     let model_id = if agent.model.trim().is_empty() {
         let mut cli = app.state::<Mutex<crate::config::Config>>().lock().unwrap().clone();
         cli.agent.engine = aria_core::providers::claude_code::ID.into();

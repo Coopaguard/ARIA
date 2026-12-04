@@ -37,8 +37,16 @@
 //! Hence the staging folder: every file is fetched into `.partial` beside its
 //! destination, and only a **completed** download is renamed into place. Same
 //! parent, so the rename is atomic and never a copy of 2.4 GB. A failure
-//! leaves the fragment in `.partial`, where the next attempt overwrites it and
+//! leaves the fragment in `.partial`, where the next attempt resumes it and
 //! nothing mistakes it for a model.
+//!
+//! # Since 2026-12-04, not through `hf-hub` at all
+//!
+//! Its Xet path wrote zero bytes in sixteen minutes on one machine, with no
+//! error and nothing to cancel, and a local agent waited on it for good. The
+//! files are now asked for by their `resolve` URL over plain HTTP ([`fetch`]):
+//! a stall is an error, a cut download resumes, and the log says how far it
+//! has come. `hf-hub` still serves Phonon, through [`client_with_cache`].
 
 use std::path::{Path, PathBuf};
 
@@ -203,47 +211,211 @@ pub fn ensure_weights(
         "{} model file(s) missing: downloading from the Hub",
         wanted.len()
     );
-    let client = client()?;
+    let agent = agent();
     let total = wanted.len();
     let _over = Over;
     for (index, weight) in wanted.iter().enumerate() {
         announce(weight, index + 1, total);
-        fetch(&client, weight, index + 1, total)
+        let _held = Held::take(&weight.local);
+        // Another caller may have brought it in while this one waited.
+        if weight.present() {
+            continue;
+        }
+        fetch(&agent, weight, index + 1, total)
             .with_context(|| format!("{}/{} could not be downloaded", weight.repo, weight.remote))?;
     }
     tracing::info!("{total} model file(s) downloaded");
     Ok(total)
 }
 
-/// One file, into staging, then into place.
-fn fetch(client: &hf_hub::HFClientSync, weight: &Weight, index: usize, count: usize) -> Result<()> {
-    let (owner, name) = weight
-        .repo
-        .split_once('/')
-        .with_context(|| format!("{} : owner/name attendu", weight.repo))?;
-    let staging = weight.staging()?;
-    std::fs::create_dir_all(&staging)
-        .with_context(|| format!("cannot create {}", staging.display()))?;
+/// The files being downloaded, so that one file comes down once at a time.
+///
+/// Two downloads of the same file would append to the same fragment: the log
+/// of 2026-12-04 had three of Gemma at once, from a change of engine and two
+/// "Retry". By file and not for the whole batch, so the ear's few megabytes
+/// never queue behind 4.6 GB of a local model.
+static HELD: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+static RELEASED: std::sync::Condvar = std::sync::Condvar::new();
 
+struct Held(PathBuf);
+
+impl Held {
+    /// Wait until nobody else downloads `file`, then hold it.
+    fn take(file: &Path) -> Self {
+        let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+        while held.iter().any(|other| other == file) {
+            held = RELEASED.wait(held).unwrap_or_else(|p| p.into_inner());
+        }
+        held.push(file.to_path_buf());
+        Self(file.to_path_buf())
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        HELD.lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|other| *other != self.0);
+        RELEASED.notify_all();
+    }
+}
+
+/// How long the Hub may send nothing before a download is given up.
+///
+/// A log of 2026-12-04: `hf-hub`'s Xet path wrote **zero bytes** in sixteen
+/// minutes, without an error, so the local agent stayed "loading" for good
+/// and the fallback never ran. A stall is now an error like any other.
+const STALL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The Hub's address. Files are asked for by their `resolve` URL.
+const ENDPOINT: &str = "https://huggingface.co";
+
+/// How often the log says how far a download has come.
+const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The HTTP client of the downloads: a stall is an error, a status is ours to read.
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(30)))
+        .timeout_per_read(Some(STALL))
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+/// The file in staging: its path in the repository, and `.part`.
+///
+/// The suffix keeps apart what `hf-hub` left there before 2026-12-04, under
+/// the bare name: Xet may not have written it in order, so it is never
+/// resumed — [`fetch`] deletes it.
+fn fragment(weight: &Weight) -> Result<PathBuf> {
+    Ok(weight.staging()?.join(format!("{}.part", weight.remote)))
+}
+
+/// The total size, from `Content-Range: bytes 100-199/4590807392`.
+fn range_total(header: &str) -> Option<u64> {
+    header.rsplit('/').next()?.trim().parse().ok()
+}
+
+/// One file, into staging, then into place.
+///
+/// **Plain HTTP on the `resolve` URL, not `hf-hub`.** Its Xet path cannot be
+/// told to give up, and it wrote nothing for sixteen minutes on a machine
+/// whose network answered (see [`STALL`]). The `resolve` URL redirects to a
+/// CDN that serves the same bytes, Xet-backed or not, and honours `Range`:
+/// a fragment left by a cut download is **resumed**, not fetched again —
+/// 4.6 GB for Gemma.
+fn fetch(agent: &ureq::Agent, weight: &Weight, index: usize, count: usize) -> Result<()> {
+    let part = fragment(weight)?;
+    let _ = std::fs::remove_file(weight.staging()?.join(weight.remote));
+    if let Some(parent) = part.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {}", parent.display()))?;
+    }
+    let url = format!("{ENDPOINT}/{}/resolve/main/{}", weight.repo, weight.remote);
+    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+
+    let response = loop {
+        let mut request = agent.get(&url);
+        // Only sent to the Hub: `ureq` drops it on the redirect to the CDN.
+        if let Some(token) = token() {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        if have > 0 {
+            request = request.header("Range", format!("bytes={have}-"));
+        }
+        let response = request.call().map_err(|e| anyhow::anyhow!("{e}"))?;
+        match response.status().as_u16() {
+            // A fragment the file has changed under, or one already whole:
+            // start again from nothing, once.
+            416 if have > 0 => {
+                tracing::info!("{}: the fragment does not fit the file, starting again", weight.remote);
+                have = 0;
+            }
+            200 | 206 => break response,
+            401 | 403 => anyhow::bail!(
+                "the Hub refuses {} ({}): a gated model wants a token and its terms accepted",
+                weight.remote,
+                response.status()
+            ),
+            _ => anyhow::bail!("the Hub answers {} for {}", response.status(), weight.remote),
+        }
+    };
+
+    let header = |name: &str| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let resumed = response.status().as_u16() == 206;
+    let size = if resumed {
+        header("content-range").as_deref().and_then(range_total)
+    } else {
+        have = 0;
+        header("content-length").and_then(|v| v.parse().ok())
+    }
+    .unwrap_or(0);
     tracing::info!(
+        resumed_at = have,
+        size,
         "{} → {} (in {})",
         weight.remote,
         weight.local.display(),
         STAGING
     );
-    let downloaded = client
-        .model(owner, name)
-        .download_file()
-        .filename(weight.remote.to_string())
-        .local_dir(staging.clone())
-        .progress(Relay {
-            file: weight.remote.rsplit('/').next().unwrap_or(weight.remote).to_string(),
-            index,
-            count,
-            last: std::sync::Mutex::new(None),
-        })
-        .send()
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(resumed)
+        .truncate(!resumed)
+        .open(&part)
+        .with_context(|| format!("cannot write {}", part.display()))?;
+    let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+    let mut body = response.into_body().into_reader();
+    let relay = Relay {
+        file: weight.remote.rsplit('/').next().unwrap_or(weight.remote).to_string(),
+        index,
+        count,
+        last: std::sync::Mutex::new(None),
+    };
+    let mut buffer = vec![0u8; 1 << 16];
+    let mut received = have;
+    let started = std::time::Instant::now();
+    let mut logged = started;
+    relay.send(received, size, true);
+    loop {
+        // A read that waits longer than `STALL` is an error here: what the
+        // fragment holds so far stays, for the next attempt to resume.
+        let n = std::io::Read::read(&mut body, &mut buffer)
+            .with_context(|| format!("nothing received for {}s, or the connection broke", STALL.as_secs()))?;
+        if n == 0 {
+            break;
+        }
+        std::io::Write::write_all(&mut out, &buffer[..n])
+            .with_context(|| format!("cannot write {}", part.display()))?;
+        received += n as u64;
+        relay.send(received, size, false);
+        if logged.elapsed() >= LOG_EVERY {
+            logged = std::time::Instant::now();
+            let mb_s = (received - have) as f64 / started.elapsed().as_secs_f64() / 1e6;
+            tracing::info!(
+                received,
+                size,
+                mb_s = format!("{mb_s:.1}"),
+                "{} downloading",
+                weight.remote
+            );
+        }
+    }
+    std::io::Write::flush(&mut out)?;
+    drop(out);
+    if size > 0 && received != size {
+        anyhow::bail!("{received} bytes received of {size}");
+    }
+    let downloaded = part;
 
     if let Some(parent) = weight.local.parent() {
         std::fs::create_dir_all(parent)
@@ -258,7 +430,7 @@ fn fetch(client: &hf_hub::HFClientSync, weight: &Weight, index: usize, count: us
     })?;
     // The staging tree is left behind empty; removing it is best-effort, and a
     // failure here is not worth failing a download that succeeded.
-    tidy(&staging);
+    tidy(&weight.staging()?);
     Ok(())
 }
 
@@ -358,11 +530,6 @@ pub fn client_with_cache(cache: &Path) -> Result<hf_hub::HFClientSync> {
     builder
         .build_sync()
         .map_err(|e| anyhow::anyhow!("client Hugging Face indisponible : {e}"))
-}
-
-/// The client the ear uses, with a cache beside the models.
-fn client() -> Result<hf_hub::HFClientSync> {
-    client_with_cache(&crate::models_root().join(".hub"))
 }
 
 /// The token, if the user has one.
@@ -540,35 +707,47 @@ mod tests {
         assert_eq!(wanted[0].remote, "absent.onnx");
     }
 
-    /// The whole mechanism against the real Hub, for 8 MB.
+    /// The whole mechanism against the real Hub, for 8 MB, twice.
     ///
     /// `#[ignore]` because it goes to the network, and Smart Turn rather than
-    /// Parakeet because 8.3 MB proves exactly the same four things as 2.4 GB:
-    /// the client builds, `local_dir` puts the file where we asked, the rename
-    /// lands it at its final name, and the staging folder is gone afterwards.
+    /// Parakeet because 8.3 MB proves the same things as 2.4 GB: the `resolve`
+    /// URL and its redirect to the CDN, the rename to the final name, the
+    /// staging folder gone afterwards — and, the second time, a fragment
+    /// resumed with `Range` into the very same bytes.
     /// Run with `cargo test -p aria-voice --lib models -- --ignored`.
     #[test]
-    #[ignore = "télécharge 8,3 Mo depuis le Hub"]
-    fn a_real_download_lands_where_the_loader_looks() {
+    #[ignore = "downloads 8.3 MB from the Hub, twice"]
+    fn a_real_download_lands_where_the_loader_looks_and_resumes() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let weight = Weight {
+        let weight = |dir: &Path| Weight {
             repo: "pipecat-ai/smart-turn-v3",
             remote: "smart-turn-v3.2-cpu.onnx",
-            local: dir.path().join("smart-turn-v3.2-cpu.onnx"),
+            local: dir.join("smart-turn-v3.2-cpu.onnx"),
         };
-        assert!(!weight.present());
+        let whole = weight(&dir.path().join("whole"));
+        assert!(!whole.present());
 
-        let client = client_with_cache(&dir.path().join(".hub")).expect("client");
-        fetch(&client, &weight, 1, 1).expect("le fichier descend");
+        fetch(&agent(), &whole, 1, 1).expect("the file comes down");
 
-        assert!(weight.present());
-        let size = std::fs::metadata(&weight.local).expect("metadata").len();
-        println!("{} octets", size);
-        assert!(size > 8_000_000, "{size} octets : fichier tronqué ?");
-        assert!(
-            !dir.path().join(STAGING).exists(),
-            "le dossier de transit est resté"
-        );
+        assert!(whole.present());
+        let bytes = std::fs::read(&whole.local).expect("read");
+        println!("{} bytes", bytes.len());
+        assert!(bytes.len() > 8_000_000, "{} bytes: truncated?", bytes.len());
+        assert!(!whole.staging().unwrap().exists(), "the staging folder stayed");
+
+        // A download cut at a third, then resumed.
+        let resumed = weight(&dir.path().join("resumed"));
+        let part = fragment(&resumed).unwrap();
+        std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+        std::fs::write(&part, &bytes[..bytes.len() / 3]).unwrap();
+        fetch(&agent(), &resumed, 1, 1).expect("the fragment is resumed");
+        assert!(std::fs::read(&resumed.local).unwrap() == bytes, "the resumed file differs");
+    }
+
+    #[test]
+    fn the_total_size_is_read_from_content_range() {
+        assert_eq!(range_total("bytes 100-199/4590807392"), Some(4_590_807_392));
+        assert_eq!(range_total("bytes 0-0/*"), None);
     }
 
     /// An empty staging tree is removed; one that still holds a fragment is
