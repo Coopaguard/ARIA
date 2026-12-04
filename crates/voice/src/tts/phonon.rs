@@ -434,6 +434,9 @@ pub struct PhononVoice {
     label: Mutex<String>,
 }
 
+/// What the card must say before it is kept: one word, a few milliseconds.
+const PROBE: &str = "Oui.";
+
 impl PhononVoice {
     /// Load the model, and the voice with it.
     ///
@@ -462,22 +465,36 @@ impl PhononVoice {
             .build()
             .map_err(|e| anyhow!("the Phonon model does not load: {e}"))
         };
+        let (path, voice) = voice_file(&client, chosen, &setup.voice)?;
+        let ready = |device: DeviceKind| -> Result<Synth> {
+            let mut synth = build(device)?;
+            register(&mut synth, &path, &voice)?;
+            Ok(synth)
+        };
         // On the card through Vulkan when the GPU switch is on (2026-12-01),
         // which any maker's driver provides. Measured on an RTX 5070: the
         // first sound in 19 ms instead of 74, and 19 times real time instead
         // of 3, for the same audio. A machine without Vulkan, or a card that
         // refuses, speaks from the processor as before: slower beats mute.
-        let mut synth = if crate::asr::gpu() {
-            build(DeviceKind::Vulkan).or_else(|e| {
-                tracing::warn!("Vulkan refuses Phonon, the voice stays on the processor: {e:#}");
-                build(DeviceKind::Cpu)
-            })?
+        //
+        // The card can refuse at any of three steps, and a log of 2026-12-04
+        // (RTX 4070 Ti, `ERROR_OUT_OF_DEVICE_MEMORY`) showed all three: the
+        // model, the voice, the first sentence. Falling back on the first
+        // only left a voice that loaded and then said nothing. So the card is
+        // tried on a word before it is kept.
+        let synth = if crate::asr::gpu() {
+            ready(DeviceKind::Vulkan)
+                .and_then(|synth| {
+                    synth.say(PROBE).map_err(|e| anyhow!("synthesis failed: {e}"))?;
+                    Ok(synth)
+                })
+                .or_else(|e| {
+                    tracing::warn!("Vulkan refuses Phonon, the voice stays on the processor: {e:#}");
+                    ready(DeviceKind::Cpu)
+                })?
         } else {
-            build(DeviceKind::Cpu)?
+            ready(DeviceKind::Cpu)?
         };
-
-        let (path, voice) = voice_file(&client, chosen, &setup.voice)?;
-        register(&mut synth, &path, &voice)?;
         tracing::info!(
             repo = chosen.repo,
             %voice,

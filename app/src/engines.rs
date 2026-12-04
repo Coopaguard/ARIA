@@ -299,6 +299,41 @@ pub struct PostEngines {
     /// `standard` or `expert` on its own, and the user is entitled to see what
     /// those three words will actually run before one of them runs.
     pub tiers: Vec<ResolvedTier>,
+    /// The CLIs of `choices` this computer cannot launch, by id.
+    ///
+    /// Shown greyed out rather than hidden, so the user learns they exist.
+    /// Added on 2026-12-04: a machine with Codex alone was switched to the
+    /// CLI mode, which picked the first entry — Claude Code, absent — and
+    /// answered "cannot start claude". Empty until [`not_installed`] fills it.
+    pub missing: Vec<String>,
+}
+
+/// The CLIs this computer cannot launch, by id.
+///
+/// Each is asked as it would be started: `command` is the post's own, which
+/// only Claude Code still reads. Asked side by side, since each answer is a
+/// program run with `--version`.
+pub async fn not_installed(command: &str) -> Vec<String> {
+    let claude = ClaudeCode::new().with_command(claude_command(command));
+    let agy = Antigravity::new().with_command(agy_command(""));
+    let codex = Codex::new().with_command(codex_command(""));
+    let vibe = Vibe::new().with_command(vibe_command(""));
+    let (claude, agy, codex, vibe) = tokio::join!(
+        claude.availability(),
+        agy.availability(),
+        codex.availability(),
+        vibe.availability(),
+    );
+    [
+        (aria_core::providers::claude_code::ID, claude),
+        (antigravity::ID, agy),
+        (codex::ID, codex),
+        (vibe::ID, vibe),
+    ]
+    .into_iter()
+    .filter(|(_, availability)| !availability.can_launch())
+    .map(|(id, _)| id.to_string())
+    .collect()
 }
 
 /// One tier, and the model it lands on.
@@ -357,6 +392,7 @@ fn post_engines(post: Post, id: &str, command: &str) -> PostEngines {
         choices: engine::choices(post),
         models,
         tiers,
+        missing: Vec::new(),
     }
 }
 

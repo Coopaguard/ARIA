@@ -386,7 +386,14 @@ pub async fn engines(
 ) -> Result<crate::engines::Engines, String> {
     let settings = config.lock().unwrap().clone();
     crate::engines::detect_models(&settings, ipc.core.home().subagents_dir, true).await;
-    Ok(crate::engines::listing(&settings))
+    let mut listing = crate::engines::listing(&settings);
+    let (voice, delegation) = tokio::join!(
+        crate::engines::not_installed(&settings.agent.command),
+        crate::engines::not_installed(&settings.delegation.command),
+    );
+    listing.voice.missing = voice;
+    listing.delegation.missing = delegation;
+    Ok(listing)
 }
 
 /// Delegate a task to the engine.
