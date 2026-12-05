@@ -299,6 +299,8 @@ const status = computed(() => {
   // cause.
   if (!store.connected) return store.notice ?? tr({ fr: "core injoignable", en: "core unreachable" });
   if (store.notice) return store.notice;
+  // Not "say her name": she would not answer until the model is here.
+  if (store.download) return tr({ fr: "pas encore prête", en: "not ready yet" });
   if (store.mode === "off") return tr({ fr: "canal vocal fermé", en: "voice channel closed" });
   if (store.mode === "hybrid") return tr({ fr: "dis son nom pour parler", en: "say her name to talk" });
   return MODE_LABEL[store.mode];
@@ -468,14 +470,12 @@ async function send(text: string) {
         :load-done="store.loading.done"
         :load-total="store.loading.total"
         :load-what="loadWhat"
+        :download-share="download?.share"
         :speaking="store.voice === 'speaking'"
         @toggle="toggleAudio"
       />
       <div class="status">{{ status }}</div>
-      <div v-if="download" class="download" role="status">
-        <div class="bar"><i :style="{ width: `${download.share * 100}%` }" /></div>
-        <span>{{ download.line }}</span>
-      </div>
+      <p v-if="download" class="download">{{ download.line }}</p>
       <p v-for="fault in faults" :key="fault.part" class="fault">
         {{ fault.text }}
         <button
@@ -588,19 +588,6 @@ async function send(text: string) {
   font-size: 13px;
   line-height: 1.45;
   color: var(--dim);
-}
-.download .bar {
-  height: 4px;
-  margin-bottom: 6px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-}
-.download .bar i {
-  display: block;
-  height: 100%;
-  background: var(--ring);
-  transition: width 0.3s;
 }
 
 .fault button:disabled {
