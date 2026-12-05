@@ -38,6 +38,7 @@ import {
 } from "./lib/bridge";
 import { LOAD_LABEL, MODE_LABEL, type Profile } from "./lib/contract";
 import { tr } from "./lib/i18n";
+import { describeDownload } from "./lib/download";
 import { applySecretAsks, exchange, liveSessions, markAsked, store } from "./lib/store";
 
 const leftOpen = ref(false);
@@ -298,6 +299,8 @@ const status = computed(() => {
   // cause.
   if (!store.connected) return store.notice ?? tr({ fr: "core injoignable", en: "core unreachable" });
   if (store.notice) return store.notice;
+  // Not "say her name": she would not answer until the model is here.
+  if (store.download) return tr({ fr: "pas encore prête", en: "not ready yet" });
   if (store.mode === "off") return tr({ fr: "canal vocal fermé", en: "voice channel closed" });
   if (store.mode === "hybrid") return tr({ fr: "dis son nom pour parler", en: "say her name to talk" });
   return MODE_LABEL[store.mode];
@@ -310,6 +313,23 @@ const status = computed(() => {
  * Its own line rather than the status: the status is a short word in capitals,
  * and these are sentences that say what to do. Nothing truncates them.
  */
+/**
+ * A model coming down, under the orb: the ring alone says "loading" for the
+ * whole of a 4.6 GB download, and a sentence spoken meanwhile is lost. Until
+ * the agent is loaded, the line says so.
+ */
+const download = computed(() => {
+  const d = describeDownload(store.download);
+  if (!d) return null;
+  const waiting = store.loading.pending.includes("agent");
+  return {
+    ...d,
+    line: waiting
+      ? `${d.line}. ${tr({ fr: "ARIA répondra une fois le modèle chargé.", en: "ARIA will answer once the model is loaded." })}`
+      : d.line,
+  };
+});
+
 const faults = computed(() =>
   (["hearing", "agent", "main", "delegation"] as const).flatMap((part) => {
     const text = store.faults[part];
@@ -450,10 +470,12 @@ async function send(text: string) {
         :load-done="store.loading.done"
         :load-total="store.loading.total"
         :load-what="loadWhat"
+        :download-share="download?.share"
         :speaking="store.voice === 'speaking'"
         @toggle="toggleAudio"
       />
       <div class="status">{{ status }}</div>
+      <p v-if="download" class="download">{{ download.line }}</p>
       <p v-for="fault in faults" :key="fault.part" class="fault">
         {{ fault.text }}
         <button
@@ -557,6 +579,15 @@ async function send(text: string) {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.download {
+  margin: 10px 16px 0;
+  width: min(34rem, calc(100% - 32px));
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--dim);
 }
 
 .fault button:disabled {

@@ -383,8 +383,10 @@ fn fetch(agent: &ureq::Agent, weight: &Weight, index: usize, count: usize) -> Re
     };
     let mut buffer = vec![0u8; 1 << 16];
     let mut received = have;
-    let started = std::time::Instant::now();
-    let mut logged = started;
+    // The speed logged is over the last `LOG_EVERY`, not since the start: an
+    // average since the start hid a download that had slowed to a trickle.
+    let mut logged = std::time::Instant::now();
+    let mut logged_at = have;
     relay.send(received, size, true);
     loop {
         // A read that waits longer than `STALL` is an error here: what the
@@ -399,8 +401,9 @@ fn fetch(agent: &ureq::Agent, weight: &Weight, index: usize, count: usize) -> Re
         received += n as u64;
         relay.send(received, size, false);
         if logged.elapsed() >= LOG_EVERY {
+            let mb_s = (received - logged_at) as f64 / logged.elapsed().as_secs_f64() / 1e6;
             logged = std::time::Instant::now();
-            let mb_s = (received - have) as f64 / started.elapsed().as_secs_f64() / 1e6;
+            logged_at = received;
             tracing::info!(
                 received,
                 size,

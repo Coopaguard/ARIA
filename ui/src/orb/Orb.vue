@@ -17,7 +17,7 @@
  *  - **No `backdrop-filter` here.** The canvas is a square box; a blur would
  *    be clipped to it and draw a blurred square.
  */
-import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 
 import { ARIAOrb } from "./orb.js";
 import type { OrbHandle } from "./orb.js";
@@ -63,6 +63,14 @@ const props = defineProps<{
    * `contract.ts`, and this component holds no French.
    */
   loadWhat?: string;
+  /**
+   * A model coming down, 0 to 1; `undefined` when nothing downloads.
+   *
+   * A download has a real length, unlike a load: while there is one, the ring
+   * shows its share and the label says so. The local main agent is 4.6 GB, and
+   * a ring that eased to 96 % and waited there made ARIA look ready.
+   */
+  downloadShare?: number;
   /**
    * ARIA is talking. The orb turns amber for it and is aurora otherwise.
    *
@@ -152,6 +160,10 @@ watch(
 onBeforeUnmount(() => {
   if (ticking !== null) cancelAnimationFrame(ticking);
 });
+
+const downloading = computed(() => props.downloadShare !== undefined);
+/** What the ring shows: the download's share while there is one. */
+const ringShare = computed(() => props.downloadShare ?? progress.value);
 
 onMounted(() => {
   if (!canvas.value) return;
@@ -251,11 +263,15 @@ watch(
          edge draws the canvas rectangle — so anything that wants an edge
          belongs outside it, in CSS. -->
     <div
-      v-if="loading"
+      v-if="loading || downloading"
       class="loadring"
       role="progressbar"
-      :aria-label="tr({ fr: 'Chargement des modèles audio', en: 'Loading the audio models' })"
-      :aria-valuenow="Math.round(progress * 100)"
+      :aria-label="
+        downloading
+          ? tr({ fr: 'Téléchargement du modèle', en: 'Downloading the model' })
+          : tr({ fr: 'Chargement des modèles audio', en: 'Loading the audio models' })
+      "
+      :aria-valuenow="Math.round(ringShare * 100)"
       aria-valuemin="0"
       aria-valuemax="100"
     >
@@ -269,14 +285,18 @@ watch(
           cx="50"
           cy="50"
           r="47"
-          :stroke-dasharray="`${progress * CIRCUMFERENCE} ${CIRCUMFERENCE}`"
+          :stroke-dasharray="`${ringShare * CIRCUMFERENCE} ${CIRCUMFERENCE}`"
         />
       </svg>
     </div>
     <!-- The label says *what* is still being read, not only how far along.
          The shape of the ring cannot say how long is left — a download has no
          length to show — so the words carry what the arc cannot. -->
-    <div v-if="loading" class="loadlabel" role="status">
+    <div v-if="downloading" class="loadlabel" role="status">
+      {{ tr({ fr: "téléchargement du modèle en cours", en: "downloading the model" }) }} ·
+      {{ Math.floor(ringShare * 100) }}&nbsp;%
+    </div>
+    <div v-else-if="loading" class="loadlabel" role="status">
       {{ tr({ fr: "chargement", en: "loading" }) }} ·
       {{ loadWhat ?? tr({ fr: "des modèles", en: "models" }) }} ·
       {{ Math.round(progress * 100) }}&nbsp;%
