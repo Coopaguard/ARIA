@@ -41,7 +41,7 @@ pub const SPOKEN_MARKER: &str = "À DIRE :";
 ///
 /// Short on purpose: it is prepended to every delegation, so every word is
 /// paid for on every task.
-pub fn delegated_prompt(call: &DelegateTask) -> String {
+pub fn delegated_prompt(call: &DelegateTask, files: &[crate::attachments::Joined]) -> String {
     let mut prompt = String::new();
     if let Some(context) = &call.context
         && !context.is_empty()
@@ -51,6 +51,9 @@ pub fn delegated_prompt(call: &DelegateTask) -> String {
         prompt.push_str("\n\n");
     }
     prompt.push_str(&call.task);
+    // After the task and before the finish line: a path read before knowing
+    // what to do with it is noise, and the finish line has to stay last.
+    prompt.push_str(&files_line(files));
     // A target, not a limit (2026-11-27): the user asked for none. Three films
     // and their times fit well under it; a project's questions do not, and
     // `DEFAULT_SUBAGENTS` says what to do then.
@@ -60,6 +63,29 @@ pub fn delegated_prompt(call: &DelegateTask) -> String {
     // and an accented capital is what no coding agent writes by accident.
     prompt.push_str(&finish_line(crate::lang::current()));
     prompt
+}
+
+/// The files the user joined, named to the session that must work on them.
+///
+/// Empty when there are none, so an ordinary task pays nothing for this.
+///
+/// Carried by the core and not asked of the main agent (2026-12-09): the post
+/// receives a document *in its message* — pasted, or as an image block — and a
+/// session receives a prompt, so a file handed over out loud reached a session
+/// that could not open it. A field on `delegate_task` would have been one more
+/// thing to forget, under a catalogue byte budget.
+pub fn files_line(files: &[crate::attachments::Joined]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    let mut line = String::from(
+        "\n\nFiles the user joined to this request, on this machine. Open them before \
+         anything else:",
+    );
+    for file in files {
+        line.push_str(&format!("\n- {} ({}) — {}", file.name, file.weight, file.path.display()));
+    }
+    line
 }
 
 /// The instruction a delegated task ends with, for the language ARIA speaks.
@@ -472,11 +498,31 @@ mod tests {
             project: None,
             follows: None,
         };
-        let prompt = delegated_prompt(&call);
+        let prompt = delegated_prompt(&call, &[]);
         assert!(prompt.contains("chercher la météo"));
         assert!(prompt.contains("l'utilisateur part tôt"));
         assert!(prompt.contains(SPOKEN_MARKER));
         assert!(prompt.contains("no Markdown"));
+        // A task with no file joined says nothing about files.
+        assert!(!prompt.contains("Files the user joined"), "{prompt}");
+    }
+
+    /// A document the user handed over reaches the session by path, before the
+    /// line it has to finish on.
+    #[test]
+    fn a_joined_file_travels_with_the_task() {
+        let call: DelegateTask =
+            serde_json::from_value(serde_json::json!({ "task": "résume ce devis" })).unwrap();
+        let joined = crate::attachments::Joined {
+            name: "devis.pdf".into(),
+            path: std::path::PathBuf::from("C:/dossiers/devis.pdf"),
+            weight: "240 Ko".into(),
+        };
+        let prompt = delegated_prompt(&call, std::slice::from_ref(&joined));
+        assert!(prompt.contains("devis.pdf (240 Ko) — C:/dossiers/devis.pdf"), "{prompt}");
+        let file_at = prompt.find("devis.pdf (240 Ko)").unwrap();
+        assert!(file_at > prompt.find("résume ce devis").unwrap(), "after the task");
+        assert!(file_at < prompt.find(SPOKEN_MARKER).unwrap(), "before the finish line");
     }
 
     use super::super::journal::Journal;

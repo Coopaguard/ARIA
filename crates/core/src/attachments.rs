@@ -13,6 +13,19 @@
 //! - an image or a PDF, as a block, for Claude Code;
 //! - anything else, or anything too big, as its **path**: the voice post
 //!   cannot open it, a delegated session can.
+//!
+//! And **a path is kept for every one of them**, because the post is a
+//! dispatcher: the work on a document it was handed is done by a session, which
+//! has no part in this message at all. So the last lot that left with a turn
+//! stays in the [`Tray`] ([`Core::joined_files`]) and
+//! [`crate::agent::delegation::files_line`] puts their paths in every
+//! delegation made after it — until another turn carries files of its own,
+//! which is what « the document I sent you » means. Asked for on 2026-12-09,
+//! after sessions were given documents they could not open.
+//!
+//! Carried by the core rather than asked of the post: a field on
+//! `delegate_task` is a field a 4B-class model forgets, and the tool catalogue
+//! is under a byte budget.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -145,11 +158,19 @@ impl Attachment {
     }
 
     /// A PNG held in memory: the screen.
+    ///
+    /// Written to [`captures_dir`] as well, so a session can open it like any
+    /// other joined file — the post sees the image, the session reading it is
+    /// another process with nothing but a disk. A failed write costs the path
+    /// and not the capture: the post still gets the picture.
     pub fn png(name: impl Into<String>, bytes: &[u8]) -> Self {
+        let id = uuid::Uuid::new_v4().to_string();
+        let name = name.into();
+        let path = write_capture(&id, &name, bytes);
         Self {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: name.into(),
-            path: None,
+            id,
+            name,
+            path,
             size: bytes.len() as u64,
             body: Body::Image {
                 mime: "image/png",
@@ -173,6 +194,53 @@ impl Attachment {
             name: self.name.clone(),
             kind: self.kind(),
             size: self.size,
+        }
+    }
+}
+
+/// Where a capture is left for a session to open.
+///
+/// The temporary folder, like the other files the core writes for a subprocess
+/// to read: a capture is derived, worthless an hour later, and `~/.aria` is
+/// what the user owns and opens.
+pub fn captures_dir() -> PathBuf {
+    std::env::temp_dir().join("aria-captures")
+}
+
+/// Write a capture beside the message it travels in. `None` if it cannot be.
+fn write_capture(id: &str, name: &str, bytes: &[u8]) -> Option<PathBuf> {
+    let dir = captures_dir();
+    // The id in the file name: two captures of the same screen in one
+    // conversation are two files, and a session told to open one gets that one.
+    let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned());
+    let path = dir.join(format!("{}-{id}.png", stem.as_deref().unwrap_or("capture")));
+    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, bytes)) {
+        tracing::warn!("the capture could not be written to {}: {e}", path.display());
+        return None;
+    }
+    sweep(&dir);
+    Some(path)
+}
+
+/// How long a capture stays on disk. A day is longer than any conversation
+/// that could still ask about it, and a picture of the user's screen is not
+/// something to leave lying around for a week.
+const CAPTURE_KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Drop the captures nobody can still be talking about.
+///
+/// Here rather than at startup: this is the only moment the folder is known to
+/// exist, and the cost is one directory listing per capture.
+fn sweep(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .and_then(|t| t.elapsed().map_err(std::io::Error::other))
+            .is_ok_and(|age| age > CAPTURE_KEEP);
+        if old {
+            let _ = std::fs::remove_file(entry.path());
         }
     }
 }
@@ -218,9 +286,12 @@ pub fn prose(attached: &[Attachment], media: Media) -> String {
                 out.push_str(&format!("Attachment « {} »: the document follows.", file.name));
             }
             _ => match &file.path {
+                // The path is said here too, for an engine that reads nothing
+                // else and for a post asked where the file is. A session is
+                // handed it by `delegation::files_line` without being asked.
                 Some(path) => out.push_str(&format!(
-                    "Attachment « {} » ({}), at {}: you cannot open it. \
-                     If it is needed, hand it to a session with this path.",
+                    "Attachment « {} » ({}), at {}: you cannot open it, \
+                     a session you delegate to can.",
                     file.name,
                     weight(file.size),
                     path.display()
@@ -270,10 +341,26 @@ fn weight(size: u64) -> String {
     }
 }
 
-/// The files waiting for the next turn.
+/// The files waiting for the next turn, and the last lot that left with one.
 #[derive(Default)]
 pub struct Tray {
     pending: Mutex<Vec<Attachment>>,
+    /// What the most recent turn carrying files carried, as
+    /// [`Core::joined_files`] hands it to a delegation. Replaced, never added
+    /// to: a new lot is what the user is talking about now.
+    latest: Mutex<Vec<Joined>>,
+}
+
+/// A joined file as a session receives it: a name, a weight, a path to open.
+///
+/// Not an [`Attachment`]: the content stays in the core, and what crosses to a
+/// session is where the file is. A file with no path never reaches here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Joined {
+    pub name: String,
+    pub path: PathBuf,
+    /// Already written for a reader: « 240 Ko ».
+    pub weight: String,
 }
 
 impl Core {
@@ -322,10 +409,49 @@ impl Core {
     pub(crate) fn take_attachments(&self) -> Vec<Attachment> {
         let taken = std::mem::take(&mut *self.attachments.pending.lock().unwrap());
         if !taken.is_empty() {
+            let joined: Vec<Joined> = taken
+                .iter()
+                .filter_map(|file| {
+                    Some(Joined {
+                        name: file.name.clone(),
+                        path: file.path.clone()?,
+                        weight: weight(file.size),
+                    })
+                })
+                .collect();
+            // Replaced even when nothing in the lot had a path: the files the
+            // delegation should name are the ones this turn brought, and a lot
+            // of none is better than the previous turn's, which is not what
+            // « the document I sent you » now points at.
+            *self.attachments.latest.lock().unwrap() = joined;
             self.publish_pending();
             self.publish_sent(&taken);
         }
         taken
+    }
+
+    /// The files the user last joined, for a session to open.
+    ///
+    /// Empty until a turn carries one. See the module header for why a
+    /// delegation reads this rather than being told.
+    pub fn joined_files(&self) -> Vec<Joined> {
+        self.attachments.latest.lock().unwrap().clone()
+    }
+
+    /// The folders a session must be granted to open those files.
+    ///
+    /// Folders and not files: `--add-dir` takes a directory, and the engines
+    /// that grant access grant it that way. Each one once.
+    pub fn joined_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for file in self.joined_files() {
+            if let Some(dir) = file.path.parent()
+                && !dirs.iter().any(|known| known == dir)
+            {
+                dirs.push(dir.to_path_buf());
+            }
+        }
+        dirs
     }
 
     /// Show files in the exchange, as sent.
@@ -369,7 +495,7 @@ mod tests {
         assert!(cli.contains("```\nbonjour\n```"), "{cli}");
         assert!(cli.contains("« photo.PNG »: the image follows"), "{cli}");
         assert!(cli.contains("rapport.docx"), "{cli}");
-        assert!(cli.contains("hand it to a session"), "{cli}");
+        assert!(cli.contains("a session you delegate to can"), "{cli}");
         assert_eq!(blocks(&all).len(), 2);
 
         // An engine that reads text only is given the image's path instead.
@@ -398,6 +524,48 @@ mod tests {
         assert_eq!(taken.len(), 1);
         assert!(core.pending_attachments().is_empty());
         assert!(core.take_attachments().is_empty());
+    }
+
+    /// What a session is handed: the last lot, by path, with its folder — and
+    /// a second lot replaces the first rather than piling onto it.
+    #[test]
+    fn the_last_lot_that_left_is_what_a_session_is_handed() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::new();
+        assert!(core.joined_files().is_empty(), "nothing has been joined");
+
+        core.attach_files(&[file(dir.path(), "devis.pdf", b"%PDF-1.7")]);
+        core.take_attachments();
+        let joined = core.joined_files();
+        assert_eq!(joined.len(), 1);
+        assert_eq!(joined[0].name, "devis.pdf");
+        assert_eq!(joined[0].path, dir.path().join("devis.pdf"));
+        assert_eq!(core.joined_dirs(), vec![dir.path().to_path_buf()]);
+
+        // A turn with no file at all leaves the lot where it is: « the document
+        // I sent you » still points at it.
+        core.take_attachments();
+        assert_eq!(core.joined_files().len(), 1);
+
+        // A turn with its own files replaces it.
+        core.attach_files(&[file(dir.path(), "notes.md", b"bonjour")]);
+        core.take_attachments();
+        let joined = core.joined_files();
+        assert_eq!(joined.len(), 1);
+        assert_eq!(joined[0].name, "notes.md");
+    }
+
+    /// The capture is the one attachment the user never picked from a disk, so
+    /// it is written to one: a session has no part in the post's message.
+    #[test]
+    fn a_capture_is_written_down_so_a_session_can_open_it() {
+        let capture = Attachment::png("capture.png", b"\x89PNG");
+        let path = capture.path.clone().expect("written to the captures folder");
+        assert!(path.starts_with(captures_dir()), "{}", path.display());
+        assert_eq!(std::fs::read(&path).unwrap(), b"\x89PNG");
+        // And the picture still travels in the message.
+        assert_eq!(capture.kind(), Kind::Image);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

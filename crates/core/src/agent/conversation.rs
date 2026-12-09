@@ -27,6 +27,7 @@
 //! told are two different streams, and they are allowed to move at different
 //! speeds.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -437,7 +438,11 @@ impl Conversation {
         call: DelegateTask,
     ) -> anyhow::Result<String> {
         let id = format!("t{}", self.next_task.fetch_add(1, Ordering::Relaxed));
-        let prompt = delegation::delegated_prompt(&call);
+        // The files the user last joined. Read here, where a delegation starts,
+        // because the post has the document *in its message* and the session
+        // has only this prompt — see `crate::attachments`.
+        let files = self.core.joined_files();
+        let prompt = delegation::delegated_prompt(&call, &files);
 
         // A follow-up goes to the session that already holds the subject —
         // live, or resumed from its id. Only when that cannot be done does it
@@ -492,8 +497,13 @@ impl Conversation {
         // are already up: about seven seconds saved (2026-11-29). Only one
         // launched exactly as this one would be — see `ReadyKey`.
         let profile = self.core.default_profile();
+        // A task carrying files is not one of those: the ready session was
+        // launched before the files existed, and `--add-dir` is a launch flag.
+        // Seven seconds against a session that cannot open the document it was
+        // handed is not a trade worth making.
         let ordinary = tier == crate::providers::ModelTier::Standard
-            && call.project.as_deref().is_none_or(|p| p.trim().is_empty());
+            && call.project.as_deref().is_none_or(|p| p.trim().is_empty())
+            && files.is_empty();
         let key = ReadyKey { engine: provider.id(), model: model.clone(), profile };
         let taken = if ordinary {
             self.supervisor.take_ready(&self.core, &key, call.task.clone(), &prompt).await
@@ -504,7 +514,12 @@ impl Conversation {
             Some(session) => session,
             None => {
                 self.supervisor
-                    .launch(&self.core, provider, call.task.clone(), session_spec(&self.core, prompt, profile, model))
+                    .launch(
+                        &self.core,
+                        provider,
+                        call.task.clone(),
+                        session_spec(&self.core, prompt, profile, model, self.core.joined_dirs()),
+                    )
                     .await?
             }
         };
@@ -811,10 +826,17 @@ impl crate::agent::journal::Sink for ToHistory {
 
 /// How a delegated session is launched: the same for one launched cold and one
 /// kept ready, or the ready one would not be the session the task asked for.
-fn session_spec(core: &Core, prompt: String, profile: Profile, model: Option<String>) -> LaunchSpec {
+fn session_spec(
+    core: &Core,
+    prompt: String,
+    profile: Profile,
+    model: Option<String>,
+    readable: Vec<PathBuf>,
+) -> LaunchSpec {
     LaunchSpec {
         prompt,
         profile,
+        readable,
         // Decision 108: `~/.aria/subagents` unless something says otherwise.
         // `None` was not "nowhere" — it was "wherever the application was
         // launched from", which in development is this repository, and which
@@ -853,7 +875,10 @@ pub fn keep_one_ready(core: &Arc<Core>) {
             .map(|m| m.id.clone());
         let profile = core.default_profile();
         let key = ReadyKey { engine: provider.id(), model: model.clone(), profile };
-        let spec = session_spec(&core, String::new(), profile, model);
+        // No folder granted: a session launched with nothing cannot know which
+        // file the next task will be about, and a task that carries one is
+        // launched fresh rather than taken from here — see `Conversation::delegate`.
+        let spec = session_spec(&core, String::new(), profile, model, Vec::new());
         core.supervisor().prepare(&core, provider.as_ref(), key, spec).await;
     });
 }
@@ -1009,12 +1034,16 @@ mod tests {
         let core = Core::new();
         let (conversation, mut channels) = Conversation::new(Arc::clone(&core));
         let image = Attachment::png("capture.png", b"\x89PNG");
+        let on_disk = image.path.clone().expect("a capture is written down");
         conversation.heard_with("tu vois ?", vec![image]);
 
         let told = channels.to_agent.recv().await.unwrap();
         assert_eq!(told.attached().len(), 1);
         assert!(told.for_agent_as(Media::Blocks).contains("« capture.png »: the image follows"));
-        assert!(told.for_agent().contains("does not receive images"));
+        // An engine that takes no blocks is given the file instead, which it
+        // can hand to a session: the capture is on disk since 2026-12-09.
+        assert!(told.for_agent().contains(&on_disk.display().to_string()));
+        let _ = std::fs::remove_file(on_disk);
 
         let journal = conversation.journal.lock().unwrap();
         let said = format!("{:?}", journal.entries());
