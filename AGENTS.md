@@ -103,7 +103,11 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   `capture_screen` **asks the user itself, every time**, so no profile or engine skips the question and the relay
   raises no card for it. The capture is shown as a joined file.
 - Joined files wait in the core and leave with the next turn, typed or spoken. Text is pasted, images and PDFs go as
-  blocks to Claude Code, anything else goes as its path, for a session to open.
+  blocks to Claude Code, anything else goes as its path, for a session to open. **Every one of them keeps a path**,
+  the screen capture included, and the last lot that left travels into every delegation after it, with its folder
+  granted (`--add-dir`): the post holds the document, the session doing the work holds only a prompt. Carried by the
+  core, never asked of the post. A task with a file is not given the ready session, which was launched before the
+  file existed.
 - Budgets, held by tests: tool catalogue 3150 bytes sent per turn, the screen tool 170, system prompt 1750.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.

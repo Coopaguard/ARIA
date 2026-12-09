@@ -129,6 +129,15 @@ pub fn arguments(spec: &LaunchSpec) -> Vec<String> {
         args.push("--add-dir".into());
         args.push(dir.display().to_string());
     }
+    // The folders of the files the user joined, each granted the same way. One
+    // flag each: `docs/cli/claude-code-cli.md` §5 takes one path per `--add-dir`.
+    for dir in &spec.readable {
+        if spec.cwd.as_deref() == Some(dir.as_path()) {
+            continue;
+        }
+        args.push("--add-dir".into());
+        args.push(dir.display().to_string());
+    }
 
     // Hard ceilings, applied by the CLI. Flags, not code — and the reason
     // decision 8 can afford never to kill a quiet session.
@@ -486,6 +495,32 @@ mod tests {
     fn the_voice_post_on_the_other_hand_is_restricted() {
         let args = crate::agent::session::arguments(&crate::agent::session::Config::default());
         assert!(args.contains(&"--strict-mcp-config".to_string()));
+    }
+
+    /// A file the user joined lives in their own folders, and the session runs
+    /// in `~/.aria/subagents`: without the grant, reading a document handed
+    /// over out loud raises a permission card for nothing.
+    #[test]
+    fn the_folders_of_the_joined_files_are_granted_too() {
+        let mut s = spec(Profile::Normal);
+        s.cwd = Some(std::path::PathBuf::from("/home/.aria/subagents"));
+        s.readable = vec![
+            std::path::PathBuf::from("/home/dossiers"),
+            // The working directory again: granted once, not twice.
+            std::path::PathBuf::from("/home/.aria/subagents"),
+        ];
+        let args = arguments(&s);
+        let granted: Vec<&String> = args
+            .windows(2)
+            .filter(|pair| pair[0] == "--add-dir")
+            .map(|pair| &pair[1])
+            .collect();
+        assert_eq!(granted, ["/home/.aria/subagents", "/home/dossiers"], "{args:?}");
+
+        // Nothing joined, nothing granted but the working directory.
+        s.readable.clear();
+        let args = arguments(&s);
+        assert_eq!(args.iter().filter(|a| *a == "--add-dir").count(), 1, "{args:?}");
     }
 
     /// Decision 106: the file is pushed only when there is one, and as a path.

@@ -125,6 +125,18 @@ pub struct LaunchSpec {
     pub profile: Profile,
     /// Working directory. The provider grants file access to it.
     pub cwd: Option<PathBuf>,
+    /// Folders to grant on top of [`Self::cwd`], for files that live elsewhere.
+    ///
+    /// The folders of the documents the user joined to the conversation
+    /// (2026-12-09): a session runs in `~/.aria/subagents` and the file is in
+    /// the user's own folders, so without the grant reading a document handed
+    /// over out loud raises a permission card for something the user just gave
+    /// themselves. An engine that cannot grant a folder ignores this and
+    /// degrades to that card rather than to a refusal.
+    ///
+    /// Never granted to the session kept ready: it is launched before any file
+    /// exists, which is why a task carrying one is launched fresh.
+    pub readable: Vec<PathBuf>,
     /// A native session id to resume.
     ///
     /// Epic 05: never deduce resumability from a date. Try the resume and
