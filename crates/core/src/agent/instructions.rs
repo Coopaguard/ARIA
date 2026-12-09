@@ -58,7 +58,9 @@ pub const SUBAGENTS_DIR: &str = "subagents";
 /// Four paths and one question each: **what is an agent told**, and **where
 /// does it run**. They are one struct because they are one folder and one
 /// resolution — `app/` reads `~` once, decision 94's rule being that the core
-/// receives paths and never discovers them.
+/// receives paths and never discovers them. [`Self::deliveries`] is outside
+/// `~/.aria` and rides along for that same rule: it is another path only
+/// `app/` can resolve.
 ///
 /// `None` anywhere is not a failure: it is the state before `app/` has looked,
 /// and the state after a home directory that could not be written to. It costs
@@ -88,6 +90,19 @@ pub struct Home {
     pub subagents_dir: Option<PathBuf>,
     /// `~/.aria/subagents/AGENTS.md` — appended to every delegated session's.
     pub subagents: Option<PathBuf>,
+    /// The user's downloads folder — where what ARIA makes **for them** goes.
+    ///
+    /// Asked for on 2026-12-09, and it is not [`Self::subagents_dir`]: a
+    /// session writes where it runs, and where it runs is a folder the user
+    /// never opens, so a document they asked for out loud was delivered into
+    /// `~/.aria/subagents`. Downloads is the one folder on a Windows machine
+    /// that already means « something arrived for you ».
+    ///
+    /// The floor, again, and not the rule: a folder named in the task wins,
+    /// which is how « put it next to the invoices » works without a setting.
+    /// Only finished things go here — working files stay in the session's own
+    /// directory, or Downloads becomes the scratch folder.
+    pub deliveries: Option<PathBuf>,
 }
 
 /// What `~/.aria/AGENTS.md` is created with when it is not there.

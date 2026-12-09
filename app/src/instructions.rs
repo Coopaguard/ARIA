@@ -61,12 +61,19 @@ pub fn attach(app: &AppHandle, core: &Core) {
         // than the path.
         dir: usable(&home),
         subagents_dir: usable(&subagents),
+        // Where what ARIA makes for the user goes. Resolved by Tauri like the
+        // rest, and **not created when it is missing**: a Downloads folder that
+        // is not there is a machine whose user moved or removed it, and making
+        // one back is not ours to do. `None` then, and a task delivers where it
+        // runs, as it did before this existed.
+        deliveries: app.path().download_dir().ok().filter(|dir| dir.is_dir()),
     };
     tracing::info!(
         post = ?found.main,
         tasks = ?found.subagents,
         folder = ?found.dir,
         tasks_folder = ?found.subagents_dir,
+        deliveries = ?found.deliveries,
         "instructions and folders attached"
     );
     core.set_home(found);

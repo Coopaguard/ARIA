@@ -442,7 +442,10 @@ impl Conversation {
         // because the post has the document *in its message* and the session
         // has only this prompt — see `crate::attachments`.
         let files = self.core.joined_files();
-        let prompt = delegation::delegated_prompt(&call, &files);
+        // And where what the session makes for the user goes: a folder they
+        // open, rather than the one the session happens to run in.
+        let deliveries = self.core.home().deliveries;
+        let prompt = delegation::delegated_prompt(&call, &files, deliveries.as_deref());
 
         // A follow-up goes to the session that already holds the subject —
         // live, or resumed from its id. Only when that cannot be done does it
@@ -518,7 +521,7 @@ impl Conversation {
                         &self.core,
                         provider,
                         call.task.clone(),
-                        session_spec(&self.core, prompt, profile, model, self.core.joined_dirs()),
+                        session_spec(&self.core, prompt, profile, model, granted_dirs(&self.core)),
                     )
                     .await?
             }
@@ -824,6 +827,18 @@ impl crate::agent::journal::Sink for ToHistory {
     }
 }
 
+/// Every folder a session is granted beyond the one it runs in: the files the
+/// user joined, and where what it makes for them is delivered.
+fn granted_dirs(core: &Core) -> Vec<PathBuf> {
+    let mut dirs = core.joined_dirs();
+    if let Some(dir) = core.home().deliveries
+        && !dirs.contains(&dir)
+    {
+        dirs.push(dir);
+    }
+    dirs
+}
+
 /// How a delegated session is launched: the same for one launched cold and one
 /// kept ready, or the ready one would not be the session the task asked for.
 fn session_spec(
@@ -831,12 +846,12 @@ fn session_spec(
     prompt: String,
     profile: Profile,
     model: Option<String>,
-    readable: Vec<PathBuf>,
+    granted: Vec<PathBuf>,
 ) -> LaunchSpec {
     LaunchSpec {
         prompt,
         profile,
-        readable,
+        granted,
         // Decision 108: `~/.aria/subagents` unless something says otherwise.
         // `None` was not "nowhere" — it was "wherever the application was
         // launched from", which in development is this repository, and which
@@ -875,10 +890,13 @@ pub fn keep_one_ready(core: &Arc<Core>) {
             .map(|m| m.id.clone());
         let profile = core.default_profile();
         let key = ReadyKey { engine: provider.id(), model: model.clone(), profile };
-        // No folder granted: a session launched with nothing cannot know which
-        // file the next task will be about, and a task that carries one is
-        // launched fresh rather than taken from here — see `Conversation::delegate`.
-        let spec = session_spec(&core, String::new(), profile, model, Vec::new());
+        // The delivery folder, and only that: it is the same whatever the task
+        // turns out to be, so a session kept ready can be granted it in
+        // advance. The folders of joined files cannot — they are not known yet,
+        // which is why a task carrying one is launched fresh instead of taken
+        // from here. See `Conversation::delegate`.
+        let granted = core.home().deliveries.into_iter().collect();
+        let spec = session_spec(&core, String::new(), profile, model, granted);
         core.supervisor().prepare(&core, provider.as_ref(), key, spec).await;
     });
 }

@@ -41,7 +41,11 @@ pub const SPOKEN_MARKER: &str = "À DIRE :";
 ///
 /// Short on purpose: it is prepended to every delegation, so every word is
 /// paid for on every task.
-pub fn delegated_prompt(call: &DelegateTask, files: &[crate::attachments::Joined]) -> String {
+pub fn delegated_prompt(
+    call: &DelegateTask,
+    files: &[crate::attachments::Joined],
+    deliveries: Option<&std::path::Path>,
+) -> String {
     let mut prompt = String::new();
     if let Some(context) = &call.context
         && !context.is_empty()
@@ -54,6 +58,7 @@ pub fn delegated_prompt(call: &DelegateTask, files: &[crate::attachments::Joined
     // After the task and before the finish line: a path read before knowing
     // what to do with it is noise, and the finish line has to stay last.
     prompt.push_str(&files_line(files));
+    prompt.push_str(&delivery_line(deliveries));
     // A target, not a limit (2026-11-27): the user asked for none. Three films
     // and their times fit well under it; a project's questions do not, and
     // `DEFAULT_SUBAGENTS` says what to do then.
@@ -86,6 +91,33 @@ pub fn files_line(files: &[crate::attachments::Joined]) -> String {
         line.push_str(&format!("\n- {} ({}) — {}", file.name, file.weight, file.path.display()));
     }
     line
+}
+
+/// Where what the user is meant to open goes, and what stays behind.
+///
+/// Asked for on 2026-12-09: a session writes where it runs, and where it runs
+/// is `~/.aria/subagents`, which nobody opens. A document asked for by voice
+/// was therefore delivered somewhere the user would never look for it.
+///
+/// Three sentences and each earns its place. **Where**: the folder, named in
+/// full, since a session resolves no `~`. **Say where**: the user hears the
+/// answer and nothing else, so a file nobody names is a file nobody finds.
+/// **What does not go there**: without that line Downloads collects every
+/// intermediate file of every task. A folder named in the task wins, which is
+/// the whole of « put it with the invoices » and needs no setting.
+///
+/// Empty when `app/` could not resolve the folder: the session then delivers
+/// where it runs, as it did before this existed.
+pub fn delivery_line(deliveries: Option<&std::path::Path>) -> String {
+    let Some(dir) = deliveries else {
+        return String::new();
+    };
+    format!(
+        "\n\nWhat the user is meant to open or keep — a document, an export, an image — goes \
+         in {}, under a plain name, unless this task names another folder. Say in your \
+         answer where you put it. Working files stay where you are.",
+        dir.display()
+    )
 }
 
 /// The instruction a delegated task ends with, for the language ARIA speaks.
@@ -498,13 +530,38 @@ mod tests {
             project: None,
             follows: None,
         };
-        let prompt = delegated_prompt(&call, &[]);
+        let prompt = delegated_prompt(&call, &[], None);
         assert!(prompt.contains("chercher la météo"));
         assert!(prompt.contains("l'utilisateur part tôt"));
         assert!(prompt.contains(SPOKEN_MARKER));
         assert!(prompt.contains("no Markdown"));
-        // A task with no file joined says nothing about files.
+        // A task with no file joined says nothing about files, and a machine
+        // whose downloads folder was not found says nothing about delivering.
         assert!(!prompt.contains("Files the user joined"), "{prompt}");
+        assert!(!prompt.contains("goes in"), "{prompt}");
+    }
+
+    /// What ARIA makes for the user is delivered where the user looks.
+    ///
+    /// The three halves of the instruction, each there for its own reason —
+    /// see [`delivery_line`].
+    #[test]
+    fn what_is_made_for_the_user_is_delivered_to_a_folder_they_open() {
+        let call: DelegateTask =
+            serde_json::from_value(serde_json::json!({ "task": "écris-moi le compte rendu" }))
+                .unwrap();
+        let downloads = std::path::PathBuf::from("C:/Users/essai/Downloads");
+        let prompt = delegated_prompt(&call, &[], Some(&downloads));
+
+        assert!(prompt.contains("C:/Users/essai/Downloads"), "{prompt}");
+        assert!(prompt.contains("unless this task names another folder"), "{prompt}");
+        assert!(prompt.contains("Say in your answer where you put it"), "{prompt}");
+        // Downloads is for finished things, or it becomes the scratch folder.
+        assert!(prompt.contains("Working files stay where you are"), "{prompt}");
+        // Still before the line the answer has to end on.
+        let at = prompt.find("Downloads").unwrap();
+        assert!(at > prompt.find("compte rendu").unwrap(), "after the task");
+        assert!(at < prompt.find(SPOKEN_MARKER).unwrap(), "before the finish line");
     }
 
     /// A document the user handed over reaches the session by path, before the
@@ -518,7 +575,7 @@ mod tests {
             path: std::path::PathBuf::from("C:/dossiers/devis.pdf"),
             weight: "240 Ko".into(),
         };
-        let prompt = delegated_prompt(&call, std::slice::from_ref(&joined));
+        let prompt = delegated_prompt(&call, std::slice::from_ref(&joined), None);
         assert!(prompt.contains("devis.pdf (240 Ko) — C:/dossiers/devis.pdf"), "{prompt}");
         let file_at = prompt.find("devis.pdf (240 Ko)").unwrap();
         assert!(file_at > prompt.find("résume ce devis").unwrap(), "after the task");

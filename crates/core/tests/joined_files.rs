@@ -60,7 +60,7 @@ async fn a_file_joined_to_a_turn_reaches_the_session_by_path() {
     assert!(spec.prompt.contains("devis.pdf"), "{}", spec.prompt);
     // ...and its folder is granted, so opening it raises no card for a file the
     // user handed over themselves.
-    assert!(spec.readable.contains(&dir.path().to_path_buf()), "{:?}", spec.readable);
+    assert!(spec.granted.contains(&dir.path().to_path_buf()), "{:?}", spec.granted);
 }
 
 /// An ordinary task is still an ordinary task: nothing about files when none
@@ -75,5 +75,5 @@ async fn a_task_with_no_file_pays_nothing_for_this() {
     conversation.delegate(&provider, task(None)).await.expect("the session launches");
     let spec = seen.lock().unwrap().clone().expect("a spec was handed over");
     assert!(!spec.prompt.contains("Files the user joined"), "{}", spec.prompt);
-    assert!(spec.readable.is_empty(), "{:?}", spec.readable);
+    assert!(spec.granted.is_empty(), "{:?}", spec.granted);
 }
