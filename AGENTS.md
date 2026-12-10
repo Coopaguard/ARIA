@@ -75,6 +75,8 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   an update wait for ARIA to be gone: without it, "Failed to kill ARIA".
 - `~/.aria`: what the user owns and opens — `memories/`, `AGENTS.md` and `subagents/AGENTS.md` (instructions, not this
   file), `db/aria.db`, `logs/` (seven days). Resolved in `app/`, never in the core.
+- The user's **downloads folder**: what ARIA makes *for* them — a document, an export, an image. `Home::deliveries`,
+  resolved in `app/` like the rest and never created if it is gone. A session's own working files stay where it runs.
 
 ## Decisions not to reopen by accident
 
@@ -108,6 +110,10 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   granted (`--add-dir`): the post holds the document, the session doing the work holds only a prompt. Carried by the
   core, never asked of the post. A task with a file is not given the ready session, which was launched before the
   file existed.
+- **A session delivers to the downloads folder**, told in its own instruction and granted it by `--add-dir`; a folder
+  named in the task wins, and it says in its answer where it put the file. No `delegate_task` field: the catalogue
+  has 5 bytes left, and a folder chosen by a model wants the path guard that does not exist yet
+  (`docs/todos/security-guards.md`). The ready session is granted that folder in advance, since it never varies.
 - Budgets, held by tests: tool catalogue 3150 bytes sent per turn, the screen tool 170, system prompt 1750.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.

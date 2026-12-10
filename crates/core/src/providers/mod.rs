@@ -127,16 +127,20 @@ pub struct LaunchSpec {
     pub cwd: Option<PathBuf>,
     /// Folders to grant on top of [`Self::cwd`], for files that live elsewhere.
     ///
-    /// The folders of the documents the user joined to the conversation
-    /// (2026-12-09): a session runs in `~/.aria/subagents` and the file is in
-    /// the user's own folders, so without the grant reading a document handed
-    /// over out loud raises a permission card for something the user just gave
-    /// themselves. An engine that cannot grant a folder ignores this and
-    /// degrades to that card rather than to a refusal.
+    /// Two of them, both 2026-12-09, and a session runs in `~/.aria/subagents`
+    /// so neither is reachable without this: the folders of the documents the
+    /// user joined to the conversation, and the folder what ARIA makes for them
+    /// is delivered to. Without the grant, reading a document the user had just
+    /// handed over — or writing the one they asked for — raises a permission
+    /// card for something they asked for themselves.
     ///
-    /// Never granted to the session kept ready: it is launched before any file
-    /// exists, which is why a task carrying one is launched fresh.
-    pub readable: Vec<PathBuf>,
+    /// `granted` and not `readable`: `--add-dir` gives writing too, and a
+    /// delivery folder would make that name a lie. An engine that cannot grant
+    /// a folder ignores this and degrades to the card, never to a refusal.
+    ///
+    /// The session kept ready is granted nothing: it is launched before any of
+    /// it is known, which is why a task carrying a file is launched fresh.
+    pub granted: Vec<PathBuf>,
     /// A native session id to resume.
     ///
     /// Epic 05: never deduce resumability from a date. Try the resume and
