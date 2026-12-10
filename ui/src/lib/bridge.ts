@@ -40,6 +40,7 @@ import type {
   PhononVoice,
   ProjectSession,
   ProviderInfo,
+  Saving,
   ShellState,
   Snapshot,
   ThreadEntry,
@@ -417,6 +418,28 @@ export async function tileCall(
  */
 export async function closeTile(uri: string): Promise<boolean> {
   return invoke("close_tile", { uri });
+}
+
+/**
+ * What the arrow beside the close button offers.
+ *
+ * Asked when the menu opens and never cached: a session may refresh a tile
+ * into another format, and a list fetched once would offer Markdown for a page
+ * that is no longer Markdown.
+ */
+export async function tileSavings(uri: string): Promise<Saving[]> {
+  return invoke("tile_savings", { uri });
+}
+
+/**
+ * Keep one of them. Resolves with the path it was written to.
+ *
+ * Into the user's downloads folder, like everything ARIA makes for them, and
+ * never over an existing file: saving twice is how one keeps two states of a
+ * tile a session rewrote.
+ */
+export async function saveTile(uri: string, id: string): Promise<string> {
+  return invoke("save_tile", { uri, id });
 }
 
 /**

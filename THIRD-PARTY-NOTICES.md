@@ -44,6 +44,12 @@ licence. Licences read at their source on 2026-11-24.
 | Claude Code | Anthropic | Anthropic terms | not included, installed by the user |
 | Antigravity CLI | Google | Google terms | not included, installed by the user |
 
+## Interface
+
+| Work | Author | Licence | In ARIA |
+|---|---|---|---|
+| [Mermaid](https://github.com/mermaid-js/mermaid) | Knut Sveidqvist and contributors | MIT | shipped, unmodified (`app/resources/mermaid/`, fetched at build time), to draw a tile's diagrams |
+
 The other Rust and JavaScript dependencies are named, with their versions, in `Cargo.lock` and the
 two `package-lock.json`. All are under permissive licences, or MPL-2.0 and unmodified (Symphonia,
 cssparser, selectors and others), whose sources are on crates.io.

@@ -753,10 +753,11 @@ impl Core {
         session: SessionId,
         title: impl Into<String>,
         body: impl Into<String>,
+        format: crate::tiles::Format,
         files: Vec<crate::tiles::TileFile>,
         form: Option<crate::tiles::Form>,
     ) -> String {
-        let tile = self.tiles.add(session, title, body, files, form);
+        let tile = self.tiles.add(session, title, body, format, files, form);
         self.broker.publish(Event::TileReady {
             session,
             uri: tile.uri.clone(),
@@ -1358,8 +1359,13 @@ impl Core {
     /// Decision 23 again: the mutation and its event are one call. Returns
     /// false when the tile is gone — a session that reworked a document the
     /// user has since closed, which is a normal outcome and not an error.
-    pub fn refresh_tile(&self, uri: &str, body: Option<String>) -> bool {
-        if !self.tiles.refresh(uri, body) {
+    pub fn refresh_tile(
+        &self,
+        uri: &str,
+        body: Option<String>,
+        format: crate::tiles::Format,
+    ) -> bool {
+        if !self.tiles.refresh(uri, body, format) {
             return false;
         }
         self.broker.publish(Event::TileUpdated {

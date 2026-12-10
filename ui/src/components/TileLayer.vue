@@ -28,7 +28,15 @@
  */
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-import { closeTile, openLink, submitTileForm, tileCall } from "../lib/bridge";
+import {
+  closeTile,
+  openLink,
+  saveTile,
+  submitTileForm,
+  tileCall,
+  tileSavings,
+} from "../lib/bridge";
+import type { Saving } from "../lib/contract";
 import { tr } from "../lib/i18n";
 import { store, type Tile } from "../lib/store";
 
@@ -196,6 +204,56 @@ function origin(tile: Tile): string {
     return tile.source;
   }
 }
+
+/**
+ * « Enregistrer sous », behind the arrow beside the close button.
+ *
+ * The list is asked for each time the menu opens, never kept: a session may
+ * refresh a tile into another format, and a cached list would offer Markdown
+ * for a page that is no longer Markdown.
+ */
+const menu = ref<{ uri: string; savings: Saving[] } | null>(null);
+
+async function openMenu(tile: Tile) {
+  if (menu.value?.uri === tile.uri) {
+    menu.value = null;
+    return;
+  }
+  // Opened empty rather than after the round trip: a menu that appears a
+  // moment after the click reads as a click that did nothing.
+  menu.value = { uri: tile.uri, savings: [] };
+  try {
+    const savings = await tileSavings(tile.uri);
+    if (menu.value?.uri === tile.uri) menu.value = { uri: tile.uri, savings };
+  } catch {
+    if (menu.value?.uri === tile.uri) menu.value = null;
+  }
+}
+
+async function save(tile: Tile, saving: Saving) {
+  menu.value = null;
+  try {
+    const path = await saveTile(tile.uri, saving.id);
+    // The folder and the name, not the whole path: it is always the user's
+    // downloads folder, and the panel is 210 px wide at its narrowest.
+    const name = path.split(/[\\/]/).pop() ?? path;
+    said.value = new Map(said.value).set(
+      tile.uri,
+      `${tr({ fr: "enregistré :", en: "saved:" })} ${name}`,
+    );
+  } catch (refusal) {
+    said.value = new Map(said.value).set(tile.uri, String(refusal));
+  }
+  // Said and then forgotten: a line under the head is a message, not a state.
+  window.setTimeout(() => {
+    const still = new Map(said.value);
+    still.delete(tile.uri);
+    said.value = still;
+  }, 6000);
+}
+
+/** What the last save said, per tile. */
+const said = ref(new Map<string, string>());
 
 /** What has been typed into each tile's form, by field name. */
 const typed = ref(new Map<string, Record<string, string>>());
@@ -481,6 +539,34 @@ watch(
 
 onMounted(() => window.addEventListener("message", onMessage));
 onBeforeUnmount(() => window.removeEventListener("message", onMessage));
+
+/**
+ * A menu closes when one looks away from it.
+ *
+ * Both listeners are on the window, and what keeps a click **inside** the menu
+ * from closing it is the `@pointerdown.stop` on the menu and on its button:
+ * nothing of ours reaches here. A click inside a tile's frame cannot either —
+ * it is another document — so the menu is closed by the frame's own pointer
+ * events never arriving, which is why `elsewhere` also runs on `blur`.
+ */
+function elsewhere() {
+  menu.value = null;
+}
+
+function escaped(event: KeyboardEvent) {
+  if (event.key === "Escape") menu.value = null;
+}
+
+onMounted(() => {
+  window.addEventListener("pointerdown", elsewhere);
+  window.addEventListener("blur", elsewhere);
+  window.addEventListener("keydown", escaped);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("pointerdown", elsewhere);
+  window.removeEventListener("blur", elsewhere);
+  window.removeEventListener("keydown", escaped);
+});
 </script>
 
 <template>
@@ -507,6 +593,19 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
       >
         <span class="t" v-if="tile.title.trim()">{{ tile.title }}</span>
         <span class="sp"></span>
+        <!-- « Enregistrer sous » : la liste est demandée au core à chaque
+             ouverture, parce qu'une actualisation peut changer le format. -->
+        <button
+          class="x keep"
+          type="button"
+          :title="tr({ fr: 'Enregistrer sous', en: 'Save as' })"
+          :aria-label="tr({ fr: 'Enregistrer la tuile', en: 'Save the tile' })"
+          :aria-expanded="menu?.uri === tile.uri"
+          @pointerdown.stop
+          @click="openMenu(tile)"
+        >
+          ⌄
+        </button>
         <button
           class="x"
           type="button"
@@ -518,6 +617,22 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
           ✕
         </button>
       </div>
+      <!-- Le menu, hors de la poignée pour qu'un clic dedans ne déplace pas
+           la tuile, et hors du cadre pour la raison de la décision 69 : rien
+           de ce que l'utilisateur touche n'est dans le bac à sable. -->
+      <div v-if="menu?.uri === tile.uri" class="keeps" @pointerdown.stop>
+        <button
+          v-for="saving in menu.savings"
+          :key="saving.id"
+          type="button"
+          :title="saving.label"
+          @click="save(tile, saving)"
+        >
+          {{ saving.label }}
+        </button>
+        <span v-if="!menu.savings.length" class="wait">…</span>
+      </div>
+      <p v-if="said.get(tile.uri)" class="kept">{{ said.get(tile.uri) }}</p>
       <!-- Le bac à sable n'est pas joignable : on le dit, plutôt que de
            laisser le navigateur afficher sa page « a refusé de se connecter »
            dans le panneau. Vu le 2026-11-03 : ça se lit comme « les tuiles
@@ -761,6 +876,80 @@ onBeforeUnmount(() => window.removeEventListener("message", onMessage));
 
 .tile .head .x:hover {
   color: var(--err);
+}
+
+/* La flèche garde plutôt qu'elle ne détruit : l'ambre d'ARIA, pas le rouge de
+   la croix. Ouverte, elle reste visible même sans survol — sinon le menu
+   flotte sous un bouton qu'on ne voit plus. */
+.tile .head .x.keep:hover,
+.tile .head .x.keep[aria-expanded="true"] {
+  color: var(--amber);
+  opacity: 1;
+}
+
+/* Le menu : posé sous la poignée, dans le document de la FENÊTRE. Il ne peut
+   pas être dans la tuile — décision 69 : rien de ce que l'utilisateur touche
+   ne vit dans le bac à sable. */
+.tile .keeps {
+  position: absolute;
+  top: 34px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 112px;
+  /* La tuile coupe ce qui dépasse (`overflow: hidden`), et elle descend à
+     120 px de haut : le menu se limite à ce qu'elle peut montrer et défile
+     plutôt que d'avoir sa dernière ligne mangée. */
+  max-height: calc(100% - 44px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  /* Une forme arrondie, donc le flou est permis (invariant d'AGENTS.md). */
+  background: var(--panel);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--glow-soft);
+}
+
+.tile .keeps button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-read);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  /* Un nom de fichier est plus long que le menu ; il se coupe par la fin
+     plutôt que d'élargir la tuile. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile .keeps button:hover,
+.tile .keeps button:focus-visible {
+  background: rgba(255, 179, 71, 0.12);
+  color: var(--amber);
+}
+
+.tile .keeps .wait {
+  padding: 6px 10px;
+  color: var(--dim);
+}
+
+/* Ce que le dernier enregistrement a dit. Une ligne, puis elle s'efface. */
+.tile .kept {
+  flex: 0 0 auto;
+  padding: 0 14px 4px;
+  color: var(--dim);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tile iframe {

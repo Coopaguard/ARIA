@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use aria_core::sessions::SessionId;
-use aria_core::tiles::Registry;
+use aria_core::tiles::{Format, Registry};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Start the sandbox on a port the OS picks, and give back where it listens.
@@ -58,6 +58,7 @@ async fn a_tile_is_served_with_the_policy_that_binds_it() {
         SessionId::new(),
         "Météo",
         "<!doctype html><html><body><p>23 degrés</body></html>",
+        Format::Html,
         Vec::new(),
         None,
     );
@@ -82,7 +83,11 @@ async fn a_tile_is_served_with_the_policy_that_binds_it() {
     for clause in [
         "default-src 'none'",
         // Celle qui compte le plus : une tuile ne peut rien envoyer ailleurs.
+        // Elle reste 'none' alors que `script-src` a gagné 'self' le
+        // 2026-12-10 : les morceaux de Mermaid sont des imports de modules,
+        // donc `script-src`, et rien n'ouvre le réseau.
         "connect-src 'none'",
+        "script-src 'self' 'unsafe-inline'",
         // Tout ce qu'elle charge vient de cette origine, donc de fichiers
         // qu'une session a déclarés — jamais d'un hôte distant.
         "frame-src 'self'",
@@ -105,8 +110,23 @@ async fn a_tile_is_served_with_the_policy_that_binds_it() {
 #[tokio::test]
 async fn a_tile_that_does_not_exist_is_a_404_and_not_an_empty_page() {
     let port = sandbox(Arc::new(Registry::default())).await;
-    let answer = get(port, "/t/1").await;
+    let answer = get(port, "/t/1/").await;
     assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+}
+
+/// The document lives at the path with the slash, so that a relative
+/// `f/<name>` resolves inside the tile — in a fragment ARIA wraps and in a
+/// whole document a session wrote, where there is no `<head>` of ours to put a
+/// `<base>` in. A URL without it is not a dead end.
+#[tokio::test]
+async fn the_path_without_its_slash_leads_to_the_one_with_it() {
+    let port = sandbox(Arc::new(Registry::default())).await;
+    let answer = get(port, "/t/7").await;
+    assert!(answer.starts_with("HTTP/1.1 30"), "{answer}");
+    assert!(
+        answer.to_ascii_lowercase().contains("location: /t/7/"),
+        "{answer}"
+    );
 }
 
 /// Closing a tile has to make it unreachable, not merely invisible: the window
@@ -117,7 +137,8 @@ async fn a_closed_tile_stops_being_served() {
     let tile = tiles.add(
         SessionId::new(),
         "Météo",
-        "<!doctype html><p>23",
+        "<p>23</p>",
+        Format::Html,
         Vec::new(),
         None,
     );
@@ -136,6 +157,93 @@ async fn the_origin_answers_before_any_tile_exists() {
     assert!(answer.trim_end().ends_with("ok"), "{answer}");
 }
 
+/// What 2026-12-10 opened: a session may send the page it wrote, with its own
+/// stylesheet, and it arrives on the wire as it was written.
+///
+/// Here rather than only in the unit tests because the policy travels in a
+/// **header**: a document carrying its own `<style>` is exactly the case where
+/// one would be tempted to relax `style-src`, and it must not be.
+#[tokio::test]
+async fn a_page_a_session_wrote_is_served_as_a_page() {
+    let tiles = Arc::new(Registry::default());
+    let tile = tiles.add(
+        SessionId::new(),
+        "Rapport",
+        "<!doctype html><html><head><style>main{display:grid;color:#0f0}</style></head>\
+         <body><main>Trois mille</main></body></html>",
+        Format::Html,
+        Vec::new(),
+        None,
+    );
+    let port = sandbox(Arc::clone(&tiles)).await;
+
+    let answer = get(port, &tile.path()).await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.contains("main{display:grid;color:#0f0}"), "{answer}");
+    assert!(answer.contains("<main>Trois mille</main>"), "{answer}");
+    // ARIA's own sheet is there too, in the layer that lets the tile's win,
+    // and the tile still announces itself.
+    assert!(answer.contains("@layer aria"), "{answer}");
+    assert!(answer.contains("tile.arrived"), "{answer}");
+    // And it is bound by the same policy as any other tile.
+    assert!(
+        answer.to_ascii_lowercase().contains("connect-src 'none'"),
+        "{answer}"
+    );
+}
+
+/// A diagram, and the renderer that draws it — served from `/lib/`, which is
+/// what `script-src 'self'` exists for.
+#[tokio::test]
+async fn a_diagram_is_served_with_the_renderer_beside_it() {
+    let dir = std::env::temp_dir().join(format!("aria-assets-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("chunks")).expect("un dossier d'actifs");
+    std::fs::write(dir.join("mermaid.min.js"), b"/* le chargeur */").unwrap();
+    std::fs::write(dir.join("chunks/flow.mjs"), b"export default 1").unwrap();
+    aria_core::tiles::set_assets(dir.clone());
+
+    let tiles = Arc::new(Registry::default());
+    let tile = tiles.add(
+        SessionId::new(),
+        "Trajet",
+        "flowchart LR\n  A-->B",
+        Format::Mermaid,
+        Vec::new(),
+        None,
+    );
+    let port = sandbox(Arc::clone(&tiles)).await;
+
+    let page = get(port, &tile.path()).await;
+    assert!(page.contains("<pre class=\"mermaid\">flowchart LR"), "{page}");
+    // The arrow is the diagram's, not the end of a comment.
+    assert!(page.contains("A--&gt;B"), "{page}");
+    assert!(page.contains("/lib/mermaid.min.js"), "{page}");
+
+    // The loader itself, and the chunks it imports from beside it.
+    let script = get(port, "/lib/mermaid.min.js").await;
+    assert!(script.starts_with("HTTP/1.1 200"), "{script}");
+    assert!(script.contains("le chargeur"), "{script}");
+    let lower = script.to_ascii_lowercase();
+    assert!(lower.contains("content-type: text/javascript"), "{script}");
+    assert!(lower.contains("x-content-type-options: nosniff"), "{script}");
+    assert!(
+        get(port, "/lib/chunks/flow.mjs")
+            .await
+            .starts_with("HTTP/1.1 200")
+    );
+
+    // And nothing that is not a name under that root.
+    for out in ["/lib/../Cargo.toml", "/lib/chunks/../../Cargo.toml", "/lib/absent.js"] {
+        let answer = get(port, out).await;
+        assert!(
+            answer.starts_with("HTTP/1.1 404"),
+            "« {out} » ne doit pas être servi :\n{answer}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The two halves together: the core registers a tile, says so on the stream,
 /// and the sandbox then serves exactly what the event named.
 ///
@@ -152,6 +260,7 @@ async fn a_tile_is_announced_under_the_uri_that_is_then_served() {
         SessionId::new(),
         "Météo",
         "<!doctype html><html><body><p>23 degrés</body></html>",
+        Format::Html,
         Vec::new(),
         None,
     );
@@ -203,6 +312,7 @@ async fn the_event_carries_the_form_and_the_documents_the_window_draws() {
         SessionId::new(),
         "Courrier",
         "<p>brouillon</p>",
+        Format::Html,
         vec![
             aria_core::tiles::TileFile { name: "lettre.pdf".into(), path: pdf.display().to_string() },
             aria_core::tiles::TileFile { name: "chanson.flac".into(), path: song.display().to_string() },
@@ -356,6 +466,79 @@ async fn a_tile_from_an_unroutable_caller_is_refused() {
     let _ = client.cancel().await;
 }
 
+/// The same, for Markdown and a diagram: the two things 2026-12-10 added, and
+/// the two that are only judged at the eye.
+///
+/// Served with the **shipped** renderer — `app/resources/mermaid`, which
+/// `app/build.rs` fetches — so what is on screen is what the application
+/// serves, under the same policy. Without that folder the diagram shows its
+/// source, which is the degradation this is also here to look at.
+///
+/// ```sh
+/// cargo test -p aria-core --test tiles -- --ignored --nocapture a_diagram_can_be_looked_at
+/// ```
+#[tokio::test]
+#[ignore = "serves for twenty seconds so a browser can look at it"]
+async fn a_diagram_can_be_looked_at() {
+    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../app/resources/mermaid")
+        .canonicalize();
+    match &shipped {
+        Ok(dir) => aria_core::tiles::set_assets(dir.clone()),
+        Err(_) => println!("app/resources/mermaid absent : le diagramme restera une source"),
+    }
+
+    let tiles = Arc::new(Registry::default());
+    let tile = tiles.add(
+        SessionId::new(),
+        "Chaîne de la parole",
+        "## De l'oreille à la voix\n\n\
+         Trois étapes, et **la deuxième est celle qui coûte**.\n\n\
+         | Étape | Ce qui tourne | Durée |\n|---|---|---:|\n\
+         | Écoute | wake + VAD | 0,3 % |\n| Transcription | ASR | 120 ms |\n\
+         | Parole | Phonon | 90 ms |\n\n\
+         ```mermaid\nflowchart LR\n  M[Micro] --> V{Voix ?}\n  V -- non --> M\n\
+           V -- oui --> A[ASR]\n  A --> P[Poste de voix]\n  P --> T[Phonon]\n\
+           T --> H[Haut-parleur]\n  H -. écho .-> M\n```\n\n\
+         > Le journal est notre journal.\n\n\
+         - [x] rendu par le core\n- [ ] dessiné par Mermaid\n",
+        Format::Markdown,
+        Vec::new(),
+        None,
+    );
+    // And beside it the other shape 2026-12-10 opened: a page the session
+    // wrote, with a layout of its own. What is worth looking at is the join —
+    // its grid wins, and the panel still reads as ARIA because the palette and
+    // the reading font came from `tokens.css`.
+    let page = tiles.add(
+        SessionId::new(),
+        "",
+        r#"<!doctype html><html><head><meta charset="utf-8"><style>
+  body { margin: 0; padding: 18px; font-family: var(--font-read); }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: var(--r-md);
+          padding: 12px; background: rgba(64, 220, 255, 0.04); }
+  .k { font-family: var(--font-mono); font-size: 10px; letter-spacing: .2em;
+       text-transform: uppercase; color: var(--dim); }
+  .v { font-size: 28px; color: var(--amber); }
+</style></head><body>
+  <p class="k">écrit par la session</p>
+  <div class="grid">
+    <div class="card"><p class="k">Tuiles</p><p class="v">3</p></div>
+    <div class="card"><p class="k">Sessions</p><p class="v">1</p></div>
+  </div>
+</body></html>"#,
+        Format::Html,
+        Vec::new(),
+        None,
+    );
+
+    let port = sandbox(Arc::clone(&tiles)).await;
+    println!("http://127.0.0.1:{port}{}", tile.path());
+    println!("http://127.0.0.1:{port}{}", page.path());
+    tokio::time::sleep(std::time::Duration::from_secs(40)).await;
+}
+
 /// Serve one tile for twenty seconds, so a browser can be pointed at it.
 ///
 /// The only way to see a tile **without a desktop**, and the only way to check
@@ -412,6 +595,7 @@ async fn a_tile_can_be_looked_at() {
   a.play().catch(function (e) { d.textContent = "audio refuse : " + e.message; });
   v.play().catch(function (e) { d.textContent = "video refusee : " + e.message; });
 </script>"#,
+        Format::Html,
         vec![
             aria_core::tiles::TileFile {
                 name: "morceau.mp3".into(),
@@ -450,6 +634,7 @@ async fn a_tile_refuses_to_be_embedded_in_another() {
         SessionId::new(),
         "Météo",
         "<p>23</p>",
+        Format::Html,
         vec![aria_core::tiles::TileFile {
             name: "note.txt".into(),
             path: concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").into(),
@@ -492,7 +677,7 @@ async fn a_tile_refuses_to_be_embedded_in_another() {
 
     // And a file carries no ancestor restriction at all, or the PDF viewer —
     // which is a nested browsing context — refuses to render.
-    let file = get(port, &format!("{}/f/note.txt", tile.path())).await;
+    let file = get(port, &format!("{}f/note.txt", tile.path())).await;
     assert!(file.starts_with("HTTP/1.1 200"), "{file}");
     assert!(
         !file.to_ascii_lowercase().contains("frame-ancestors"),
@@ -507,11 +692,18 @@ async fn a_tile_refuses_to_be_embedded_in_another() {
 #[tokio::test]
 async fn only_a_declared_name_resolves_to_a_file() {
     let tiles = Arc::new(Registry::default());
-    let tile = tiles.add(SessionId::new(), "Doc", "<p>x</p>", Vec::new(), None);
+    let tile = tiles.add(
+        SessionId::new(),
+        "Doc",
+        "<p>x</p>",
+        Format::Html,
+        Vec::new(),
+        None,
+    );
     let port = sandbox(Arc::clone(&tiles)).await;
 
     for name in ["secret.txt", "..%2F..%2Fetc%2Fpasswd", "Cargo.toml"] {
-        let answer = get(port, &format!("{}/f/{name}", tile.path())).await;
+        let answer = get(port, &format!("{}f/{name}", tile.path())).await;
         assert!(
             answer.starts_with("HTTP/1.1 404"),
             "« {name} » n'a pas été déclaré et ne doit pas être servi :\n{answer}"
@@ -529,6 +721,7 @@ async fn a_range_is_answered_with_the_bytes_that_were_asked_for() {
         SessionId::new(),
         "Média",
         "<p>x</p>",
+        Format::Html,
         vec![aria_core::tiles::TileFile {
             name: "data.bin".into(),
             path: concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml").into(),
@@ -536,7 +729,7 @@ async fn a_range_is_answered_with_the_bytes_that_were_asked_for() {
         None,
     );
     let port = sandbox(Arc::clone(&tiles)).await;
-    let path = format!("{}/f/data.bin", tile.path());
+    let path = format!("{}f/data.bin", tile.path());
 
     let whole = get(port, &path).await;
     assert!(
@@ -580,6 +773,7 @@ async fn a_file_rewritten_on_disk_is_what_the_tile_serves_next() {
         SessionId::new(),
         "Rapport",
         "<p>x</p>",
+        Format::Html,
         vec![aria_core::tiles::TileFile {
             name: "rapport.txt".into(),
             path: on_disk.display().to_string(),
@@ -587,7 +781,7 @@ async fn a_file_rewritten_on_disk_is_what_the_tile_serves_next() {
         None,
     );
     let port = sandbox(Arc::clone(&tiles)).await;
-    let path = format!("{}/f/rapport.txt", tile.path());
+    let path = format!("{}f/rapport.txt", tile.path());
 
     assert!(get(port, &path).await.contains("premiere version"));
 
@@ -613,9 +807,16 @@ async fn a_file_rewritten_on_disk_is_what_the_tile_serves_next() {
 async fn refreshing_says_so_on_the_stream_and_shrugs_at_a_closed_tile() {
     let core = aria_core::Core::new();
     let mut events = core.broker().subscribe();
-    let uri = core.show_tile(SessionId::new(), "Rapport", "<p>un</p>", Vec::new(), None);
+    let uri = core.show_tile(
+        SessionId::new(),
+        "Rapport",
+        "<p>un</p>",
+        Format::Html,
+        Vec::new(),
+        None,
+    );
 
-    assert!(core.refresh_tile(&uri, Some("<p>deux</p>".into())));
+    assert!(core.refresh_tile(&uri, Some("<p>deux</p>".into()), Format::Html));
     let announced = loop {
         let envelope = events.recv().await.expect("the stream stays open");
         if let aria_core::events::Event::TileUpdated { uri } = envelope.event {
@@ -634,7 +835,7 @@ async fn refreshing_says_so_on_the_stream_and_shrugs_at_a_closed_tile() {
 
     // A tile the user has closed. A normal outcome, not a failure.
     core.tiles().remove(&uri);
-    assert!(!core.refresh_tile(&uri, None));
+    assert!(!core.refresh_tile(&uri, None, Format::Html));
 }
 
 /// The window has to be able to say « the sandbox is down » rather than let
@@ -669,7 +870,14 @@ async fn the_snapshot_says_whether_the_sandbox_is_up() {
 #[tokio::test]
 async fn a_served_tile_announces_itself_to_the_window() {
     let tiles = Arc::new(Registry::default());
-    let tile = tiles.add(SessionId::new(), "Météo", "<p>23</p>", Vec::new(), None);
+    let tile = tiles.add(
+        SessionId::new(),
+        "Météo",
+        "<p>23</p>",
+        Format::Html,
+        Vec::new(),
+        None,
+    );
     let port = sandbox(Arc::clone(&tiles)).await;
 
     let page = get(port, &tile.path()).await;

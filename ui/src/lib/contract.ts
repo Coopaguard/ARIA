@@ -782,6 +782,19 @@ export interface TileField {
   value: string;
 }
 
+/**
+ * One line of a tile's « enregistrer sous » menu.
+ *
+ * Mirrors `aria_core::tiles::save::Saving`. Neither field is translated: a
+ * label is a format's name or a file's own name, and neither is a word of
+ * ours.
+ */
+export interface Saving {
+  /** What goes back to the core: `html`, `markdown`, `mermaid`, `f:<name>`. */
+  id: string;
+  label: string;
+}
+
 // ------------------------------------------------------------ conversations
 
 /**

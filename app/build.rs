@@ -1,5 +1,6 @@
-//! Tauri's build, preceded by the one thing the installer cannot do without:
-//! the DirectML ONNX Runtime, in `resources/ort/` (decision 131).
+//! Tauri's build, preceded by the two things the installer cannot do without:
+//! the DirectML ONNX Runtime, in `resources/ort/` (decision 131), and Mermaid,
+//! in `resources/mermaid/`, which is what draws a tile's diagrams.
 //!
 //! ONNX Runtime is loaded at start-up from a DLL. The card's own stack (CUDA,
 //! OpenVINO) is downloaded by ARIA when it is wanted; **DirectML is shipped**,
@@ -42,7 +43,29 @@ const PACKAGES: &[Package] = &[
     },
 ];
 
+/// Mermaid's one-file build, pinned and hashed like everything else fetched
+/// here.
+///
+/// # Why one file and not the package
+///
+/// `dist/mermaid.min.js` of the 12 line is **self-contained**: every diagram
+/// type is inside it. The ES module build next to it (`mermaid.esm.min.mjs`) is
+/// a loader with some two hundred chunks beside it, and the v13 line makes that
+/// the only shape — so the day we move to it, this becomes a tarball to unpack
+/// and `tiles::wrap` keeps working unchanged, since the sandbox already serves
+/// a whole folder under `/lib/`.
+///
+/// 5.8 MB raw, which the NSIS installer compresses to about a quarter of that.
+/// It is served from the sandbox origin, never from a CDN: a tile has no
+/// network (`connect-src 'none'`), and ARIA draws diagrams offline.
+const MERMAID: (&str, &str) = (
+    "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js",
+    "9b5293fd4b93ee841010d1089147c585d2a29a7f9605070d2a0d8d3c32f90820",
+);
+
 fn main() {
+    mermaid();
+
     let into = Path::new("resources/ort");
     std::fs::create_dir_all(into).expect("resources/ort");
     if cfg!(windows) {
@@ -66,6 +89,36 @@ fn main() {
 fn target_dir() -> PathBuf {
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     out.ancestors().nth(4).expect("target/<profile>/build/<crate>/out").to_path_buf()
+}
+
+/// `resources/mermaid/mermaid.min.js`, fetched once and kept.
+///
+/// Written into the resources directly rather than cached under `target/`: it
+/// is one file, it is the thing that ships, and a `.part` rename means a build
+/// interrupted mid-download leaves nothing half-written for the installer to
+/// pick up. Nothing is fetched when it is already there with the right
+/// fingerprint — a changed pin above is what makes it fetch again.
+fn mermaid() {
+    let (url, sha) = MERMAID;
+    let into = Path::new("resources/mermaid");
+    std::fs::create_dir_all(into).expect("resources/mermaid");
+    let file = into.join("mermaid.min.js");
+    if file.is_file() && sha256(&std::fs::read(&file).expect("readable")) == sha {
+        return;
+    }
+    println!("cargo:warning=téléchargement de mermaid.min.js");
+    let mut bytes = Vec::new();
+    ureq::get(url)
+        .call()
+        .unwrap_or_else(|e| panic!("mermaid : {e}"))
+        .into_body()
+        .into_reader()
+        .read_to_end(&mut bytes)
+        .unwrap_or_else(|e| panic!("mermaid : {e}"));
+    assert_eq!(sha256(&bytes), sha, "mermaid : empreinte inattendue");
+    let partial = into.join("mermaid.min.js.part");
+    std::fs::write(&partial, &bytes).expect("resources/mermaid writable");
+    std::fs::rename(&partial, &file).expect("renamed");
 }
 
 fn fetch(package: &Package, cache: &Path) -> PathBuf {
