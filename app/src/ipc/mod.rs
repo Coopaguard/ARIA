@@ -906,6 +906,16 @@ pub fn scenarios() -> Vec<Scenario> {
             about: "Une tuile posée, puis réécrite par sa session trois secondes après.",
         },
         Scenario {
+            id: "markdown",
+            label: "Tuile Markdown et diagramme",
+            about: "Du Markdown rendu par le core, avec un bloc mermaid dessiné par Mermaid.",
+        },
+        Scenario {
+            id: "page",
+            label: "Tuile qui s'habille elle-même",
+            about: "Un document complet écrit par la session : son CSS gagne, la palette reste.",
+        },
+        Scenario {
             id: "permission",
             label: "Demande d'autorisation",
             about: "Une demande qui reste en attente : elle n'expire pas.",
@@ -935,6 +945,8 @@ pub async fn play_scenario(ipc: State<'_, Ipc>, id: String) -> Result<(), String
         "pdf" => return play_file(&ipc, &PDF).await,
         "clock" => return play_clock(&ipc).await,
         "refresh" => return play_refresh(&ipc).await,
+        "markdown" => return play_markdown(&ipc).await,
+        "page" => return play_page(&ipc).await,
         "permission" => return play_permission(&ipc).await,
         "secret" => return hooks::play_secret(&ipc).await,
         "failure" => return play_failure(&ipc).await,
@@ -1005,6 +1017,7 @@ pub async fn play_scenario(ipc: State<'_, Ipc>, id: String) -> Result<(), String
         session,
         "Météo · Lyon",
         SCENARIO_TILE,
+        aria_core::tiles::Format::Html,
         Vec::new(),
         Some(aria_core::tiles::Form {
             submit: "Recalculer".into(),
@@ -1155,7 +1168,14 @@ async fn play_file(ipc: &State<'_, Ipc>, kind: &DemoKind) -> Result<(), String> 
         kind.env
     ));
 
-    core.show_tile(session, kind.title, body, files, None);
+    core.show_tile(
+        session,
+        kind.title,
+        body,
+        aria_core::tiles::Format::Html,
+        files,
+        None,
+    );
     core.finish_session(session, "Fichier affiché");
     Ok(())
 }
@@ -1237,6 +1257,7 @@ async fn play_clock(ipc: &State<'_, Ipc>) -> Result<(), String> {
   }
   tic(); setInterval(tic, 1000);
 </script>"#,
+        aria_core::tiles::Format::Html,
         Vec::new(),
         None,
     );
@@ -1258,6 +1279,7 @@ async fn play_refresh(ipc: &State<'_, Ipc>) -> Result<(), String> {
         "Décompte",
         r#"<p class="label">Fichiers</p><p class="big">…</p>
            <p class="note">la session compte encore</p>"#,
+        aria_core::tiles::Format::Html,
         Vec::new(),
         None,
     );
@@ -1272,8 +1294,97 @@ async fn play_refresh(ipc: &State<'_, Ipc>) -> Result<(), String> {
                <p class="note ok">même tuile, même place, contenu remplacé</p>"#
                 .to_string(),
         ),
+        aria_core::tiles::Format::Html,
     );
     core.finish_session(session, "Décompte terminé");
+    Ok(())
+}
+
+/// Markdown rendered by the core, with a diagram in it.
+///
+/// Both halves of what 2026-12-10 added, in one panel, because both are only
+/// judged at the eye: whether the Markdown comes out looking like ARIA, and
+/// whether Mermaid draws under our policy — no network, a script served from
+/// the sandbox origin — and in our palette. A headless Chrome proves neither.
+#[cfg(debug_assertions)]
+async fn play_markdown(ipc: &State<'_, Ipc>) -> Result<(), String> {
+    let core = Arc::clone(&ipc.core);
+    let session = core.open_session("Explique-moi la chaîne de la parole", None);
+    core.show_tile(
+        session,
+        "Chaîne de la parole",
+        r#"## De l'oreille à la voix
+
+Trois étapes, et **la deuxième est celle qui coûte**.
+
+| Étape | Ce qui tourne | Durée |
+|---|---|---:|
+| Écoute | wake + VAD | 0,3 % d'un cœur |
+| Transcription | ASR | 120 ms |
+| Parole | Phonon | 90 ms |
+
+```mermaid
+flowchart LR
+  M[Micro] --> V{Voix ?}
+  V -- non --> M
+  V -- oui --> A[ASR]
+  A --> P[Poste de voix]
+  P --> T[Phonon]
+  T --> H[Haut-parleur]
+  H -. écho .-> M
+```
+
+> Le journal est notre journal : aucune transcription du CLI n'est gardée.
+
+- [x] le rendu Markdown vient du core
+- [ ] le diagramme reste une source si Mermaid manque"#,
+        aria_core::tiles::Format::Markdown,
+        Vec::new(),
+        None,
+    );
+    core.finish_session(session, "Schéma affiché");
+    Ok(())
+}
+
+/// A whole page, written by the session, with a layout of its own.
+///
+/// What used to be refused. The thing to look at is the join: the session's
+/// grid and colours win, and the panel still reads as part of ARIA because the
+/// palette and the reading font came from `tokens.css`.
+#[cfg(debug_assertions)]
+async fn play_page(ipc: &State<'_, Ipc>) -> Result<(), String> {
+    let core = Arc::clone(&ipc.core);
+    let session = core.open_session("Fais-moi un tableau de bord", None);
+    core.show_tile(
+        session,
+        "",
+        r#"<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  body { margin: 0; padding: 18px; font-family: var(--font-read); }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .card {
+    border: 1px solid var(--line); border-radius: var(--r-md);
+    padding: 12px; background: rgba(64, 220, 255, 0.04);
+  }
+  .k { font-family: var(--font-mono); font-size: 10px; letter-spacing: .2em;
+       text-transform: uppercase; color: var(--dim); }
+  .v { font-size: 28px; color: var(--amber); }
+  .v.cool { color: var(--cyan); }
+</style></head>
+<body>
+  <p class="k">écrit par la session</p>
+  <div class="grid">
+    <div class="card"><p class="k">Tuiles</p><p class="v">3</p></div>
+    <div class="card"><p class="k">Sessions</p><p class="v cool">1</p></div>
+    <div class="card"><p class="k">Mémoires</p><p class="v">128</p></div>
+    <div class="card"><p class="k">Hooks</p><p class="v cool">2</p></div>
+  </div>
+</body></html>"#,
+        aria_core::tiles::Format::Html,
+        Vec::new(),
+        None,
+    );
+    core.finish_session(session, "Tableau de bord affiché");
     Ok(())
 }
 
@@ -1394,6 +1505,105 @@ pub fn close_tile(ipc: State<'_, Ipc>, uri: String) -> bool {
         tracing::debug!("tile closed: {uri}");
     }
     gone
+}
+
+/// What the arrow under a tile offers to save it as.
+///
+/// Asked when the menu opens rather than carried on `tile.ready`: a refresh
+/// may change a tile's format — a table redrawn as a diagram — and a list
+/// published once would then offer Markdown for a page that is no longer
+/// Markdown.
+#[tauri::command]
+pub fn tile_savings(ipc: State<'_, Ipc>, uri: String) -> Vec<aria_core::tiles::save::Saving> {
+    ipc.core
+        .tiles()
+        .get(&uri)
+        .map(|tile| tile.savings())
+        .unwrap_or_default()
+}
+
+/// Write one of them into the user's downloads folder.
+///
+/// # Why there, and not where the user points
+///
+/// The rule of the house: what ARIA makes **for** the user lands in their
+/// downloads (`Home::deliveries`), and a session's deliverable already does.
+/// A tile is one more thing she made for them, so it goes to the same place —
+/// no second dialogue, no plugin, and nothing to remember between runs. The
+/// path is handed back so the window can say where it wrote.
+///
+/// The name comes from the tile's title (`save::stem`) and is **never
+/// overwritten**: a second save of the same tile is `Météo (2).html`. Saving
+/// twice is how one keeps two states of a panel that a session rewrote, so
+/// overwriting would be the one behaviour that loses work.
+#[tauri::command]
+pub fn save_tile(ipc: State<'_, Ipc>, uri: String, id: String) -> Result<String, String> {
+    use aria_core::tiles::save::Content;
+
+    let Some(tile) = ipc.core.tiles().get(&uri) else {
+        return Err(aria_core::tr!(fr: "Cette tuile n'existe plus.", en: "This tile is gone.").into());
+    };
+    let Some((name, content)) = tile.save(&id) else {
+        // The menu was open while the session refreshed the tile into another
+        // format. Said plainly rather than written somewhere unexpected.
+        return Err(aria_core::tr!(
+            fr: "Cette tuile ne s'enregistre plus sous cette forme.",
+            en: "This tile no longer saves as that."
+        )
+        .into());
+    };
+    let Some(folder) = ipc.core.home().deliveries else {
+        return Err(aria_core::tr!(
+            fr: "Le dossier de téléchargements est introuvable.",
+            en: "The downloads folder cannot be found."
+        )
+        .into());
+    };
+
+    let into = free_name(&folder, &name);
+    let written = match content {
+        Content::Bytes(bytes) => std::fs::write(&into, bytes),
+        // Copied rather than read: a declared file may be a video.
+        Content::Copy(from) => std::fs::copy(&from, &into).map(|_| ()),
+    };
+    written.map_err(|e| {
+        tracing::warn!("tile {uri} could not be saved to {}: {e}", into.display());
+        format!(
+            "{} {e}",
+            aria_core::tr!(fr: "Échec de l'enregistrement :", en: "Could not save:")
+        )
+    })?;
+    tracing::info!("tile {uri} saved as {}", into.display());
+    Ok(into.display().to_string())
+}
+
+/// `name` in `folder`, or `name (2)`, `name (3)`… if it is taken.
+///
+/// Bounded, and the bound is not ceremony: a loop that asks the filesystem
+/// until it is happy is a loop that spins for ever on a folder it cannot read.
+fn free_name(folder: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let candidate = folder.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) => (stem, format!(".{extension}")),
+        None => (name, String::new()),
+    };
+    for nth in 2..100 {
+        let candidate = folder.join(format!("{stem} ({nth}){extension}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    // A hundred copies of the same tile already sit there. The clock settles
+    // it rather than another loop, and `std::fs::write` would refuse a name
+    // that somehow still collides — which is the honest failure.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or_default();
+    folder.join(format!("{stem} ({stamp}){extension}"))
 }
 
 /// A tile asked to open a link — SEP-1865's `ui/open-link`.
@@ -1628,4 +1838,32 @@ pub fn save_hf_token(
     let setting = config.lock().unwrap().voice.clone();
     voice.retune(setting);
     Ok(())
+}
+
+#[cfg(test)]
+mod tiles_tests {
+    use super::free_name;
+
+    /// Saving twice is how one keeps two states of a tile a session rewrote,
+    /// so the second save must not land on the first.
+    #[test]
+    fn a_second_save_does_not_overwrite_the_first() {
+        let dir = std::env::temp_dir().join(format!("aria-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("un dossier");
+
+        let first = free_name(&dir, "Météo.html");
+        assert_eq!(first, dir.join("Météo.html"));
+        std::fs::write(&first, b"un").expect("ecriture");
+
+        let second = free_name(&dir, "Météo.html");
+        assert_eq!(second, dir.join("Météo (2).html"));
+        std::fs::write(&second, b"deux").expect("ecriture");
+        assert_eq!(free_name(&dir, "Météo.html"), dir.join("Météo (3).html"));
+
+        // A name with no extension keeps its shape too.
+        std::fs::write(dir.join("notes"), b"x").expect("ecriture");
+        assert_eq!(free_name(&dir, "notes"), dir.join("notes (2)"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -109,6 +109,11 @@ pub fn run() {
                 // memory say so on their own when they cannot start.
                 if let Ok(dir) = app.path().resource_dir() {
                     aria_voice::tts::phonon::set_resources(dir.clone());
+                    // Mermaid, served from the tiles' sandbox origin under
+                    // `/lib/`. Said here because the core resolves no path of
+                    // its own; without it a diagram shows its source, which is
+                    // legible and says what is missing.
+                    aria_core::tiles::set_assets(dir.join("mermaid"));
                     aria_voice::runtime::set_shipped(dir);
                 }
                 if let Err(e) = aria_voice::runtime::init() {
@@ -392,6 +397,8 @@ pub fn run() {
             ipc::tile_open_link,
             ipc::submit_tile_form,
             ipc::close_tile,
+            ipc::tile_savings,
+            ipc::save_tile,
             ipc::toggle_audio,
             ipc::answer_permission,
             ipc::stop_all,
@@ -463,6 +470,8 @@ pub fn run() {
             ipc::tile_open_link,
             ipc::submit_tile_form,
             ipc::close_tile,
+            ipc::tile_savings,
+            ipc::save_tile,
             ipc::toggle_audio,
             ipc::answer_permission,
             ipc::stop_all,

@@ -37,14 +37,19 @@
 //! that looks implemented and shows nothing. So binding it is allowed to fail,
 //! and says why.
 
+pub mod markdown;
+pub mod save;
+pub mod wrap;
+
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::path::{Path as FilePath, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Context;
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 
 use crate::transport::TILES_PORT;
@@ -63,13 +68,11 @@ pub const MIME: &str = "text/html;profile=mcp-app";
 ///
 /// # Why `'unsafe-inline'` is here, and why it is not the hole it looks like
 ///
-/// A tile is **one self-contained document**: the registry serves it at a
-/// single path and there is nowhere for a second file to live. With
-/// `script-src 'self'` an inline script is blocked and an external one has no
-/// URL, so a tile could run no code at all — and would therefore never be able
-/// to speak the `postMessage` JSON-RPC that makes it an MCP App rather than a
-/// picture. A throwaway prototype served a second file for exactly this
-/// reason; the registry does not, so the policy has to give instead.
+/// A tile's own script is inline or it does not exist: the registry serves one
+/// document and a model cannot ship a second file beside it. Without
+/// `'unsafe-inline'` a tile could run no code at all — and would therefore
+/// never be able to speak the `postMessage` JSON-RPC that makes it an MCP App
+/// rather than a picture.
 ///
 /// What `'unsafe-inline'` normally protects against is injected script in a
 /// document whose own script is trusted. Here there is no trusted script to
@@ -80,6 +83,20 @@ pub const MIME: &str = "text/html;profile=mcp-app";
 /// network** (`connect-src 'none'`), and a `tools/call` filter in the host
 /// process. A script that can only talk to its parent over `postMessage` is
 /// exactly what the spec asks a view to be.
+///
+/// # And why `'self'` joined it on 2026-12-10
+///
+/// Mermaid. A diagram is drawn by a few megabytes of script that cannot be
+/// inlined into every tile, and since its v13 the build is a **loader**: the
+/// file we serve imports ES modules of its own from the directory beside it.
+/// Those are module imports, so they are governed by `script-src` and not by
+/// `connect-src` — which stays `'none'`.
+///
+/// `'self'` is this sandbox origin alone, and everything on it is something
+/// ARIA put there: a tile's document, the files a session **declared**, and
+/// `/lib/…`, which is the shipped renderer. It opens no network and no new
+/// power — a tile that wanted to run code of its own could already do it
+/// inline.
 ///
 /// # Why `frame-src` and `object-src` say `'self'` and not `'none'`
 ///
@@ -95,7 +112,7 @@ pub const MIME: &str = "text/html;profile=mcp-app";
 /// scriptable; that is refused by `X-Frame-Options: DENY` on every tile
 /// document, and the files that need embedding do not carry it. The two have
 /// to be read together.
-pub const DEFAULT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; \
+pub const DEFAULT_CSP: &str = "default-src 'none'; script-src 'self' 'unsafe-inline'; \
      style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; \
      media-src 'self'; object-src 'self'; frame-src 'self'; \
      connect-src 'none'; base-uri 'self'";
@@ -204,20 +221,68 @@ pub fn may_call_from_tile(_tool: &str) -> bool {
     false
 }
 
-/// The palette, read from the one place it is defined.
+/// In what language a session wrote the tile's body.
 ///
-/// `ui/src/styles/tokens.css` is the window's own `:root`, imported verbatim
-/// from the mock-up. Reading it at compile time is what stops a tile from
-/// slowly becoming a second theme.
-const TOKENS: &str = include_str!("../../../../ui/src/styles/tokens.css");
+/// # Why a format rather than three tools
+///
+/// One tool, one more field. A session that has Markdown in hand sends it as
+/// Markdown; one that drew a graph sends the graph; one that wrote a page sends
+/// the page. Three tools would have cost three descriptions and would have made
+/// `refresh_tile` ambiguous about which of them it refreshes.
+///
+/// [`Format::Html`] is the default because it is what every tile was before
+/// 2026-12-10, and a body that arrives with no declared format and no tag in it
+/// is read as Markdown — see [`Format::of`]. A model that sends Markdown
+/// without saying so is served rather than corrected.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Deserialize,
+    serde::Serialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    /// A fragment **or** a whole document, at the session's choice.
+    #[default]
+    Html,
+    /// CommonMark, rendered by the core. A fenced `mermaid` block becomes a
+    /// diagram.
+    Markdown,
+    /// The body *is* one diagram's source, with no fence to write.
+    Mermaid,
+}
 
-/// The look of a tile's contents, and the vocabulary the tool announces.
-///
-/// `ui/src/styles/tile.css`. It lives under `ui/` although the window never
-/// loads it, because the rule in this repository is that the design is edited
-/// there — and because a class added here has to be added to the tool's
-/// description in the same move, or it is a style nothing will ever use.
-const TILE_CSS: &str = include_str!("../../../../ui/src/styles/tile.css");
+impl Format {
+    /// What to render this body as, given what the session declared.
+    ///
+    /// The one guess: a body with no tag in it at all is Markdown. It is cheap
+    /// to be wrong — Markdown leaves plain text as a paragraph, which is what
+    /// HTML would have done with it — and it saves the common case of a model
+    /// that forgot the field.
+    pub fn of(declared: Option<Format>, body: &str) -> Format {
+        match declared {
+            Some(format) => format,
+            None if holds_a_tag(body) => Format::Html,
+            None => Format::Markdown,
+        }
+    }
+}
+
+/// Whether this text has a tag in it: `<` followed by a letter or a slash.
+fn holds_a_tag(body: &str) -> bool {
+    let bytes = body.as_bytes();
+    bytes.iter().enumerate().any(|(at, byte)| {
+        *byte == b'<'
+            && bytes
+                .get(at + 1)
+                .is_some_and(|next| next.is_ascii_alphabetic() || *next == b'/' || *next == b'!')
+    })
+}
 
 /// The origins a tile document accepts being framed by: the window's, and
 /// nothing else.
@@ -331,6 +396,41 @@ pub fn nameable(name: &str) -> bool {
 /// How many files one tile may carry.
 pub const MAX_FILES: usize = 8;
 
+/// Where the shipped renderer lies, once someone has said.
+static ASSETS: OnceLock<PathBuf> = OnceLock::new();
+
+/// Say where the shipped front-end assets are — Mermaid's `dist/`, today.
+///
+/// # Why the core is told and does not look
+///
+/// Same rule as every other path in this repository: the core resolves none of
+/// them. `app/` reads Tauri's resource directory — the one that already gives
+/// Phonon and ONNX Runtime their files — and hands the folder over at start-up.
+/// A core that went looking would need to know whether it is running from a
+/// build, from an installer or from a test, which is exactly the knowledge it
+/// does not have.
+///
+/// Nothing breaks when it is never called: [`wrap::page`] then injects no
+/// renderer, and a diagram's source is shown as a legible code block. A
+/// `cargo test` and a half-installed application fail the same way, visibly and
+/// without a blank tile.
+pub fn set_assets(root: PathBuf) {
+    if !root.is_dir() {
+        tracing::warn!(
+            "the tiles' assets are not at {} — a diagram will show its source",
+            root.display()
+        );
+        return;
+    }
+    tracing::info!("tiles assets from {}", root.display());
+    let _ = ASSETS.set(root);
+}
+
+/// Where they are, if they are anywhere.
+pub fn assets() -> Option<&'static FilePath> {
+    ASSETS.get().map(PathBuf::as_path)
+}
+
 /// The content type for a name, by extension.
 ///
 /// A short table rather than a crate: what a tile can usefully show is what a
@@ -355,6 +455,15 @@ pub fn mime_of(name: &str) -> &'static str {
         "svg" => "image/svg+xml",
         "webp" => "image/webp",
         "txt" | "log" | "md" => "text/plain; charset=utf-8",
+        // What the shipped renderer is made of. A `.js` served as anything
+        // else is refused by `nosniff`, and a module import that fails on a
+        // content type is the kind of failure that reads as « Mermaid is
+        // broken ».
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" | "map" => "application/json; charset=utf-8",
+        "woff2" => "font/woff2",
+        "wasm" => "application/wasm",
         _ => "application/octet-stream",
     }
 }
@@ -526,11 +635,15 @@ pub struct Tile {
     pub uri: String,
     /// What the window writes on its title bar.
     pub title: String,
-    /// What the session sent: a **fragment**, not a document.
+    /// What the session sent, **as it sent it**.
     ///
-    /// Semantic HTML with no styling of its own — the look is applied by the
-    /// core when the tile is served. See [`Tile::document`].
+    /// HTML — a fragment or a whole document —, Markdown, or one diagram's
+    /// source, according to [`Tile::format`]. Kept as the source and never as
+    /// the rendered page: it is what `refresh_tile` replaces, and what the
+    /// « save as » step writes out.
     pub body: String,
+    /// What language [`Tile::body`] is written in.
+    pub format: Format,
     /// Files the tile may show, by the name it refers to them with.
     pub files: Vec<TileFile>,
     /// The form to draw under it, if the session asked for one.
@@ -549,8 +662,16 @@ impl Tile {
     /// path is the registry's own, and the URI stays an identifier. Letting a
     /// caller-chosen string reach the path would be a traversal waiting to
     /// happen.
+    ///
+    /// # Why it ends in a slash
+    ///
+    /// Because `f/<name>` has to resolve, and since 2026-12-10 the document
+    /// may be a page the session wrote — so there is no `<head>` of ours to put
+    /// a `<base>` in. Served at `/t/1/`, a relative `f/photo.png` resolves to
+    /// `/t/1/f/photo.png` on its own, in a fragment and in a whole document
+    /// alike. `/t/1` is still routed, and redirects here.
     pub fn path(&self) -> String {
-        format!("/t/{}", self.id())
+        format!("/t/{}/", self.id())
     }
 
     /// The file this tile declared under `name`, if it declared one.
@@ -593,45 +714,25 @@ impl Tile {
         self.files
             .iter()
             .filter(|file| mime_of(&file.name) == "application/pdf")
-            .map(|file| format!("{}/f/{}", self.source(), file.name))
+            .map(|file| format!("{}f/{}", self.source(), file.name))
             .collect()
     }
 
-    /// The page actually served: ARIA's look, wrapped around what was sent.
+    /// The page actually served: what was sent, made into a document.
     ///
-    /// # Why the core dresses the tile and the session does not
-    ///
-    /// A model asked for a styled document produces a styled document, and it
-    /// is never quite this interface — a different amber, a different radius,
-    /// a font that is not the one the rest of the window uses. One tile like
-    /// that is a blemish; three are two products in one window.
-    ///
-    /// So the tool takes **semantic HTML with no styling**, and everything
-    /// below is applied over it. The model spends no tokens on CSS, gets none
-    /// of it wrong, and a change of look is one file rather than a retrained
-    /// habit.
+    /// The assembly is [`wrap::page`], which is where the reasoning lives — how
+    /// much of ARIA's look is laid over a tile, and why a whole document is
+    /// served as it is.
     ///
     /// # Why the stylesheet is embedded rather than linked
     ///
     /// The tile is served from a **separate origin**, which is the whole point
-    /// of decision 10 — so it cannot reach the window's stylesheet, and the
-    /// policy in [`DEFAULT_CSP`] would refuse the request anyway. Embedding is
-    /// the only way to share the design across that boundary.
-    ///
-    /// The two files are [`include_str!`]d from `ui/src/styles/`, so there is
-    /// **one** palette in the repository and not a copy that drifts. If either
-    /// moves, this stops compiling, which is the failure we want: the other
-    /// one is a tile that quietly stops matching.
+    /// of decision 10 — so it cannot reach the window's stylesheet. Embedding
+    /// is the only way to share the design across that boundary, and the files
+    /// are [`include_str!`]d from `ui/src/styles/`, so there is **one** palette
+    /// in the repository and not a copy that drifts.
     pub fn document(&self) -> String {
-        format!(
-            "<!doctype html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">\n\
-             <base href=\"{}/\">\n\
-             <title>{}</title>\n<style>\n{TOKENS}\n{TILE_CSS}\n</style>\n\
-             </head><body>\n{}\n{ARRIVED}\n</body></html>",
-            self.path(),
-            escape(&self.title),
-            self.body
-        )
+        wrap::page(&self.title, &self.body, self.format)
     }
 
     fn id(&self) -> &str {
@@ -659,6 +760,7 @@ impl Registry {
         session: crate::sessions::SessionId,
         title: impl Into<String>,
         body: impl Into<String>,
+        format: Format,
         files: Vec<TileFile>,
         form: Option<Form>,
     ) -> Tile {
@@ -671,6 +773,7 @@ impl Registry {
             uri: format!("ui://aria/tile/{id}"),
             title: title.into(),
             body: body.into(),
+            format,
             files,
             form,
             session,
@@ -705,12 +808,16 @@ impl Registry {
     /// session's own paths, so a PDF rewritten on disk is already the PDF the
     /// tile will show — the refresh is only there to tell the window to look
     /// again. `body` is for when the markup changed too.
-    pub fn refresh(&self, uri: &str, body: Option<String>) -> bool {
+    /// A new body may arrive in another language than the one before it — a
+    /// session that first showed a table and then draws the graph of it — so
+    /// the format travels with it, and is only changed when the body is.
+    pub fn refresh(&self, uri: &str, body: Option<String>, format: Format) -> bool {
         let mut held = self.held.lock().expect("tiles poisoned");
         match held.get_mut(uri) {
             Some(tile) => {
                 if let Some(body) = body {
                     tile.body = body;
+                    tile.format = format;
                 }
                 true
             }
@@ -831,8 +938,13 @@ pub async fn serve_on(listener: std::net::TcpListener, tiles: Arc<Registry>) -> 
     listener.set_nonblocking(true)?;
     let listener = tokio::net::TcpListener::from_std(listener)?;
     let app = Router::new()
-        .route("/t/{id}", get(tile))
+        .route("/t/{id}/", get(tile))
+        // The document lives at the path with the slash — see `Tile::path` —
+        // and this is here so that a URL typed by hand, or one kept from
+        // before 2026-12-10, lands on it rather than on a 404.
+        .route("/t/{id}", get(slash))
         .route("/t/{id}/f/{name}", get(tile_file))
+        .route("/lib/{*path}", get(asset))
         .route("/health", get(health))
         .with_state(Sandbox { tiles });
     axum::serve(listener, app)
@@ -842,6 +954,64 @@ pub async fn serve_on(listener: std::net::TcpListener, tiles: Arc<Registry>) -> 
 
 async fn health() -> &'static str {
     "ok"
+}
+
+/// `/t/1` is `/t/1/`, said once rather than served twice.
+async fn slash(Path(id): Path<String>) -> Redirect {
+    Redirect::permanent(&format!("/t/{id}/"))
+}
+
+/// One file of the shipped renderer, under `/lib/`.
+///
+/// # What keeps this from being a file server
+///
+/// Three things, and the first is the one that matters:
+///
+/// - **the root is ours**, set once by `app/` from Tauri's resource directory
+///   ([`set_assets`]), and not by anything a model or a session can reach;
+/// - **every component is checked** by [`nameable`], which refuses `..`, a
+///   separator and anything exotic — so a crafted path cannot climb out of
+///   that root;
+/// - **`GET` of a regular file only**: a directory, a symlink to elsewhere or
+///   a missing file is a 404 and never a listing.
+///
+/// Cached, unlike everything else on this origin: these bytes are shipped with
+/// the application and change when it is updated, and a few megabytes
+/// re-downloaded for every tile is a diagram that takes a second to appear.
+async fn asset(Path(path): Path<String>) -> Response {
+    let Some(root) = assets() else {
+        return (StatusCode::NOT_FOUND, "no assets").into_response();
+    };
+    let mut file = root.to_path_buf();
+    for part in path.split('/') {
+        if !nameable(part) {
+            tracing::warn!("sandbox: a path that cannot be a name was asked for: {path}");
+            return (StatusCode::NOT_FOUND, "not a name").into_response();
+        }
+        file.push(part);
+    }
+    if !file.is_file() {
+        tracing::debug!("sandbox: {} is not there", file.display());
+        return (StatusCode::NOT_FOUND, "no such asset").into_response();
+    }
+    let Ok(bytes) = std::fs::read(&file) else {
+        return (StatusCode::NOT_FOUND, "unreadable").into_response();
+    };
+
+    let mut response = bytes.into_response();
+    let out = response.headers_mut();
+    if let Ok(value) = HeaderValue::from_str(mime_of(&path)) {
+        out.insert(header::CONTENT_TYPE, value);
+    }
+    out.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
+    out.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
 }
 
 /// One tile, with its own CSP on the response.
@@ -1008,14 +1178,16 @@ mod tests {
         let first = registry.add(
             a_session(),
             "Météo",
-            "<!doctype html><p>1",
+            "<p>1</p>",
+            Format::Html,
             Vec::new(),
             None,
         );
         let second = registry.add(
             a_session(),
             "Météo",
-            "<!doctype html><p>2",
+            "<p>2</p>",
+            Format::Html,
             Vec::new(),
             None,
         );
@@ -1024,18 +1196,21 @@ mod tests {
     }
 
     /// The path a tile is served at is built from the registry's own id, so
-    /// nothing a model wrote can reach it.
+    /// nothing a model wrote can reach it — and it ends in a slash, so that a
+    /// relative `f/<name>` resolves inside the tile and not beside it.
     #[test]
     fn the_served_path_carries_no_author_supplied_text() {
         let registry = Registry::default();
         let tile = registry.add(
             a_session(),
             "../../etc/passwd",
-            "<!doctype html>",
+            "<p>x</p>",
+            Format::Html,
             Vec::new(),
             None,
         );
-        assert_eq!(tile.path(), "/t/1");
+        assert_eq!(tile.path(), "/t/1/");
+        assert!(tile.source().ends_with("/t/1/"), "{}", tile.source());
     }
 
     #[test]
@@ -1044,7 +1219,8 @@ mod tests {
         let tile = registry.add(
             a_session(),
             "Météo",
-            "<!doctype html><p>23 degrés",
+            "<p>23 degrés</p>",
+            Format::Html,
             Vec::new(),
             None,
         );
@@ -1056,7 +1232,7 @@ mod tests {
     #[test]
     fn closing_a_tile_forgets_it() {
         let registry = Registry::default();
-        let tile = registry.add(a_session(), "Météo", "<!doctype html>", Vec::new(), None);
+        let tile = registry.add(a_session(), "Météo", "<p>x</p>", Format::Html, Vec::new(), None);
         assert_eq!(registry.count(), 1);
         assert!(registry.remove(&tile.uri));
         assert_eq!(registry.count(), 0);
@@ -1084,9 +1260,13 @@ mod tests {
             crate::sessions::SessionId::new(),
             crate::sessions::SessionId::new(),
         );
-        let a = tiles.add(first, "Trajet", "<p>5 h</p>", vec![], None).uri;
-        tiles.add(other, "Météo", "<p>soleil</p>", vec![], None);
-        let b = tiles.add(first, "", "<p>péages</p>", vec![], None).uri;
+        let a = tiles
+            .add(first, "Trajet", "<p>5 h</p>", Format::Html, vec![], None)
+            .uri;
+        tiles.add(other, "Météo", "<p>soleil</p>", Format::Html, vec![], None);
+        let b = tiles
+            .add(first, "", "<p>péages</p>", Format::Html, vec![], None)
+            .uri;
 
         let shown = tiles.shown_by(first);
         assert_eq!(shown, vec![(a.clone(), "Trajet".into()), (b.clone(), String::new())]);
@@ -1327,65 +1507,72 @@ mod tests {
         );
     }
 
-    /// The point of the whole arrangement: what the session sent arrives
-    /// wrapped in ARIA's look, and the session wrote none of it.
+    /// What a tile is served is assembled by [`wrap::page`], which is where
+    /// that is tested. This one is here for the wiring: the registry's tile,
+    /// its format and its title reach it.
     #[test]
-    fn what_is_served_is_the_fragment_dressed_by_the_core() {
+    fn a_tile_is_served_in_the_format_it_was_registered_with() {
         let registry = Registry::default();
         let tile = registry.add(
             a_session(),
-            "Météo",
-            "<p class=\"big\">12°</p>",
+            "Trajet",
+            "# Lyon\n\n- péage\n",
+            Format::Markdown,
             Vec::new(),
             None,
         );
         let page = tile.document();
-
-        assert!(page.starts_with("<!doctype html>"), "{page}");
-        assert!(
-            page.contains("<p class=\"big\">12°</p>"),
-            "le fragment est servi tel quel"
-        );
-        // The palette, read from `ui/` at compile time. If this assertion ever
-        // fails it is because the tokens moved, and a tile silently stopped
-        // matching the window — which is the failure this whole file exists
-        // to prevent.
-        assert!(
-            page.contains("--amber"),
-            "la palette de la fenêtre est embarquée"
-        );
-        assert!(page.contains(".big"), "la feuille des tuiles aussi");
+        assert!(page.contains("<h1>Lyon</h1>"), "{page}");
+        assert!(page.contains("<title>Trajet</title>"), "{page}");
+        // And the body held is the source, not the page: that is what the
+        // « save as » step writes out, and what `refresh_tile` replaces.
+        assert_eq!(tile.body, "# Lyon\n\n- péage\n");
     }
 
-    /// A title is the one caller-supplied string that lands outside the body.
+    /// A refresh may change the language the body is written in.
     #[test]
-    fn a_title_cannot_close_the_tag_it_sits_in() {
+    fn a_refresh_carries_the_format_of_what_it_brings() {
         let registry = Registry::default();
-        let tile = registry.add(
-            a_session(),
-            "</title><script>alert(1)</script>",
-            "<p>ok",
-            Vec::new(),
-            None,
-        );
-        assert!(
-            !tile.document().contains("<script>alert"),
-            "{}",
-            tile.document()
+        let tile = registry.add(a_session(), "", "<p>un</p>", Format::Html, vec![], None);
+        assert!(registry.refresh(&tile.uri, Some("graph TD\n A-->B".into()), Format::Mermaid));
+        let after = registry.get(&tile.uri).expect("la tuile");
+        assert_eq!(after.format, Format::Mermaid);
+        assert!(after.document().contains("class=\"mermaid\""));
+
+        // A refresh that brings no body is only « look again », and must not
+        // reinterpret what is already there.
+        assert!(registry.refresh(&tile.uri, None, Format::Html));
+        assert_eq!(
+            registry.get(&tile.uri).expect("la tuile").format,
+            Format::Mermaid
         );
     }
 
-    /// A tile is one document, so its script is inline or it does not exist.
-    ///
-    /// Asserted because the obvious tightening — `script-src 'self'` — is what
-    /// was written first, and it makes the `postMessage` channel unusable
-    /// without failing anything: the tile simply renders and never speaks.
+    /// A tile's own script is inline or it does not exist — there is no second
+    /// file a model can ship. `'self'` is ours: the shipped renderer under
+    /// `/lib/`, and the files a session declared.
     #[test]
-    fn a_tile_can_run_its_own_inline_script_and_only_that() {
-        assert!(DEFAULT_CSP.contains("script-src 'unsafe-inline'"));
-        assert!(
-            !DEFAULT_CSP.contains("script-src 'self'"),
-            "il n'y a pas de second fichier à charger : voir l'en-tête"
-        );
+    fn a_tile_can_run_its_own_inline_script() {
+        assert!(DEFAULT_CSP.contains("script-src 'self' 'unsafe-inline'"));
+    }
+
+    /// The renderer lives behind a root `app/` sets, so a path cannot climb
+    /// out of it — and without that root there is nothing to serve at all.
+    #[test]
+    fn an_asset_name_is_a_name_and_nothing_else() {
+        for bad in ["..", ".", "a/b", "a\\b", "a:b", "", "a..b"] {
+            assert!(!nameable(bad), "accepté à tort : {bad}");
+        }
+        for good in ["mermaid.min.js", "mermaid.esm.min.mjs", "chunks"] {
+            assert!(nameable(good), "refusé à tort : {good}");
+        }
+    }
+
+    /// A `.js` served as anything else is refused by `nosniff`, and a module
+    /// import that fails on its content type reads as « Mermaid is broken ».
+    #[test]
+    fn the_renderer_is_served_as_script() {
+        assert!(mime_of("mermaid.min.js").starts_with("text/javascript"));
+        assert!(mime_of("chunks/diagram.mjs").starts_with("text/javascript"));
     }
 }

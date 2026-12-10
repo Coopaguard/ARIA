@@ -76,6 +76,21 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 # in silence would be worse than the dependency.
 serde_norway = "0.9"
 
+# Markdown, for a tile that arrives as Markdown rather than as HTML.
+#
+# Rendered **here** rather than in the tile: the tile is one static document on
+# an origin with no network, so a renderer shipped inside it would be a second
+# megabyte of script to serve and a second place where the look is decided. In
+# the core it is a pure function of the body, which is what makes it testable
+# and what lets `Tile::body` stay the source the session sent — the one the
+# « save as » step will write out.
+#
+# `default-features = false` drops `simd`, which wants nightly, and `getopts`,
+# which is for the crate's own binary. `html` is the renderer itself.
+pulldown-cmark = { version = "0.13", default-features = false, features = [
+    "html",
+] }
+
 # A hook's manifest, `hook.toml`, and the fingerprint of what the user
 # validated (`hooks`). Both already compiled for `app/`, at these versions.
 sha2 = "0.10"

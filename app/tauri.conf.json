@@ -58,6 +58,7 @@
       "resources/voices/": "voices/",
       "resources/phonon/": "phonon/",
       "resources/ort/": ".",
+      "resources/mermaid/": "mermaid/",
       "../LICENSE": "LICENSE.md",
       "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
     },

@@ -138,6 +138,22 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
 - Adding to a tile refreshes it. `show_tile` and `refresh_tile` are answered without asking, and so are the hooks'
   `hooks_list` (names, never a secret's value), `ask_secret` (ARIA's own form is the answer) and `capture_screen`
   (it asks itself). Nothing else.
+- **A tile is open HTML**: a fragment, a whole document with its own CSS, Markdown, or one Mermaid diagram
+  (`format`). Nothing about the markup is refused any more; the look is kept by the **cascade**, not by a guard —
+  ARIA's sheet is laid in `@layer aria`, so anything the tile writes wins, and a tile that writes style of its own
+  gets the palette and the reading font and keeps its layout. What the **session wrote** decides that, never the
+  rendered HTML: a right-aligned Markdown column emits a `style=` that is ours.
+- Markdown is rendered **in the core** (`tiles::markdown`), so `Tile::body` stays the source a session sent.
+- Mermaid is shipped — `app/resources/mermaid`, fetched and hashed by `app/build.rs`, one self-contained file —
+  and served from the sandbox under `/lib/`, which is why `script-src` carries `'self'`. `connect-src` stays
+  `'none'`: a diagram is drawn offline. Without that folder a diagram shows its source, and nothing breaks.
+- A tile is served at `/t/<id>/`, **with the slash**, so a relative `f/<name>` resolves inside a document whose
+  `<head>` is not ours. `/t/<id>` redirects.
+- **A tile is saved from the arrow beside its close button**, into the downloads folder like everything ARIA makes
+  for the user, never over an existing file. It is offered only what it holds: its Markdown when the session wrote
+  Markdown (the source, byte for byte), the served page as HTML, and each declared file as itself. **Nothing is
+  converted** — an HTML tile offers no Markdown. The core says what and gives the bytes (`tiles::save`), `app/`
+  says where; the list is asked for when the menu opens, since a refresh may change the format.
 
 **Hooks**
 

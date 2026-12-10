@@ -160,12 +160,16 @@ pub struct ShowTileParams {
     /// content already says what it is.
     #[serde(default)]
     pub title: String,
-    /// A fragment of semantic HTML, with no styling of its own.
+    /// What to show: HTML, Markdown, or one diagram's source.
     ///
-    /// Not a document: the core wraps it and applies the look — see
-    /// [`crate::tiles::Tile::document`] for why that is the core's job.
+    /// Open since 2026-12-10 — a fragment, a whole page, or Markdown — and
+    /// [`crate::tiles::wrap`] says what ARIA lays over each.
     #[serde(default, alias = "html")]
     pub body: String,
+    /// Which language `body` is written in. `html` when nothing is said, or
+    /// `markdown` when there is not a tag in it. See [`crate::tiles::Format`].
+    #[serde(default)]
+    pub format: Option<crate::tiles::Format>,
     /// Files the tile may show, each under the name it refers to.
     ///
     /// Served from the sandbox origin where they lie — nothing is copied —
@@ -182,49 +186,18 @@ pub struct ShowTileParams {
     pub form: Option<crate::tiles::Form>,
 }
 
-/// Whether a tile's body is trying to be a document or to dress itself.
-///
-/// Two refusals, and they are the same refusal twice: the look belongs to the
-/// core. A `<style>` block or a `style=` attribute wins over the sheet the
-/// core applies, so one tile would come out in its own colours; a full
-/// document would nest a second `<html>` inside the one that wraps it.
-///
-/// Matched on the lowercased text rather than parsed. That is enough for what
-/// this is — a **guard rail for a cooperating model**, not a sanitiser. What
-/// actually contains a tile is the separate origin and
-/// [`crate::tiles::DEFAULT_CSP`]; this only stops an honest mistake from
-/// reaching the screen, which is what the user asked for on 2026-10-30.
-fn overrides_the_design(body: &str) -> Option<String> {
-    let lower = body.to_lowercase();
-    if ["<!doctype", "<html", "<head", "<body"]
-        .iter()
-        .any(|tag| lower.contains(tag))
-    {
-        return Some(
-            "`body` is a fragment, not a document: remove <!doctype>, <html>, \
-             <head> and <body>, and keep only the content."
-                .into(),
-        );
-    }
-    if lower.contains("<style") || lower.contains("style=") {
-        return Some(
-            "Write no style: ARIA applies its own on top. Remove <style> and \
-             the style= attributes, and use the announced classes — big, label, \
-             note, row, ok, warn, bad."
-                .into(),
-        );
-    }
-    None
-}
-
 /// Which tile to refresh, and optionally what to put in it.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct RefreshTileParams {
     /// The `ui://` the tile was created under.
     pub uri: String,
-    /// New markup. Omitted when only a file changed on disk.
+    /// New content. Omitted when only a file changed on disk.
     #[serde(default)]
     pub body: Option<String>,
+    /// Which language the new `body` is written in. A refresh may change it:
+    /// a session that showed a table and then draws its graph.
+    #[serde(default)]
+    pub format: Option<crate::tiles::Format>,
 }
 
 /// The relay, as an MCP server.
@@ -304,19 +277,26 @@ impl Relay {
         name = "show_tile",
         description = "Shows a tile in ARIA's interface: a small panel the user can \
              move, for what is better shown than said — a statement, a table, figures \
-             to compare. Do not use this tool for text or for a one-line answer: that \
-             is spoken. Write the tile's words in the language the user speaks. \
+             to compare, a diagram. Do not use this tool for text or for a one-line \
+             answer: that is spoken. Write the tile's words in the language the user \
+             speaks. \
              \
-             `body` is a FRAGMENT of semantic HTML, NOT a document: no <!doctype>, \
-             no <html>, no <head>, no <body>. WRITE NO STYLE — no <style>, no style \
-             attribute, no colour, no font, no size, and none set from a script \
-             either. ARIA applies its own design on top. These elements are already \
-             styled: h1 h2 h3, p, ul, ol, table (th, td, and class=\"num\" for a \
-             column of numbers), strong, em, code, hr. And these classes: \
-             class=\"big\" for the figure one comes to read, class=\"label\" for the \
-             caption above a block, class=\"note\" for a secondary detail, \
-             class=\"row\" to line two things up on one line, class=\"ok\" \
-             class=\"warn\" class=\"bad\" for a state. \
+             `format` says what `body` is: \
+             `html` (the default) — a fragment, or a whole document with its own \
+             <style> if you want one; \
+             `markdown` — CommonMark, with tables, task lists and a fenced \
+             ```mermaid block for a diagram; \
+             `mermaid` — `body` IS one diagram's source, no fence to write. \
+             \
+             ARIA lays its own design over a tile that writes no style of its own, \
+             and a tile that does keeps its layout and gets the palette (the CSS \
+             variables --amber, --cyan, --text, --dim, --ok, --err, --line, \
+             --font-read, --font-mono). The shortest path is to write no CSS: h1 h2 \
+             h3, p, ul, ol, table (class=\"num\" on a column of numbers), strong, em, \
+             code, blockquote, hr are already dressed, and so are class=\"big\" for \
+             the figure one comes to read, class=\"label\" for a caption, \
+             class=\"note\" for a secondary detail, class=\"row\" to line two things \
+             up, class=\"ok\" class=\"warn\" class=\"bad\" for a state. \
              \
              The tile is rendered ONCE and never refreshed, and it has NO network \
              access. A value you write in is therefore frozen at the moment you \
@@ -359,19 +339,15 @@ impl Relay {
                 "An empty tile is not shown: give its content in `body`.",
             ));
         }
-        // Refused rather than stripped. Taking the markup apart would mean
-        // parsing a language model's HTML with string matching, which is the
-        // kind of thing that works until it does not; and a tile that was
-        // silently reshaped is a tile whose author believes something else is
-        // on screen. The message says what to send instead, so the retry is
-        // one turn.
-        if let Some(reason) = overrides_the_design(&params.body) {
-            tracing::warn!("tile refused: {reason}");
-            return Ok(deny(&reason));
-        }
-        // Same treatment as the body, and for the same reason: a form quietly
-        // repaired is a form whose author believes something else is on
-        // screen. The message says what to send instead.
+        // Nothing to refuse about the markup since 2026-12-10. What used to
+        // live here — `overrides_the_design`, which rejected a `<!doctype>`, an
+        // `<html>`, a `<style>` or a `style=` — is now a choice between two
+        // cascade layers in `crate::tiles::wrap::dressed`: the look is kept by
+        // the cascade rather than by a refusal, and a session may show the page
+        // it wrote.
+        let format = crate::tiles::Format::of(params.format, &params.body);
+        // A form quietly repaired is a form whose author believes something
+        // else is on screen, so this one is still refused with its reason.
         let files = params.files;
         if files.len() > crate::tiles::MAX_FILES {
             return Ok(deny(&format!(
@@ -402,7 +378,7 @@ impl Relay {
         let title = params.title.trim().to_string();
         let uri = self
             .core
-            .show_tile(session, title, params.body, files, form);
+            .show_tile(session, title, params.body, format, files, form);
         tracing::info!("tile shown: {uri}");
 
         // The URI is in the text and not only in `_meta`: the CLI does not
@@ -431,19 +407,16 @@ impl Relay {
              `uri` is the one `show_tile` returned. If you only REWROTE A FILE on \
              disk, that is all it takes: ARIA serves files where they are, so the \
              new content is already right — the tile only has to read it again. \
-             Give `body` only if the HTML itself changed."
+             Give `body` only if the content itself changed, with its `format` if \
+             that changed too."
     )]
     pub async fn refresh_tile(
         &self,
         Parameters(params): Parameters<RefreshTileParams>,
     ) -> Result<CallToolResult, ErrorData> {
         let body = params.body.filter(|text| !text.trim().is_empty());
-        if let Some(body) = body.as_deref()
-            && let Some(reason) = overrides_the_design(body)
-        {
-            return Ok(deny(&reason));
-        }
-        if self.core.refresh_tile(&params.uri, body) {
+        let format = crate::tiles::Format::of(params.format, body.as_deref().unwrap_or_default());
+        if self.core.refresh_tile(&params.uri, body, format) {
             tracing::info!("tile refreshed: {}", params.uri);
             Ok(CallToolResult::success(vec![ContentBlock::text(
                 "The tile is refreshed.",
@@ -618,14 +591,20 @@ mod tests {
     }
 }
 
+/// What the tool makes of a body, now that it refuses none.
+///
+/// The refusals this module replaces were `overrides_the_design`, settled with
+/// the user on 2026-10-30 and undone on 2026-12-10: a `<!doctype>`, an
+/// `<html>`, a `<style>` or a `style=` sent the tile back. The look is now kept
+/// by a cascade layer (`crate::tiles::wrap`) instead, and the only thing left
+/// to decide here is what language the body is in.
 #[cfg(test)]
-mod tile_guard {
-    use super::overrides_the_design;
+mod tile_contents {
+    use crate::tiles::Format;
 
-    /// Settled with the user on 2026-10-30: the tool returns plain content and
-    /// the core applies the look. These are the two ways a model takes it back.
+    /// The five bodies that used to be refused, and what each is read as now.
     #[test]
-    fn a_document_and_a_stylesheet_are_both_refused() {
+    fn what_was_refused_is_shown() {
         for body in [
             "<!doctype html><html><body><p>23°</p></body></html>",
             "<html><p>23°</p></html>",
@@ -633,57 +612,55 @@ mod tile_guard {
             "<style>p{color:red}</style><p>23°</p>",
             "<p style=\"color:red\">23°</p>",
         ] {
-            let refusal = overrides_the_design(body);
-            assert!(refusal.is_some(), "accepté à tort : {body}");
-            // The refusal has to say what to send instead, or the model
-            // retries the same thing.
-            let said = refusal.unwrap();
-            assert!(
-                said.contains("fragment") || said.contains("classes"),
-                "{said}"
-            );
+            assert_eq!(Format::of(None, body), Format::Html, "{body}");
         }
     }
 
-    /// And the shape that is meant to go through, untouched.
+    /// The vocabulary the description still announces is HTML, and the shortest
+    /// path for a tile that writes no CSS.
     #[test]
-    fn the_vocabulary_the_description_announces_is_accepted() {
+    fn the_announced_vocabulary_is_still_html() {
         for body in [
             "<p class=\"label\">Lyon</p><p class=\"big\">12°</p>",
             "<table><tr><th>Jour</th><th class=\"num\">°C</th></tr>\
              <tr><td>Demain</td><td class=\"num\">12</td></tr></table>",
             "<h2>Prévision</h2><ul><li>Averses</li></ul><p class=\"note\">source locale</p>",
-            "<p>Un <strong>total</strong> de <code>42</code>, <em>stable</em>.</p>",
         ] {
-            assert_eq!(overrides_the_design(body), None, "refusé à tort : {body}");
+            assert_eq!(Format::of(None, body), Format::Html, "{body}");
         }
     }
 
-    /// `lifestyle=` and `<styles>` are not what the guard is looking for, but
-    /// a careless `contains` would say they are.
+    /// A body with no tag in it is Markdown, declared or not: a model that
+    /// forgot the field is served rather than corrected.
     #[test]
-    fn the_guard_does_not_fire_on_a_word_that_merely_contains_style() {
-        assert_eq!(overrides_the_design("<p>un style de vie</p>"), None);
+    fn a_body_without_a_tag_is_read_as_markdown() {
+        assert_eq!(
+            Format::of(None, "# Lyon\n\n- 12 °C\n- averses\n"),
+            Format::Markdown
+        );
+        assert_eq!(Format::of(None, "Juste une phrase."), Format::Markdown);
+        // What the session declared always wins — Markdown that happens to
+        // hold an inline `<br>` included.
+        assert_eq!(
+            Format::of(Some(Format::Markdown), "a<br>b"),
+            Format::Markdown
+        );
     }
 
-    /// A script is **allowed**, and this test is here so nobody tightens it by
-    /// symmetry with `<style>`.
+    /// A script is **allowed**, and this test is here so nobody forbids it by
+    /// symmetry with the `<style>` that used to be refused.
     ///
     /// Reported on 2026-10-30: a tile showing the time showed the time it was
     /// when it was written, for ever. A tile is rendered once and never
-    /// refreshed, so anything that has to keep moving has to move itself —
-    /// and an inline script is the only way it can, since
-    /// [`crate::tiles::DEFAULT_CSP`] allows exactly that and nothing else.
-    /// Decision 61 already pays for it; this is what uses it.
+    /// refreshed, so anything that has to keep moving has to move itself — and
+    /// an inline script is the only way it can, which is what
+    /// `crate::tiles::DEFAULT_CSP` allows.
     #[test]
     fn a_clock_may_carry_the_script_that_makes_it_tick() {
         let clock = "<p class=\"label\">Heure locale</p><p class=\"big\" id=\"t\">–</p>\
              <script>setInterval(()=>{document.getElementById('t').textContent=\
              new Date().toLocaleTimeString('fr-FR')},1000)</script>";
-        assert_eq!(
-            overrides_the_design(clock),
-            None,
-            "une horloge doit pouvoir battre"
-        );
+        let page = crate::tiles::wrap::page("Heure", clock, Format::Html);
+        assert!(page.contains("setInterval"), "une horloge doit pouvoir battre");
     }
 }

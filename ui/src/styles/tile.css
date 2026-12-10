@@ -1,43 +1,34 @@
 /* ===========================================================================
-   Le dedans d'une tuile.
+   Le dedans d'une tuile — LE MODE PAR DÉFAUT.
 
    Ce fichier n'est PAS chargé par la fenêtre. Il est embarqué par le core
-   (`include_str!`) et servi avec chaque tuile, sur l'origine du bac à sable —
-   une origine séparée ne peut pas atteindre la feuille de style de la fenêtre,
-   donc la seule façon de partager le dessin est de l'embarquer.
+   (`include_str!`, dans `tiles::wrap`) et servi avec chaque tuile, sur
+   l'origine du bac à sable — une origine séparée ne peut pas atteindre la
+   feuille de style de la fenêtre, donc la seule façon de partager le dessin
+   est de l'embarquer.
 
    Il vit ici quand même, à côté de `tokens.css`, parce que la règle du dépôt
-   est que le dessin se modifie dans `ui/`. Une tuile qui ne ressemble pas au
-   reste est précisément ce que cette feuille existe pour empêcher.
+   est que le dessin se modifie dans `ui/`.
 
-   LE MODÈLE N'ÉCRIT PAS DE CSS. L'outil `show_tile` prend un fragment HTML
-   sémantique ; tout ce qui suit lui est appliqué par-dessus. Ajouter une
-   classe ici, c'est l'ajouter au vocabulaire que la description de l'outil
-   annonce — les deux se tiennent, et l'un sans l'autre ne sert à rien.
+   CE QUI A CHANGÉ LE 2026-12-10. Une tuile peut désormais écrire son propre
+   HTML, document complet et CSS compris. Deux conséquences pour ce fichier :
+
+   - il n'est posé que sur une tuile qui n'écrit AUCUN style (`tiles::wrap`,
+     fonction `dressed`). Le plancher commun — reset, police, diagrammes —
+     est dans `tile-base.css` ;
+   - il est posé dans un `@layer aria`, donc ce que la tuile écrit gagne
+     propriété par propriété. Rien ici n'a à être défendu par un `!important`.
+
+   Les classes annoncées par la description de `show_tile` vivent ici — big,
+   label, note, row, ok, warn, bad. Elles restent le chemin le plus court pour
+   une tuile qui ne veut pas écrire de CSS ; ajouter une classe ici, c'est
+   l'ajouter à cette description, et l'une sans l'autre ne sert à rien.
    =========================================================================== */
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
 body {
-  /* Transparent : la tuile elle-même porte son fond et son flou, dans
-     `TileLayer.vue`. Un second fond ici dessinerait un rectangle opaque
-     par-dessus les coins arrondis. */
-  background: transparent;
-  color: var(--text);
-  font-family: var(--font-read); /* readable body text, 2026-11-17 */
-  font-size: 15px;
-  line-height: 1.45;
-  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
 }
 
 /* Un enfant de conteneur flex reçoit `min-width: auto`, c'est-à-dire sa
@@ -145,6 +136,21 @@ code {
   flex-wrap: wrap;
 }
 
+/* Mermaid nomme ses propres éléments `label`, `note`, `row` — les mêmes mots
+   que nos classes. Vu à l'écran le jour où c'est arrivé : les étiquettes d'un
+   diagramme sortaient EN CAPITALES ESPACÉES, parce que `.label` est la
+   légende d'ARIA. Un diagramme rendu n'est pas du contenu de tuile, donc il
+   reprend ce qu'il hérite.
+
+   Ce que Mermaid déclare lui-même gagne déjà : sa feuille est injectée dans le
+   document, hors couche. Il ne s'agit ici que de ce qu'il ne déclare pas. */
+pre.mermaid[data-processed] :is(.label, .note, .row, .big, .ok, .warn, .bad) {
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+}
+
 /* --- listes et tableaux -------------------------------------------------- */
 
 ul,
@@ -207,13 +213,70 @@ th.num {
   color: var(--err);
 }
 
-img,
-svg {
-  max-width: 100%;
-  height: auto;
-}
-
 hr {
   border: 0;
   border-top: 1px solid var(--line);
+}
+
+/* --- ce que le Markdown produit ------------------------------------------
+   Rendu par le core depuis le 2026-12-10 (`tiles::markdown`). Ces éléments
+   n'étaient dessinés par rien : un fragment écrit à la main n'en contenait
+   jamais, un document Markdown en contient à chaque page. */
+
+h4,
+h5,
+h6 {
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+blockquote {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+  color: var(--dim);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Un bloc de code, par opposition à `code` en ligne. `pre.mermaid` a ses
+   propres règles dans `tile-base.css` et ne passe pas par ici. */
+pre:not(.mermaid) {
+  background: rgba(64, 220, 255, 0.05);
+  border: 1px solid var(--line-cool);
+  border-radius: var(--r-sm);
+  padding: 8px 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+pre:not(.mermaid) code {
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+del {
+  color: var(--dim);
+}
+
+/* Une liste de tâches : le point de liste n'a plus de sens à côté de la case. */
+li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -14px;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--amber);
+  margin-right: 6px;
+}
+
+/* Le renvoi d'une note de bas de page, et la note elle-même. */
+sup a,
+.footnote-definition {
+  font-size: 12px;
+  color: var(--dim);
 }

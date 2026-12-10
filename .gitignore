@@ -26,3 +26,8 @@ Thumbs.db
 
 # The DirectML ONNX Runtime, fetched by app/build.rs (decision 131).
 /app/resources/ort/
+
+# Mermaid, fetched by app/build.rs: 5.8 MB of minified JavaScript that draws a
+# tile's diagrams. Pinned and hashed there, so it is reproducible without
+# living in the repository.
+/app/resources/mermaid/

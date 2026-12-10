@@ -1,0 +1,80 @@
+/* ===========================================================================
+   Le plancher d'une tuile : le reset, la police de lecture, et ce qu'un
+   diagramme demande. TOUTE tuile reçoit ce fichier, qu'elle écrive du style
+   ou non.
+
+   Ce fichier n'est PAS chargé par la fenêtre. Il est embarqué par le core
+   (`include_str!`, dans `tiles::wrap`) et servi avec chaque tuile, sur
+   l'origine du bac à sable — une origine séparée ne peut pas atteindre la
+   feuille de style de la fenêtre.
+
+   La règle de partage, depuis le 2026-12-10 : le core pose cette feuille dans
+   un `@layer aria`, donc tout CSS que la tuile écrit elle-même gagne,
+   propriété par propriété. Rien ici n'a besoin d'être défendu, et rien ici ne
+   doit décider d'une mise en page : ce qui est opinioné vit dans `tile.css`,
+   qui n'est posé que sur une tuile sans style.
+   =========================================================================== */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  /* Transparent : la tuile elle-même porte son fond et son flou, dans
+     `TileLayer.vue`. Un second fond ici dessinerait un rectangle opaque
+     par-dessus les coins arrondis. */
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-read); /* readable body text, 2026-11-17 */
+  font-size: 15px;
+  line-height: 1.45;
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+/* Une image ou un SVG ne déborde jamais du panneau : une tuile descend à
+   210 px de large. */
+img,
+svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* --- les diagrammes ------------------------------------------------------ */
+
+/* Avant son rendu, et si Mermaid n'est pas là du tout, c'est une source : on
+   la rend lisible plutôt que de la laisser en texte nu. Mermaid remplace le
+   contenu et pose `data-processed` — d'où les deux états.
+
+   Le masquage pendant le rendu n'est PAS ici : il vient avec le script, dans
+   `tiles::wrap::MERMAID_BOOT`, sous une classe que le script retire. Une règle
+   de masquage inconditionnelle cacherait le diagramme pour toujours le jour où
+   le script ne se charge pas. */
+pre.mermaid {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  color: var(--dim);
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+
+pre.mermaid[data-processed] {
+  /* Rendu : plus une source, un dessin. Centré, et libre de sa chasse. */
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  text-align: center;
+  white-space: normal;
+}
+
+pre.mermaid[data-processed] svg {
+  /* Mermaid écrit une largeur en attribut ; la tuile est étroite et
+     redimensionnable, donc c'est la tuile qui décide. */
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
