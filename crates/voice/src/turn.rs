@@ -236,6 +236,21 @@ pub fn patience(transcript: &str, spoken_ms: u64) -> Duration {
     Duration::from_millis(lead.max(length))
 }
 
+/// How much silence a turn judged **unfinished** gets before it is handed on
+/// anyway, if it has words; `None` when it has none.
+///
+/// [`decide`] vetoes on the transcript alone, and nothing judges again until
+/// the next pause — so a sentence Parakeet left without a full stop, followed
+/// by silence, waited until the minute was up and was then dropped
+/// (2026-12-11, prosody 0.95 to 0.99 on four pauses). Long enough for someone
+/// looking for a word; the grace timer catches the rest.
+pub fn unfinished_wait(transcript: &str) -> Option<Duration> {
+    transcript
+        .chars()
+        .any(char::is_alphanumeric)
+        .then_some(Duration::from_millis(2_500))
+}
+
 /// The two signals, combined.
 ///
 /// `prosody` is Smart Turn's probability and `threshold` the exposed setting.
@@ -294,6 +309,16 @@ mod tests {
         assert!(patience(long, 6_000) > Duration::ZERO);
         assert!(patience(long, 12_000) >= patience(long, 6_000));
         assert!(patience("Donc.", 60_000) <= Duration::from_secs(1));
+    }
+
+    /// An unfinished turn with words still ends; silence alone gets nothing.
+    #[test]
+    fn an_unfinished_turn_is_not_kept_for_ever() {
+        let wait = unfinished_wait("la carte du trajet pour en").unwrap();
+        assert!(wait > patience("Donc.", 60_000), "longer than any finished turn");
+        assert!(wait <= Duration::from_secs(3));
+        assert_eq!(unfinished_wait(""), None);
+        assert_eq!(unfinished_wait(". . ."), None);
     }
 
     #[test]
