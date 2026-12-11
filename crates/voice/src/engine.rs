@@ -617,9 +617,14 @@ impl Engine {
 
         let decided = turn::decide(prosody, self.cal.turn_threshold, &transcript);
         let spoken_ms = (end.saturating_sub(spoke_from) * 1000 / crate::wav::SAMPLE_RATE as usize) as u64;
-        let patience = match decided {
-            turn::Turn::Over => turn::patience(&transcript, spoken_ms),
-            turn::Turn::Continuing => std::time::Duration::ZERO,
+        // What the turn becomes once its silence is spent: an unfinished one
+        // with words is handed on too, only later — see `unfinished_wait`.
+        let (patience, hand_on) = match decided {
+            turn::Turn::Over => (turn::patience(&transcript, spoken_ms), turn::Turn::Over),
+            turn::Turn::Continuing => match turn::unfinished_wait(&transcript) {
+                Some(wait) => (wait, turn::Turn::Over),
+                None => (std::time::Duration::ZERO, turn::Turn::Continuing),
+            },
         };
         // With a detector, the sound says whether the name was said — alone by
         // default since 2026-11-23 (sensitivity first, the transcript hears
@@ -633,10 +638,10 @@ impl Engine {
         let heard = Heard {
             audio: None,
             addressed,
-            sleep_request: decided == turn::Turn::Over
+            sleep_request: hand_on == turn::Turn::Over
                 && name::asks_for_sleep(&transcript, &self.name),
-            address_only: decided == turn::Turn::Over && self.name.is_address_only(&transcript),
-            turn: decided,
+            address_only: hand_on == turn::Turn::Over && self.name.is_address_only(&transcript),
+            turn: hand_on,
             prosody,
             at_seconds: end as f32 / crate::wav::SAMPLE_RATE as f32,
             transcript,
@@ -650,6 +655,7 @@ impl Engine {
         tracing::debug!(
             ms = patience.as_millis() as u64,
             spoken_ms,
+            unfinished = decided == turn::Turn::Continuing,
             "turn apparently over: a little more silence before answering"
         );
         let partial = Heard {
