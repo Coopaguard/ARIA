@@ -191,6 +191,26 @@ fn published_for(deep: bool) -> Vec<tools::ToolSpec> {
         .collect()
 }
 
+/// [`published`], knowing the sessions the main agent has work in.
+///
+/// The one path that serves the model. [`published`] above answers the
+/// questions that are about the catalogue itself — which names are permitted,
+/// what a schema looks like — and those have no business reading the
+/// conversation.
+///
+/// A core with no conversation going lists nothing, which is also the first
+/// turn after a start: there is nothing to come back to yet.
+fn published_knowing(core: &Core) -> Vec<tools::ToolSpec> {
+    let reachable = core
+        .conversation()
+        .map(|conversation| conversation.reachable(tools::REACHABLE))
+        .unwrap_or_default();
+    tools::catalogue_for(&reachable)
+        .into_iter()
+        .filter(|spec| !withheld(spec.name, deep_search()))
+        .collect()
+}
+
 /// The main agent's own MCP server.
 #[derive(Clone)]
 pub struct VoiceTools {
@@ -201,7 +221,11 @@ pub struct VoiceTools {
 impl VoiceTools {
     pub fn new(core: Arc<Core>) -> Self {
         let mut tool_router = ToolRouter::new();
-        for spec in published() {
+        // Built from the core, not from a constant: this runs once per MCP
+        // connection and the CLI opens one each turn, which is what makes the
+        // session list in `follows` current without ever repeating itself.
+        // See `agent::tools::catalogue_for`.
+        for spec in published_knowing(&core) {
             tool_router.add_route(route(spec));
         }
         // And the relay the CLI asks before running one of them. It is served

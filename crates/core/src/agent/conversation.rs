@@ -38,6 +38,7 @@ use crate::agent::clock::{self, Stamp};
 use crate::attachments::{self, Attachment, Media};
 use crate::agent::delegation::{self, Delegations};
 use crate::agent::journal::Journal;
+use crate::agent::sentences;
 use crate::agent::tools::DelegateTask;
 use crate::events::Event;
 use crate::providers::{AgentProvider, LaunchSpec};
@@ -404,6 +405,16 @@ impl Conversation {
         }
     }
 
+    /// The sessions the agent may come back to, newest first, for the
+    /// catalogue it is served each turn.
+    ///
+    /// Read from here rather than from the store: this is the live pairing,
+    /// and a session the agent can actually reach is the only one worth
+    /// offering it. The store's rows are the interface's business.
+    pub fn reachable(&self, most: usize) -> Vec<delegation::Reachable> {
+        self.delegations.reachable(most)
+    }
+
     /// How many entries the live journal holds.
     ///
     /// The count `Pilot::conversation` has promised a caller since it was
@@ -460,7 +471,12 @@ impl Conversation {
                 {
                     Ok(reached) => {
                         tracing::info!(task = %call.task, follows = previous, "follow-up sent to the same session");
-                        self.delegations.record(&id, reached);
+                        // Whatever this session was waiting on, the agent has
+                        // just decided this is the answer. Cleared for **this**
+                        // session only: another one's question is still
+                        // standing, and must go on saying so.
+                        self.delegations.answered(reached);
+                        self.delegations.record(&id, reached, &call.task);
                         let pending = self
                             .journal
                             .lock()
@@ -532,7 +548,7 @@ impl Conversation {
         // Recorded only once the session exists. A pairing made before the
         // launch would survive a failed launch and wait for a result from a
         // process that never started.
-        self.delegations.record(&id, session);
+        self.delegations.record(&id, session, &call.task);
         // Epic 05, and the decision is the agent's: a session named a project
         // is kept so the conversation can come back to it; one that named none
         // is throwaway and its identifier is never stored. Written here and not
@@ -575,8 +591,14 @@ impl Conversation {
                 // (2026-11-27), and the answer must reach that session, not
                 // open another. Said here, where it applies, rather than in
                 // the system prompt, which pays for it on every turn.
-                if returned.speak.trim_end().ends_with('?') {
+                if let Some(question) = sentences::question_asked(&returned.speak) {
                     returned.inform_agent.push_str(" (The answer goes to this task, with follows.)");
+                    // And held, so it outlives this one message. On 2026-12-12
+                    // two sessions asked a question a second apart; the note
+                    // above said « this task » to each of them, which names
+                    // nothing once there are two. The catalogue lists them by
+                    // id from now on — see `Delegations::asked`.
+                    self.delegations.asked(*session, question);
                 }
                 let proposals = self.core.take_memory_proposals(*session);
                 returned
@@ -978,7 +1000,7 @@ mod tests {
             .lock()
             .unwrap()
             .delegated(clock::now(), "t1", "la météo");
-        conversation.delegations.record("t1", session);
+        conversation.delegations.record("t1", session, "la météo");
         // Subscribed: the hold reads the marks from its first tick.
         tokio::time::sleep(Duration::from_millis(50)).await;
 
@@ -1024,7 +1046,7 @@ mod tests {
             .lock()
             .unwrap()
             .delegated(clock::now(), "t1", "les membres");
-        conversation.delegations.record("t1", session);
+        conversation.delegations.record("t1", session, "les membres");
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         // The turn delegated and goes on thinking; the result comes back.

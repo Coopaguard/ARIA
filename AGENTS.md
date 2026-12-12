@@ -114,7 +114,14 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   named in the task wins, and it says in its answer where it put the file. No `delegate_task` field: the catalogue
   has 5 bytes left, and a folder chosen by a model wants the path guard that does not exist yet
   (`docs/todos/security-guards.md`). The ready session is granted that folder in advance, since it never varies.
-- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, the screen tool 170, system prompt 1750.
+- **The sessions the agent may come back to ride in the catalogue**, in `follows`'s own description: the post is
+  rebuilt from the core on every MCP connection and the CLI opens one per turn, so the list is current and never
+  accumulates — which a message would. Each names its id, what it is for, and **what it is waiting on**: a
+  session's question is found wherever it put it and held, so the agent routes an answer instead of guessing
+  which of two questions a bare « Saint-Just » closes. Waiting sessions survive a list cut; the rest may be
+  dropped, since an old task id still resolves.
+- Budgets, held by tests: tool catalogue 3150 bytes sent per turn and 3300 with six sessions open, the screen
+  tool 170, system prompt 1750.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.
 
