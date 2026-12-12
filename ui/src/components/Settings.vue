@@ -405,7 +405,12 @@ const NOT_INSTALLED = computed(() => tr({ fr: "non installé", en: "not installe
 function pickAgentKind(kind: AgentKind) {
   if (kind === agentKind.value) return;
   const choices = agentChoices(kind);
-  const first = choices.find((c) => !isMissing("voice", c.id)) ?? choices[0];
+  // Never the API, whatever is installed: it is the one post billed per
+  // token, and on a machine with no CLI at all it would otherwise be the
+  // first entry nothing says is missing — ARIA choosing it for the user,
+  // which is exactly what reopening that rule was not allowed to do.
+  const first =
+    choices.find((c) => c.kind !== "api" && !isMissing("voice", c.id)) ?? choices[0];
   if (first) pickEngine("voice", first.id);
 }
 
