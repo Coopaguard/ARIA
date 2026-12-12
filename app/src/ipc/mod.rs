@@ -1875,6 +1875,33 @@ pub fn save_hf_token(
     Ok(())
 }
 
+/// Whether the completion API's key is saved — **never the key itself**.
+///
+/// The same shape as [`hf_token`] above, and the same reason: the settings
+/// screen has to show « enregistrée » or an empty field, and it needs nothing
+/// more than that to do it.
+#[tauri::command]
+pub fn api_key_stored(ipc: State<'_, Ipc>) -> bool {
+    ipc.core.has_api_key()
+}
+
+/// What the user typed in the settings, straight into the system store.
+///
+/// The second place a secret value crosses the IPC, after `secret_submit`, and
+/// the last. It is not logged, not published, and not shown to any model; the
+/// next start of the post reads it from the store.
+#[tauri::command]
+pub fn api_key_save(ipc: State<'_, Ipc>, key: String) -> Result<(), String> {
+    ipc.core.set_api_key(&key)
+}
+
+/// Erase it. The post already running keeps the key it read; the next start
+/// has none and says so.
+#[tauri::command]
+pub fn api_key_forget(ipc: State<'_, Ipc>) {
+    ipc.core.forget_api_key();
+}
+
 #[cfg(test)]
 mod tiles_tests {
     use super::free_name;

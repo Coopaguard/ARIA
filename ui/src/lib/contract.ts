@@ -373,6 +373,54 @@ export interface Agent {
     args: string[];
     no_transcript: boolean;
   };
+  /** Where the completion-API engine points. **The key is not in here** — it is
+   *  in the system keyring, and the window only ever learns whether there is one
+   *  (`apiKeyStored`). */
+  api: ApiAgent;
+}
+
+/** `crate::config::ApiAgent`: the endpoint behind a main agent on an API. */
+export interface ApiAgent {
+  /** A preset's id, or `custom`. Unknown reads as the first preset. */
+  provider: string;
+  /** Wins over the preset's address when filled — a proxy, or a gateway of
+   *  one's own. */
+  base_url: string;
+  /** Which wire a hand-typed address speaks. Ignored for a preset, which
+   *  declares its own: a preset the file could re-point would mean nothing. */
+  wire: Wire;
+}
+
+/**
+ * `aria_core::agent::api::Wire`: how a provider wants to be spoken to.
+ *
+ * Two, each read from its own documentation rather than guessed from the other.
+ * An OpenAI-compatible client reaching the Anthropic API through its
+ * compatibility endpoint was rejected: a compatibility layer is the one path a
+ * provider does not test its own features against.
+ */
+export type Wire = "anthropic" | "open_ai";
+
+/** One provider the settings offer without an address being typed. */
+export interface ApiPreset {
+  id: string;
+  display_name: string;
+  /** Empty for the one the user types. */
+  base_url: string;
+  wire: Wire;
+  /** The model to start on when the field is empty; empty where naming one
+   *  would be a guess. A per-provider model catalogue is a fact about somebody
+   *  else's product, which this project never restates from memory. */
+  model: string;
+}
+
+/** What the completion-API group offers. Declared by the core, passed on here. */
+export interface ApiChoices {
+  presets: ApiPreset[];
+  /** Offered for a hand-typed address only. */
+  wires: { wire: Wire; label: string }[];
+  /** The id of the one preset whose address the user types. */
+  custom: string;
 }
 
 /**
@@ -732,6 +780,9 @@ export interface PostEngines {
 export interface Engines {
   voice: PostEngines;
   delegation: PostEngines;
+  /** Sent whatever is selected, so the API group does not appear a round trip
+   *  late when the engine is switched to it. */
+  api: ApiChoices;
 }
 
 export interface ProviderInfo {
