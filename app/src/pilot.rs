@@ -162,6 +162,10 @@ async fn start_engine(app: AppHandle, core: Arc<Core>) {
         start_vibe(app, core, agent, model, skills).await;
         return;
     }
+    if agent.engine == aria_core::agent::api::ID {
+        start_api(app, core, agent, model, skills).await;
+        return;
+    }
 
     let command = crate::engines::claude_command(&agent.command);
     let mut config = aria_core::agent::pilot::config_with(&core, &command, &model, &agent.persona);
@@ -250,6 +254,66 @@ async fn start_vibe(
         core.set_fault(Part::Main, Some(said));
     }
     installed(&app, &core, started, "Vibe main agent unavailable");
+}
+
+/// The main agent on a completion API — `aria_core::agent::api`.
+///
+/// The key is read **here**, from the system store, and goes nowhere but into
+/// the config this function builds: the core never looks for a keyring, and
+/// `app/` never writes a key to a file.
+///
+/// No fallback to a CLI, unlike a local model that will not load. The two
+/// failures are not alike: a missing `llama-server` or a download cut short is
+/// the machine's, and the user did not ask for it, whereas a key that is not
+/// there or an address that is wrong is this engine's own setting — falling
+/// back would hide the one thing they have to fix, in a screen they chose it
+/// in. The window says what is missing instead.
+async fn start_api(
+    app: AppHandle,
+    core: Arc<Core>,
+    agent: crate::config::Agent,
+    model: String,
+    skills: Option<String>,
+) {
+    let api = &agent.api;
+    let preset = api.preset();
+    // Claude Haiku is this field's shipped default and the Anthropic preset's
+    // answer too, so it stands; on a provider that names no model of its own
+    // the field is what there is, and an empty one is said rather than guessed
+    // at (`ApiConfig::problem`).
+    let model = api_model(model.trim(), preset);
+    let config = aria_core::agent::api::ApiConfig {
+        base_url: api.base_url(),
+        wire: api.wire(),
+        model,
+        key: core.api_key().unwrap_or_default(),
+        persona: agent.persona.clone(),
+        skills,
+        instructions_file: core.home().main,
+    };
+    let started = aria_core::agent::pilot::Pilot::start_api(Arc::clone(&core), config).await;
+    installed(&app, &core, started, "API main agent unavailable");
+}
+
+/// The model the API post runs, from the one field every engine shares.
+///
+/// `agent.model` says `claude-haiku-5-5` in every file written before this
+/// engine existed — it is that field's shipped default — which is also the
+/// Anthropic preset's own answer, so there it stands. On any other provider it
+/// is another engine's leftover, and it is **cleared** rather than sent: a
+/// provider answering 404 about a model nobody chose is a worse message than
+/// « aucun modèle nommé », which says what to do and where.
+/// Only that one case is touched. A model whose name we do not recognise is
+/// the user's business on either wire — a proxy may serve anything under any
+/// name, and second-guessing it would be the abstraction costing them a post
+/// that would have worked.
+fn api_model(set: &str, preset: aria_core::agent::api::Preset) -> String {
+    let leftover = preset.wire == aria_core::agent::api::Wire::OpenAi
+        && set.to_lowercase().starts_with("claude");
+    if set.is_empty() || leftover {
+        return preset.model.to_string();
+    }
+    set.to_string()
 }
 
 /// Families another engine may have left in the model field.
@@ -541,6 +605,26 @@ mod tests {
                 note: String::new(),
             })
             .collect()
+    }
+
+    /// The shipped Haiku stands on the Anthropic preset and is cleared on the
+    /// others; anything else the user typed is left alone on both wires.
+    #[test]
+    fn the_api_post_keeps_a_model_it_can_use_and_clears_another_engines() {
+        use aria_core::agent::api;
+
+        let shipped = aria_core::agent::session::MODEL;
+        assert_eq!(api_model(shipped, api::ANTHROPIC), shipped);
+        // On an OpenAI-compatible provider the same value is a leftover. Empty
+        // means « aucun modèle nommé », which says what to do.
+        assert_eq!(api_model(shipped, api::OPENAI), "");
+        assert_eq!(api_model("", api::OPENAI), "");
+        assert_eq!(api_model("", api::ANTHROPIC), shipped);
+        // Named by hand: left alone, on either wire. A proxy may serve
+        // anything under any name.
+        assert_eq!(api_model("gpt-x-mini", api::OPENAI), "gpt-x-mini");
+        assert_eq!(api_model("mistral-small-latest", api::MISTRAL), "mistral-small-latest");
+        assert_eq!(api_model("llama-3.3-70b", api::ANTHROPIC), "llama-3.3-70b");
     }
 
     /// Another engine's model is replaced; a Codex one chosen by hand stays.

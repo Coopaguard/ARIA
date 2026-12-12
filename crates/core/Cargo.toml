@@ -47,6 +47,28 @@ http = "1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
+# TLS, for the one peer that is not on this machine: the completion API of the
+# main agent's API post (`agent::api`).
+#
+# `tokio-rustls` and nothing more, and that is the whole of what a remote peer
+# adds here: `hyper` already does the HTTP, and the server-sent-events reader is
+# the one `agent::local` uses. `reqwest` would have brought a second client
+# stack for redirects, proxies and a connection pool — see
+# `agent::api::client`'s header for why this engine wants none of the three.
+#
+# `ring` rather than the default `aws-lc-rs`: both are already in the lock file,
+# `ring` builds without CMake or NASM, and the provider is named explicitly in
+# `tls_config` rather than left to a process default — with two providers
+# compiled in the workspace, `ClientConfig::builder()` panics.
+tokio-rustls = { version = "0.26", default-features = false, features = [
+    "ring",
+    "tls12",
+    "logging",
+] }
+# The public roots. The platform store is the case `docs/todos/api-engine.md`
+# records; a public API endpoint is signed by one of these.
+webpki-roots = "1"
+
 # The audio of a turn travels to the local model as base64 WAV. Already in the
 # tree several times over.
 base64 = "0.22"

@@ -41,6 +41,9 @@
 import { computed, ref, watch } from "vue";
 
 import {
+  apiKeyForget,
+  apiKeySave,
+  apiKeyStored,
   autostart as readAutostart,
   getConfig,
   gpuCard,
@@ -71,6 +74,7 @@ import {
   ENGINE_LABEL,
   PROFILE_LABEL,
   TIER_LABEL,
+  type ApiPreset,
   type Config,
   type EngineChoice,
   type EngineKind,
@@ -83,6 +87,7 @@ import {
   type PhononVoice,
   type ProviderInfo,
   type VoiceEngine,
+  type Wire,
   type AsrVariant,
   type Sensitivity,
 } from "../lib/contract";
@@ -250,6 +255,80 @@ const voiceModels = computed<ModelChoice[]>(() => {
 
 
 /**
+ * The completion-API group — `aria_core::agent::api`.
+ *
+ * Shown only when the voice post is on that engine, because it is the only
+ * engine any of it means anything to. The providers and the wires come from
+ * the core like every other list on this screen: a table here is the table
+ * that ends up disagreeing with the one that decides.
+ */
+const onApi = computed(() => draft.value?.agent.engine === "api");
+const apiPresets = computed<ApiPreset[]>(() => engineList.value?.api.presets ?? []);
+/** The preset in force. An empty or unknown id is the first one, as in the core. */
+const apiPreset = computed<ApiPreset | null>(
+  () =>
+    apiPresets.value.find((p) => p.id === draft.value?.agent.api.provider) ??
+    apiPresets.value[0] ??
+    null,
+);
+/** The one preset whose address and wire the user types. */
+const apiTyped = computed(
+  () => !!apiPreset.value && apiPreset.value.id === engineList.value?.api.custom,
+);
+
+/**
+ * Another provider.
+ *
+ * The address is emptied with it, so the new preset's own is used: a base URL
+ * left over from the previous provider is the one mistake this field can make
+ * that nothing else would catch. The model goes the same way, for the reason
+ * `pickEngine` empties it.
+ */
+function pickApiProvider(id: string) {
+  if (!draft.value) return;
+  draft.value.agent.api.provider = id;
+  draft.value.agent.api.base_url = "";
+  draft.value.agent.model = "";
+  void save();
+}
+
+/**
+ * The key: whether one is saved, and the field to type a new one in.
+ *
+ * **The window never holds the key.** It learns that there is one, sends what
+ * was typed straight to the system keyring, and forgets it — so there is
+ * nothing here for a tile's script or a crash report to pick up. See
+ * `aria_core::agent::api::SECRET_SCOPE`.
+ */
+const keyStored = ref(false);
+const keyTyped = ref("");
+const keyError = ref<string | null>(null);
+apiKeyStored()
+  .then((has) => (keyStored.value = has))
+  .catch(() => (keyStored.value = false));
+
+async function saveKey() {
+  const typed = keyTyped.value.trim();
+  if (!typed) return;
+  keyError.value = null;
+  try {
+    await apiKeySave(typed);
+    keyStored.value = true;
+    // Dropped the moment it is saved, and before anything can read it back.
+    keyTyped.value = "";
+  } catch (e) {
+    keyError.value = String(e);
+  }
+}
+
+async function forgetKey() {
+  keyError.value = null;
+  await apiKeyForget();
+  keyStored.value = false;
+  keyTyped.value = "";
+}
+
+/**
  * Point a post at another engine.
  *
  * Saved like every other setting — on leaving the field — and read at start-up
@@ -326,7 +405,12 @@ const NOT_INSTALLED = computed(() => tr({ fr: "non installé", en: "not installe
 function pickAgentKind(kind: AgentKind) {
   if (kind === agentKind.value) return;
   const choices = agentChoices(kind);
-  const first = choices.find((c) => !isMissing("voice", c.id)) ?? choices[0];
+  // Never the API, whatever is installed: it is the one post billed per
+  // token, and on a machine with no CLI at all it would otherwise be the
+  // first entry nothing says is missing — ARIA choosing it for the user,
+  // which is exactly what reopening that rule was not allowed to do.
+  const first =
+    choices.find((c) => c.kind !== "api" && !isMissing("voice", c.id)) ?? choices[0];
   if (first) pickEngine("voice", first.id);
 }
 
@@ -962,13 +1046,13 @@ async function save() {
         <div class="srow">
           <div class="lbl">
             <div class="n">
-              {{ agentKind === "local" ? tr({ fr: "Modèle vocal", en: "Voice model" }) : "CLI" }}
+              {{ agentKind === "local" ? tr({ fr: "Modèle vocal", en: "Voice model" }) : tr({ fr: "Assistant", en: "Assistant" }) }}
             </div>
           </div>
           <select
             class="txt wide"
             :value="draft.agent.engine"
-            :aria-label="agentKind === 'local' ? tr({ fr: 'Modèle vocal', en: 'Voice model' }) : 'CLI'"
+            :aria-label="agentKind === 'local' ? tr({ fr: 'Modèle vocal', en: 'Voice model' }) : tr({ fr: 'Assistant', en: 'Assistant' })"
             @change="pickEngine('voice', $event)"
           >
             <option
@@ -982,7 +1066,132 @@ async function save() {
           </select>
         </div>
 
-        <template v-if="agentKind === 'cli' && full">
+        <!-- The completion API, when that is what holds the conversation.
+             The one post billed per token, and the screen says so rather than
+             letting someone find out on an invoice: ARIA chooses it for
+             nobody, and the per-token rule of 2026-10-24 was reopened only so
+             the choice could exist (`aria_core::agent::api`). -->
+        <template v-if="onApi">
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">{{ tr({ fr: "Fournisseur", en: "Provider" }) }}</div>
+            <div class="d">
+              {{ tr({ fr: "Cette conversation est facturée au jeton, à chaque phrase. Les autres modes ne le sont pas.", en: "This conversation is billed per token, on every sentence. The other modes are not." }) }}
+            </div>
+          </div>
+          <select
+            class="txt wide"
+            :value="apiPreset?.id"
+            :aria-label="tr({ fr: 'Fournisseur de l\'API', en: 'The API\'s provider' })"
+            @change="pickApiProvider(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="p in apiPresets" :key="p.id" :value="p.id">
+              {{ p.display_name }}
+            </option>
+          </select>
+        </div>
+
+        <!-- Shown for every provider and not only for « Autre »: what it
+             serves beyond a gateway of one's own is a proxy in front of a
+             known provider, which is the same field. Left empty it is the
+             preset's own address, which the placeholder shows. -->
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">{{ tr({ fr: "Adresse", en: "Address" }) }}</div>
+            <div class="d">
+              {{ apiTyped
+                ? tr({ fr: "L'adresse de base de l'API, avec https:// — ARIA ajoute le reste du chemin.", en: "The API's base address, with https:// — ARIA appends the rest of the path." })
+                : tr({ fr: "Laisse vide pour l'adresse du fournisseur. À remplir seulement pour passer par un relais.", en: "Leave empty for the provider's own address. Fill it only to go through a relay." }) }}
+            </div>
+          </div>
+          <input
+            class="txt wide"
+            :value="draft.agent.api.base_url"
+            :placeholder="apiPreset?.base_url || 'https://'"
+            :aria-label="tr({ fr: 'Adresse de base de l\'API', en: 'The API\'s base address' })"
+            spellcheck="false"
+            @change="draft.agent.api.base_url = ($event.target as HTMLInputElement).value.trim(); save()"
+          />
+        </div>
+
+        <!-- Asked only for an address we know nothing about. A preset declares
+             its own wire, and one the screen could re-point would be a preset
+             that means nothing. -->
+        <div v-if="apiTyped" class="srow">
+          <div class="lbl">
+            <div class="n">{{ tr({ fr: "Format", en: "Format" }) }}</div>
+            <div class="d">
+              {{ tr({ fr: "La plupart des fournisseurs parlent le format OpenAI.", en: "Most providers speak the OpenAI format." }) }}
+            </div>
+          </div>
+          <select
+            class="txt wide"
+            :value="draft.agent.api.wire"
+            :aria-label="tr({ fr: 'Format de l\'API', en: 'The API\'s format' })"
+            @change="draft.agent.api.wire = ($event.target as HTMLSelectElement).value as Wire; save()"
+          >
+            <option v-for="w in engineList?.api.wires ?? []" :key="w.wire" :value="w.wire">
+              {{ w.label }}
+            </option>
+          </select>
+        </div>
+
+        <!-- A free field and not a list: a per-provider model catalogue is a
+             fact about somebody else's product, and this project references or
+             re-measures those rather than restating them from memory. -->
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">{{ tr({ fr: "Modèle", en: "Model" }) }}</div>
+            <div class="d">
+              {{ tr({ fr: "Son identifiant complet, tel que le fournisseur l'écrit. Le moins cher suffit : ce poste répond à chaque phrase.", en: "Its full identifier, as the provider writes it. The cheapest is enough: this post answers every sentence." }) }}
+            </div>
+          </div>
+          <input
+            class="txt wide"
+            :value="draft.agent.model"
+            :placeholder="apiPreset?.model || 'claude-haiku-5-5'"
+            :aria-label="tr({ fr: 'Modèle de l\'agent principal', en: 'Main agent\'s model' })"
+            spellcheck="false"
+            @change="draft.agent.model = ($event.target as HTMLInputElement).value.trim(); save()"
+          />
+        </div>
+
+        <!-- The key never comes back out: the window is told whether there is
+             one, the value goes straight to the system keyring, and nothing
+             written to `aria.toml` holds it. -->
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">{{ tr({ fr: "Clé d'API", en: "API key" }) }}</div>
+            <div class="d">
+              {{ keyStored
+                ? tr({ fr: "Enregistrée dans le trousseau de Windows. Saisis-en une autre pour la remplacer.", en: "Saved in the Windows keyring. Type another to replace it." })
+                : tr({ fr: "Enregistrée dans le trousseau de Windows, jamais dans un fichier et jamais montrée à un modèle.", en: "Saved in the Windows keyring, never in a file and never shown to a model." }) }}
+              {{ tr({ fr: "Elle est lue au démarrage suivant de l'agent.", en: "It is read at the agent's next start." }) }}
+              <template v-if="keyError"><br /><b>{{ keyError }}</b></template>
+            </div>
+          </div>
+          <div class="pair">
+            <input
+              class="txt"
+              type="password"
+              v-model="keyTyped"
+              :placeholder="keyStored ? '••••••••' : 'sk-…'"
+              :aria-label="tr({ fr: 'Clé d\'API', en: 'API key' })"
+              spellcheck="false"
+              autocomplete="off"
+              @keyup.enter="saveKey"
+            />
+            <button class="hudbtn" :disabled="!keyTyped.trim()" @click="saveKey">
+              {{ tr({ fr: "enregistrer", en: "save" }) }}
+            </button>
+            <button v-if="keyStored" class="hudbtn" @click="forgetKey">
+              {{ tr({ fr: "effacer", en: "erase" }) }}
+            </button>
+          </div>
+        </div>
+        </template>
+
+        <template v-if="agentKind === 'cli' && !onApi && full">
         <!-- No command row since 2026-11-28: each CLI finds its own program,
              and `agent.command` in `aria.toml` still points elsewhere. -->
 

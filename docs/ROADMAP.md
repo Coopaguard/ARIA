@@ -40,6 +40,7 @@ what is already known; delete both when the task is done.
 - [ ] [Actions: what ARIA does on the machine](todos/actions.md)
 - [ ] [Cadence: scheduled tasks and watch](todos/cadence.md)
 - [ ] [Connectors and skills, and adding a capability](todos/connectors-and-skills.md)
+- [ ] [Completion-API main agent: what is left](todos/api-engine.md)
 - [ ] [Other engines: opencode](todos/other-engines.md)
 
 ## Memory

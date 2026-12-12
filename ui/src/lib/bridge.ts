@@ -345,6 +345,28 @@ export async function saveHfToken(token: string): Promise<void> {
 }
 
 /**
+ * Whether the completion API's key is saved. **Never the key itself.**
+ *
+ * The window shows « enregistrée » or an empty field, and needs nothing more
+ * than this to do it: the key goes from the form to the system keyring and is
+ * read back only by the core, at the next start of the post.
+ */
+export async function apiKeyStored(): Promise<boolean> {
+  return invoke<boolean>("api_key_stored");
+}
+
+/** Save the key in the system keyring. Rejected with its reason when there is
+ *  no keyring at all, in which case nothing was written anywhere. */
+export async function apiKeySave(key: string): Promise<void> {
+  return invoke<void>("api_key_save", { key });
+}
+
+/** Erase it. The post already running keeps the key it read. */
+export async function apiKeyForget(): Promise<void> {
+  return invoke<void>("api_key_forget");
+}
+
+/**
  * Write what the first-run screen learned about the user into the memory.
  *
  * Returns the page it went to — `profil/jeanne` — or `null` when every field

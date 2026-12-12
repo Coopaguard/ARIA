@@ -278,6 +278,48 @@ fn resolve(post: Post, asked: &str) -> String {
 pub struct Engines {
     pub voice: PostEngines,
     pub delegation: PostEngines,
+    /// What the completion-API group offers, when the voice post is on it.
+    ///
+    /// Serialised whatever is selected, like the dropdowns themselves: the
+    /// screen draws the group when the engine is `api`, and asking for a
+    /// second round trip at that moment would make the group appear late.
+    pub api: ApiChoices,
+}
+
+/// The providers and the wires the API post can be pointed at.
+///
+/// Declared by the core (`aria_core::agent::api`) and only passed on here, for
+/// the reason decision 5 exists: a second table in the window is the table that
+/// disagrees with the one that decides.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ApiChoices {
+    pub presets: Vec<aria_core::agent::api::Preset>,
+    /// Offered for a hand-typed address only — a preset declares its own.
+    pub wires: Vec<WireChoice>,
+    /// The id of the one preset whose address the user types.
+    pub custom: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct WireChoice {
+    pub wire: aria_core::agent::api::Wire,
+    pub label: String,
+}
+
+impl Default for ApiChoices {
+    fn default() -> Self {
+        Self {
+            presets: aria_core::agent::api::presets().to_vec(),
+            wires: aria_core::agent::api::Wire::ALL
+                .into_iter()
+                .map(|wire| WireChoice {
+                    wire,
+                    label: wire.label().to_string(),
+                })
+                .collect(),
+            custom: aria_core::agent::api::CUSTOM.id.to_string(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -360,6 +402,14 @@ fn ask(post: Post, id: &str, command: &str) -> Vec<ModelChoice> {
     if aria_core::agent::local::find(id).is_some() {
         return Vec::new();
     }
+    // Nor does the API post, and for a reason rather than an omission: a
+    // per-provider model catalogue is a fact about somebody else's product,
+    // which this project references or re-measures and never restates from
+    // memory — so the model is a field the user fills. See
+    // `aria_core::agent::api::Preset`.
+    if id == aria_core::agent::api::ID {
+        return Vec::new();
+    }
     match id {
         #[cfg(debug_assertions)]
         aria_core::providers::echo::ID => aria_core::providers::echo::Echo.models(),
@@ -408,6 +458,7 @@ pub fn listing(config: &crate::config::Config) -> Engines {
             &config.delegation.engine,
             &config.delegation.command,
         ),
+        api: ApiChoices::default(),
     }
 }
 
@@ -466,8 +517,15 @@ mod tests {
     #[test]
     fn the_second_engine_is_selectable_for_delegation_in_debug() {
         let listing = listing(&crate::config::Config::default());
-        // The four CLIs, and the two local models of epic 10.
-        assert_eq!(listing.voice.choices.len(), 6);
+        // The four CLIs, the two local models of epic 10, and the API.
+        assert_eq!(listing.voice.choices.len(), 7);
+        // The API post names no model: the catalogue is the provider's and we
+        // do not restate it. The field is what there is.
+        assert!(ask(Post::Voice, aria_core::agent::api::ID, "").is_empty());
+        // And the providers reach the screen from the core, not from a table
+        // of their own here.
+        assert_eq!(listing.api.presets.len(), aria_core::agent::api::presets().len());
+        assert_eq!(listing.api.wires.len(), 2);
         // The four CLIs, and the echo in debug.
         assert_eq!(
             listing.delegation.choices.len(),

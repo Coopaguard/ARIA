@@ -242,6 +242,62 @@ pub struct Agent {
     /// How a local main agent is run, when [`Self::engine`] names one —
     /// epic 10. Ignored for the CLI.
     pub local: LocalAgent,
+
+    /// Where a main agent on a completion API points, when [`Self::engine`]
+    /// is `api`. Ignored otherwise, and **the key is not in here**: it is in
+    /// the system store (`aria_core::agent::api::SECRET_SCOPE`).
+    pub api: ApiAgent,
+}
+
+/// The endpoint behind a main agent on a completion API.
+///
+/// The same shape [`LocalAgent`] has, for the same reason: one engine id, and
+/// everything that engine needs beside it. Three fields and no key — a key in
+/// `~/.aria/config` in clear is the thing this product does not do.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ApiAgent {
+    /// A preset's id, or `custom`. Empty reads as the first preset, and an
+    /// unknown one too: a typo in this file costs a setting, never the
+    /// assistant. See `aria_core::agent::api::preset`.
+    pub provider: String,
+    /// The base URL. **Wins over the preset's when it is filled**, which is
+    /// what makes a proxy in front of a known provider possible as well as a
+    /// gateway nobody here has heard of.
+    pub base_url: String,
+    /// Which wire a hand-typed address speaks. Ignored for a preset, which
+    /// declares its own — a preset whose wire the file could override would be
+    /// a preset that means nothing.
+    pub wire: aria_core::agent::api::Wire,
+}
+
+impl ApiAgent {
+    /// The preset this names.
+    pub fn preset(&self) -> aria_core::agent::api::Preset {
+        aria_core::agent::api::preset(&self.provider)
+    }
+
+    /// Where the requests actually go: the typed address if there is one, the
+    /// preset's otherwise.
+    pub fn base_url(&self) -> String {
+        let typed = self.base_url.trim();
+        if typed.is_empty() {
+            self.preset().base_url.to_string()
+        } else {
+            typed.to_string()
+        }
+    }
+
+    /// Which wire is actually spoken: the preset's, and the typed one only
+    /// where the preset is the typed one.
+    pub fn wire(&self) -> aria_core::agent::api::Wire {
+        let preset = self.preset();
+        if preset.id == aria_core::agent::api::CUSTOM.id {
+            self.wire
+        } else {
+            preset.wire
+        }
+    }
 }
 
 /// The `llama-server` behind a local main agent.
@@ -445,6 +501,7 @@ impl Default for Agent {
             model: aria_core::agent::session::MODEL.into(),
             persona: String::new(),
             local: LocalAgent::default(),
+            api: ApiAgent::default(),
         }
     }
 }
@@ -681,6 +738,60 @@ mod tests {
             toml::from_str("[listen]\nasr = \"int8\"\ninterruption = \"low\"").unwrap();
         assert_eq!(light.listen.asr, aria_voice::asr::Variant::Int8);
         assert_eq!(light.listen.interruption, crate::voice::Sensitivity::Low);
+    }
+
+    /// A file from before the API post reads as the first preset, with no key
+    /// and therefore a post that will not start — which is right: nobody who
+    /// has not chosen this engine should find themselves on it.
+    #[test]
+    fn an_older_file_reads_the_api_post_as_the_first_preset_and_no_key() {
+        use aria_core::agent::api;
+
+        let config: Config = toml::from_str("profile = \"normal\"").unwrap();
+        assert_ne!(config.agent.engine, api::ID, "never the default");
+        let empty = &config.agent.api;
+        assert_eq!(empty.preset().id, api::ANTHROPIC.id);
+        assert_eq!(empty.base_url(), api::ANTHROPIC.base_url);
+        assert_eq!(empty.wire(), api::Wire::Anthropic);
+        // The file carries no key, and there is no field for one in it.
+        assert!(!toml::to_string_pretty(&config).unwrap().contains("key"));
+    }
+
+    /// A preset's wire is the preset's: a file cannot point `provider =
+    /// "anthropic"` at `chat/completions`, which would be a preset that means
+    /// nothing. The typed address, which has no wire of its own, keeps the one
+    /// the file gives it.
+    #[test]
+    fn a_preset_decides_its_own_wire_and_only_a_typed_address_is_told_one() {
+        use aria_core::agent::api;
+
+        let misled = ApiAgent {
+            provider: api::ANTHROPIC.id.into(),
+            base_url: String::new(),
+            wire: api::Wire::OpenAi,
+        };
+        assert_eq!(misled.wire(), api::Wire::Anthropic);
+
+        // A proxy in front of a known provider: the address is the user's, the
+        // wire is still the provider's.
+        let proxied = ApiAgent {
+            base_url: "https://llm.example.test/anthropic".into(),
+            ..misled
+        };
+        assert_eq!(proxied.base_url(), "https://llm.example.test/anthropic");
+        assert_eq!(proxied.wire(), api::Wire::Anthropic);
+
+        let typed = ApiAgent {
+            provider: api::CUSTOM.id.into(),
+            base_url: "http://192.168.1.20:8000/v1".into(),
+            wire: api::Wire::OpenAi,
+        };
+        assert_eq!(typed.base_url(), "http://192.168.1.20:8000/v1");
+        assert_eq!(typed.wire(), api::Wire::OpenAi);
+        // And a typed address that says Anthropic is believed: the wire is the
+        // only thing the user can tell us about an endpoint we do not know.
+        let typed = ApiAgent { wire: api::Wire::Anthropic, ..typed };
+        assert_eq!(typed.wire(), api::Wire::Anthropic);
     }
 
     #[test]
