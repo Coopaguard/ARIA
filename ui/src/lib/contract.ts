@@ -310,6 +310,22 @@ export interface Config {
  */
 export type Answers = "as_needed" | "spoken" | "shown";
 
+/**
+ * `aria_core::store::memory::intro::Introduction`: what the first-run screen
+ * asks about the user, so the memory is not empty on the first sentence.
+ *
+ * Every field optional. The **core** turns these into facts: a sentence that
+ * has to read well months later is product knowledge, not form handling.
+ */
+export interface Introduction {
+  /** What ARIA should call them. No name, no page. */
+  name: string;
+  /** Where they are — the weather, times, what is open nearby. */
+  city: string;
+  /** Anything else, in their own words. */
+  about: string;
+}
+
 /** `aria_voice::asr::Variant`: the full Parakeet, or its int8 build. */
 export type AsrVariant = "full" | "int8";
 

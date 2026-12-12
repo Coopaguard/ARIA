@@ -1135,6 +1135,38 @@ impl Core {
         self.with_memory(|memory| memory.read(page))
     }
 
+    /// Write what the first-run screen learned about the user.
+    ///
+    /// The one memory write that comes from the **window** and not from a
+    /// model, and that is what makes it safe to do without asking: the user is
+    /// typing about themselves, into a page they can open and correct.
+    ///
+    /// Returns the page, or `None` when there was nothing to write — no name,
+    /// or every field left blank. A skipped step is not an error.
+    pub fn introduce(
+        &self,
+        intro: &store::memory::intro::Introduction,
+    ) -> Result<Option<store::memory::page::PageId>, store::MemoryError> {
+        let Some(page) = intro.page() else {
+            return Ok(None);
+        };
+        let facts = intro.facts(crate::lang::current());
+        if facts.is_empty() {
+            return Ok(None);
+        }
+        self.with_memory(|memory| {
+            // Fact by fact, because the memory appends and corrects by fact:
+            // someone who moves should be able to have their city replaced
+            // without their name being rewritten with it.
+            for fact in &facts {
+                memory.remember(fact, Some(page.as_str()))?;
+            }
+            Ok(())
+        })?;
+        tracing::info!(%page, facts = facts.len(), "the first run wrote what it was told");
+        Ok(Some(page))
+    }
+
     /// A delegated session proposes a fact. `false` once it has proposed
     /// [`agent::delegation::MAX_PROPOSALS`].
     pub fn propose_memory(

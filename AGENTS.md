@@ -74,7 +74,10 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   the folder above. `app/installer.nsh` sets it; a 0.1.0 already installed stays where it is. The same file makes
   an update wait for ARIA to be gone: without it, "Failed to kill ARIA".
 - `~/.aria`: what the user owns and opens — `memories/`, `AGENTS.md` and `subagents/AGENTS.md` (instructions, not this
-  file), `db/aria.db`, `logs/` (seven days). Resolved in `app/`, never in the core.
+  file), `db/aria.db`, `logs/` (seven days). Resolved in `app/`, never in the core. The first-run screen writes one
+  page there, `profil/<prénom>`, from three optional answers: the **core** words the facts
+  (`store::memory::intro`), one per answer so a move can be corrected without rewriting a name, and the window only
+  collects them. The one memory write that is not a model's.
 - The user's **downloads folder**: what ARIA makes *for* them — a document, an export, an image. `Home::deliveries`,
   resolved in `app/` like the rest and never created if it is gone. A session's own working files stay where it runs.
 

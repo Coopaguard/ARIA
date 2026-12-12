@@ -818,6 +818,34 @@ pub fn shipped_prompt() -> &'static str {
     aria_core::agent::tools::SYSTEM_PROMPT
 }
 
+/// Write what the first-run screen learned about the user into the memory.
+///
+/// The one memory write that comes from the window rather than from a model,
+/// and the only one that needs no confirmation for it: the user is typing
+/// about themselves, into a page they can open in `~/.aria/memories`.
+///
+/// Returns the page's id so the screen can say where it went — « c'est dans
+/// profil/jeanne » is the difference between a form that was filled in and a
+/// form that did something. `None` when the step was skipped, which is not an
+/// error: every field is optional and a newcomer who wants to get on with it
+/// should be able to.
+#[tauri::command]
+pub fn introduce(
+    ipc: State<'_, Ipc>,
+    about: aria_core::store::memory::intro::Introduction,
+) -> Result<Option<String>, String> {
+    match ipc.core.introduce(&about) {
+        Ok(page) => Ok(page.map(|id| id.as_str().to_string())),
+        // The memory may not be attached at all — a home folder that cannot be
+        // written to. Said rather than swallowed, because the user has just
+        // typed something and is owed the news that it did not land.
+        Err(e) => {
+            tracing::warn!("the first run could not write to the memory: {e:#}");
+            Err(e.to_string())
+        }
+    }
+}
+
 /// Say something to the main agent, from the keyboard.
 ///
 /// The same door the microphone comes through — `heard_turn` — so what is typed
