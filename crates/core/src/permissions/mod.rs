@@ -190,7 +190,13 @@ pub struct PermissionRequest {
     /// out of the V0 would foreclose the V1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// What the user is shown, in French.
+    /// What the user is shown, in their language.
+    ///
+    /// Never what the registry matched on — [`Self::command`] is that, and
+    /// « allow always » takes its scope from it. This one says what the call
+    /// *does*: for a tool with no command line, the arguments that identify
+    /// it, so a message is approved with its recipient in view. See
+    /// [`crate::mcp::detail_in`].
     pub detail: String,
     pub risk: Risk,
     /// Milliseconds since the Unix epoch. When it was asked — not when it

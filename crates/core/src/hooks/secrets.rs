@@ -304,7 +304,7 @@ pub(crate) mod tests {
         for tool in ["mcp__aria__hooks_list", "mcp__aria__ask_secret"] {
             assert!(crate::mcp::hooks::is_unasked(naming, tool));
             assert_eq!(
-                core.decide_permission(session, tool, None).await,
+                core.decide_permission(session, tool, None, None).await,
                 crate::permissions::Decision::Allow,
                 "{tool}"
             );

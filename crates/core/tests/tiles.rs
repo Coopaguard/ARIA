@@ -356,7 +356,7 @@ async fn showing_a_tile_is_allowed_without_a_prompt_and_nothing_else_is() {
 
     let decision = tokio::time::timeout(
         Duration::from_secs(2),
-        core.decide_permission(session, &aria_core::tiles::show_tile_tool(aria_core::providers::McpToolNaming::DoubleUnderscore), None),
+        core.decide_permission(session, &aria_core::tiles::show_tile_tool(aria_core::providers::McpToolNaming::DoubleUnderscore), None, None),
     )
     .await
     .expect("a tile is not a question");
@@ -367,7 +367,7 @@ async fn showing_a_tile_is_allowed_without_a_prompt_and_nothing_else_is() {
     // an auto-approval is narrow.
     let still_waiting = tokio::time::timeout(
         Duration::from_millis(300),
-        core.decide_permission(session, "mcp__aria__delegate_task", None),
+        core.decide_permission(session, "mcp__aria__delegate_task", None, None),
     )
     .await;
     assert!(

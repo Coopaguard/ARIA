@@ -845,6 +845,7 @@ impl Core {
         session: SessionId,
         tool: &str,
         command: Option<String>,
+        detail: Option<String>,
     ) -> Decision {
         // ARIA's own MCP Apps tools are answered without asking — see
         // `tiles::is_own_app_tool` for why, and for how narrowly that is meant.
@@ -895,7 +896,15 @@ impl Core {
             session,
             tool,
             command.clone(),
-            crate::mcp::describe(tool, command.as_deref(), verdict.risk),
+            // The detail when the caller worked one out, the command
+            // otherwise: an engine that hands us only a command line still
+            // puts that line on the card, exactly as before this parameter
+            // existed. See `crate::mcp::detail_in`.
+            crate::mcp::describe(
+                tool,
+                detail.as_deref().or(command.as_deref()),
+                verdict.risk,
+            ),
             verdict.risk,
         );
 
