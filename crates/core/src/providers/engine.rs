@@ -475,7 +475,10 @@ pub fn choices(post: Post) -> Vec<EngineChoice> {
         // Claude Code first: the default again since 2026-11-19 (decision
         // 127), and an unknown id falls back to the first entry. Antigravity
         // over ACP (`agent::acp`), Codex over its app server
-        // (`agent::codex`), then the local models that hear (epic 10).
+        // (`agent::codex`), then the local models that hear (epic 10), and
+        // **last** the completion API (`agent::api`) — last because it is the
+        // one post billed per token, and the order of this list is what an
+        // unknown id falls back to.
         Post::Voice => [claude, antigravity, codex, vibe]
             .into_iter()
             .chain(
@@ -487,6 +490,11 @@ pub fn choices(post: Post) -> Vec<EngineChoice> {
                         kind: EngineKind::Local,
                     }),
             )
+            .chain(std::iter::once(EngineChoice {
+                id: crate::agent::api::ID.to_string(),
+                display_name: "API de complétion".to_string(),
+                kind: EngineKind::Api,
+            }))
             .collect(),
         Post::Delegation => {
             let mut all = vec![claude, antigravity, codex, vibe];
@@ -519,20 +527,28 @@ mod catalogue_tests {
 
     /// Claude Code first — the default again since 2026-11-19 (decision 127),
     /// and an unknown id falls back to the first entry — then Antigravity and
-    /// Codex, then the local models.
+    /// Codex, then the local models, then the API.
     #[test]
-    fn the_voice_post_offers_the_clis_then_the_local_models() {
+    fn the_voice_post_offers_the_clis_then_the_local_models_then_the_api() {
         let voice = choices(Post::Voice);
-        assert_eq!(voice.len(), 6);
+        assert_eq!(voice.len(), 7);
         assert_eq!(voice[0].id, crate::providers::claude_code::ID);
         assert_eq!(voice[1].id, crate::providers::antigravity::ID);
         assert_eq!(voice[2].id, crate::providers::codex::ID);
         assert_eq!(voice[3].id, crate::providers::vibe::ID);
         assert_eq!(voice[3].kind, EngineKind::Cli);
-        for choice in &voice[4..] {
+        for choice in &voice[4..voice.len() - 1] {
             assert_eq!(choice.kind, EngineKind::Local);
             assert!(crate::agent::local::find(&choice.id).is_some());
         }
+        // The one post billed per token is last, because the first entry is
+        // what an unknown id falls back to.
+        let api = voice.last().unwrap();
+        assert_eq!(api.id, crate::agent::api::ID);
+        assert_eq!(api.kind, EngineKind::Api);
+        // And nowhere near the delegation list: a session is a process with a
+        // working directory, which an API has none of (`agent::api`).
+        assert!(!is_known(Post::Delegation, crate::agent::api::ID));
     }
 
     /// Claude Code first, then Antigravity and Codex; the echo only in a debug

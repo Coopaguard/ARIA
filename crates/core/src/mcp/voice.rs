@@ -113,6 +113,18 @@ fn callable() -> Vec<&'static str> {
     names
 }
 
+/// [`approve`], for an engine that was handed the catalogue directly.
+///
+/// The local model and the API post call [`VoiceTools::call`] in process rather
+/// than over MCP, so the name they hand over is bare. The same one list
+/// decides, which is the point of this existing at all: `answer_request` is
+/// permitted always and *described* only while a request waits, so a check
+/// against [`published`] would refuse, on a quiet turn, a tool the post had
+/// just served.
+pub fn callable_bare(name: &str) -> bool {
+    callable().iter().any(|published| *published == name)
+}
+
 /// [`approve`], for an engine that spells our tools its own way.
 ///
 /// For a voice post that asks its client rather than our relay tool (ACP).

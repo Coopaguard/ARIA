@@ -26,13 +26,18 @@
 //! runs on the machine, or it goes through the CLI that is already installed.
 //! A machine that listens all day and answers every sentence cannot be a meter
 //! running: at that price one may as well buy a turnkey voice service, which
-//! this project ruled out. The Messages API is therefore **out of scope for
-//! this post** — it stays the road to remote routing services, not to the turn
-//! of speech.
+//! this project ruled out.
 //!
-//! Tier A, the persistent CLI session, is the only one implemented. Tier B —
-//! Bolt E4B behind a local sidecar — is deferred to the "choice of model" work,
-//! and the seam is here so that it can arrive without moving anything else.
+//! **Reopened on 2026-12-12**, by the user, and narrowly: [`api`] holds this
+//! post on a completion API, the Anthropic one or any other. The rule above
+//! still decides the **default** — no API engine is ever selected for anyone
+//! who has not chosen it by hand, and the settings screen says what it costs —
+//! so what changed is that the choice exists, not what ARIA does unasked. The
+//! argument for allowing it, and the two things that hold the bill down, are in
+//! that module's header.
+//!
+//! Tier A, the persistent CLI session, was the only one implemented. Tier B is
+//! [`local`], a model on this machine; [`api`] is the third shape.
 //!
 //! # Three mechanisms, each written because measuring said so
 //!
@@ -55,6 +60,7 @@
 //! longer would be a chance to rephrase something.
 
 pub mod acp;
+pub mod api;
 pub mod codex;
 pub mod vibe;
 pub mod clock;

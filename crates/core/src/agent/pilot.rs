@@ -45,6 +45,7 @@ use anyhow::Result;
 
 use super::conversation::{Channels, Conversation, Told};
 use super::filler::{self, Filler, Waiting};
+use super::api::{self, ApiAgent, ApiConfig};
 use super::local::{self, LocalAgent, LocalConfig};
 use super::marks::Mark;
 use super::sentences;
@@ -97,6 +98,8 @@ enum Mouth {
     Codex(super::codex::Voice),
     /// Mistral Vibe, over ACP. See [`super::vibe`].
     Vibe(super::vibe::Voice),
+    /// A completion API over HTTP. See [`super::api`].
+    Api(api::Input),
 }
 
 impl Mouth {
@@ -119,6 +122,9 @@ impl Mouth {
             // The local engine stamps the message itself, because a heard
             // turn carries its stamp beside the audio rather than in a string.
             Mouth::Local(input) => input.say(told).await,
+            // The API post stamps nothing itself: a message reaches it as the
+            // text every engine but the local one gets.
+            Mouth::Api(input) => input.say(told).await,
             Mouth::Acp(voice) => voice.say(&told.for_agent()).await,
             Mouth::Codex(voice) => voice.say(&told.for_agent()).await,
             Mouth::Vibe(voice) => voice.say(&told.for_agent()).await,
@@ -132,6 +138,9 @@ impl Mouth {
         match self {
             Mouth::Cli(speaker) => speaker.interrupt().await,
             Mouth::Local(_) => Ok(()),
+            // Nor has the API post: a request already sent is read to its end
+            // and its turn muted, which is what the user hears.
+            Mouth::Api(_) => Ok(()),
             Mouth::Acp(voice) => voice.interrupt().await,
             Mouth::Codex(voice) => voice.interrupt().await,
             Mouth::Vibe(voice) => voice.interrupt().await,
@@ -142,6 +151,7 @@ impl Mouth {
         match self {
             Mouth::Cli(speaker) => speaker.stderr().await,
             Mouth::Local(input) => input.stderr().await,
+            Mouth::Api(input) => input.stderr().await,
             Mouth::Acp(voice) => voice.stderr(),
             Mouth::Codex(voice) => voice.stderr(),
             Mouth::Vibe(voice) => voice.stderr(),
@@ -154,7 +164,8 @@ impl Mouth {
                 speaker.stop().await.ok();
             }
             // Dropping the input kills `llama-server`; nothing to wait for.
-            Mouth::Local(_) => {}
+            // Nothing to wait for on the API post either: there is no process.
+            Mouth::Local(_) | Mouth::Api(_) => {}
             Mouth::Acp(voice) => voice.stop().await,
             Mouth::Codex(voice) => voice.stop().await,
             Mouth::Vibe(voice) => voice.stop().await,
@@ -205,6 +216,21 @@ impl Pilot {
         tracing::info!("main agent ready (local model {model})");
         let (input, speech, task) = agent.split();
         Ok(Self::wire(core, Mouth::Local(input), speech, Some(task)))
+    }
+
+    /// The same post on a completion API. See [`super::api`].
+    ///
+    /// Returns once the endpoint has answered a real request: a wrong key, an
+    /// address nobody is listening on, or a model the provider does not know
+    /// are caught here, before the user has spoken, rather than as a silence
+    /// after their first sentence.
+    pub async fn start_api(core: Arc<Core>, config: ApiConfig) -> Result<Self> {
+        let model = config.model.clone();
+        let mut agent = ApiAgent::start(Arc::clone(&core), config).await?;
+        agent.warm_up().await?;
+        tracing::info!("main agent ready (API, {model})");
+        let (input, speech, task) = agent.split();
+        Ok(Self::wire(core, Mouth::Api(input), speech, Some(task)))
     }
 
     /// The same post on Antigravity CLI, over ACP. See [`super::acp`].
