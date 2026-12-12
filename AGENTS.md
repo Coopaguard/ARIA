@@ -136,6 +136,38 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   first request. A default and not a decree: asking for a tile still gets one.
 - Budgets, held by tests: tool catalogue 3150 bytes sent per turn, 3300 with six sessions open and 4100 while
   requests wait, the screen tool 170, system prompt 1750.
+- **The main agent may run on a completion API** — the Anthropic Messages API, or any `chat/completions`
+  endpoint, from a preset or an address typed by hand. Added 2026-12-12, and it **reopens the rule that
+  the main agent is never billed per token**: narrowly, because that rule still decides the default. No
+  API engine is ever chosen for anyone, the post asks for the cheapest model, and the screen says, where
+  it is chosen, that this one is billed. What holds the bill down is the prefix: the prompt and the
+  catalogue are built once and marked `cache_control`, so a timestamp or a session list in there would
+  cost full price every turn — the same reason the CLI gets `--exclude-dynamic-system-prompt-sections`.
+- **Two wires, not one.** Reaching the Anthropic API through an OpenAI-compatible endpoint was refused: a
+  compatibility layer is the one path a provider does not test its own features against, and that API is
+  the user's own case. Everything else offered, and a gateway typed by hand, speaks the other. The
+  catalogue is rendered per wire from `mcp::voice::published` and never copied.
+- **The API post's permissions are a rule, not a relay and not a `StaticPolicy`.** That pair belongs to
+  the delegation post, which is behind `AgentProvider`; the voice post is not, and holds no shell, no
+  editor and no file tool, so there is nothing for a profile to loosen. `mcp::voice::approve`'s rule —
+  ARIA's own published tools and nothing else — is enforced in process on the name the model wrote,
+  before anything runs, and a name outside it is refused with text the model reads. The four profiles
+  keep their meaning **one floor down**, at the delegated session, which is still a CLI with its relay,
+  its registry and its cards. `bypassPermissions` gains no equivalent.
+- **An API post delegates to the same sessions, unchanged.** Verified rather than assumed:
+  `delegate_task` reaches `Core::provider()`, which is the *delegation* engine, set from
+  `config.delegation` and independent of whichever engine holds the voice. The local model already did
+  this. An API is **not** offered for delegation — a session is a process with a working directory, and
+  an API has none.
+- **A key is not a hook's secret.** It goes in the same vault (the platform keyring, behind
+  `hooks::Secrets`) under the scope `aria.api`, which holds a dot and so can never collide with a hook
+  folder. Not through `ask_secret`: that path exists for a secret a session asks for mid-run, checks that
+  a hook declares it, and waits — this one is typed in the settings and read at start-up. `Core::api_key`
+  is the only reader, the window learns only whether there is one.
+- TLS for that post is `tokio-rustls` and the public roots, not `reqwest`: `hyper` and the event reader
+  are already in the tree, so what a remote peer adds is a handshake. No redirects — an address that
+  redirects is a misconfigured address, and following it would send the conversation and the key
+  somewhere nobody typed.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.
 
