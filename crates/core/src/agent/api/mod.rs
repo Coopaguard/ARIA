@@ -227,6 +227,54 @@ pub fn preset(id: &str) -> Preset {
         .unwrap_or(ANTHROPIC)
 }
 
+impl crate::Core {
+    /// The key, from the system store. `None` when none is saved.
+    ///
+    /// The one reader. It is called at start-up, by `app/src/pilot.rs`, and
+    /// what it returns goes into [`ApiConfig::key`] and nowhere else — not into
+    /// a log line, not onto the event stream, not into an error message.
+    pub fn api_key(&self) -> Option<String> {
+        self.secrets()
+            .get(SECRET_SCOPE, SECRET_NAME)
+            .map(|key| key.trim().to_string())
+            .filter(|key| !key.is_empty())
+    }
+
+    /// Whether a key is saved. **What the window is told**, never the value.
+    pub fn has_api_key(&self) -> bool {
+        self.api_key().is_some()
+    }
+
+    /// The user typed one in the settings. Straight into the store.
+    ///
+    /// The reason in the user's language when the store refuses — there may be
+    /// no keyring at all, in which case nothing is written anywhere and the
+    /// screen has to say so rather than pretend.
+    pub fn set_api_key(&self, key: &str) -> Result<(), String> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(crate::tr!(fr: "Rien n'a été saisi.", en: "Nothing was typed.").into());
+        }
+        if key.chars().count() > crate::hooks::secrets::VALUE_MAX {
+            return Err(crate::tr!(
+                fr: format!("{} caractères au plus.", crate::hooks::secrets::VALUE_MAX),
+                en: format!("{} characters at most.", crate::hooks::secrets::VALUE_MAX),
+            ));
+        }
+        self.secrets().set(SECRET_SCOPE, SECRET_NAME, key)?;
+        // The name of the thing, never the thing.
+        tracing::info!("the API key was saved in the system store");
+        Ok(())
+    }
+
+    /// Erase it. The post keeps running on the key it already read; the next
+    /// start has none, and says so.
+    pub fn forget_api_key(&self) {
+        self.secrets().delete(SECRET_SCOPE, SECRET_NAME);
+        tracing::info!("the API key was erased from the system store");
+    }
+}
+
 /// How to start the API post.
 ///
 /// Built in `app/`, like [`super::local::LocalConfig`]: the core receives what
@@ -346,6 +394,8 @@ pub fn catalogue(wire: Wire) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]
@@ -443,6 +493,35 @@ mod tests {
     fn the_keys_scope_can_never_be_a_hook() {
         assert!(!crate::hooks::is_hook_id(SECRET_SCOPE));
         assert!(crate::hooks::manifest::is_secret_name(SECRET_NAME));
+    }
+
+    /// The key goes to the store and comes back from it; the window is told
+    /// only whether there is one.
+    #[test]
+    fn the_key_lives_in_the_store_and_the_window_learns_only_that_it_exists() {
+        let core = crate::Core::new();
+        // No store at all: nothing is written anywhere, and the screen is told
+        // why rather than shown a key that was never saved.
+        assert!(core.set_api_key("sk-whatever").is_err());
+        assert!(!core.has_api_key());
+
+        let store = Arc::new(crate::hooks::secrets::tests::Memory::default());
+        core.attach_secrets(store.clone());
+        assert!(!core.has_api_key());
+        assert!(core.set_api_key("  ").is_err(), "an empty value is not a key");
+
+        core.set_api_key(" sk-typed-in-the-settings ").unwrap();
+        assert!(core.has_api_key());
+        assert_eq!(core.api_key().as_deref(), Some("sk-typed-in-the-settings"));
+        assert_eq!(
+            crate::hooks::Secrets::get(&*store, SECRET_SCOPE, SECRET_NAME).as_deref(),
+            Some("sk-typed-in-the-settings"),
+            "trimmed once, on the way in"
+        );
+
+        core.forget_api_key();
+        assert!(!core.has_api_key());
+        assert_eq!(core.api_key(), None);
     }
 
     fn config() -> ApiConfig {
