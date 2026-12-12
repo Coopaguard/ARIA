@@ -59,6 +59,9 @@ import {
   tryVoice,
 } from "../lib/bridge";
 import {
+  ANSWERS_HINT,
+  ANSWERS_LABEL,
+  type Answers,
   availabilityLabel,
   GPU_STACK_LABEL,
   type GpuCard,
@@ -105,6 +108,10 @@ async function recheck() {
  * step at a time. The same component rather than a copy: AGENTS.md's first
  * invariant, one implementation per component. `only` also drops the rows a
  * newcomer has no use for — the command, the model, the persona.
+ *
+ * « Answers by default » is deliberately **not** one of those: it was asked
+ * for in the first-run screen as much as in the settings, so it carries no
+ * `v-if="full"` and appears in both from this one place.
  */
 type Group = "language" | "agent" | "voice" | "listen" | "startup";
 const props = defineProps<{ only?: Group }>();
@@ -286,6 +293,13 @@ const SENSITIVITIES = computed<{ value: Sensitivity; label: string }[]>(() => [
   { value: "normal", label: tr({ fr: "normale", en: "normal" }) },
   { value: "high", label: tr({ fr: "forte", en: "high" }) },
 ]);
+/// Spoken or shown, by default. `aria_core::agent::Answers`.
+const ANSWER_CHOICES = computed<{ value: Answers; label: string }[]>(() =>
+  (["as_needed", "spoken", "shown"] as Answers[]).map((value) => ({
+    value,
+    label: ANSWERS_LABEL[value],
+  })),
+);
 const ASR_VARIANTS = computed<{ value: AsrVariant; label: string }[]>(() => [
   { value: "full", label: tr({ fr: "complet", en: "full" }) },
   { value: "int8", label: tr({ fr: "léger", en: "light" }) },
@@ -995,6 +1009,29 @@ async function save() {
           </select>
         </div>
         </template>
+
+        <!-- 2026-12-12: ARIA decided this alone, answer by answer. Right often
+             enough to stay the default, wrong in two opposite ways — at the
+             keyboard one wants the table, hands full one wants the sentence.
+             A default and not a decree: asking for a tile still gets one. -->
+        <div class="srow">
+          <div class="lbl">
+            <div class="n">{{ tr({ fr: "Réponses par défaut", en: "Answers by default" }) }}</div>
+            <div class="d">{{ ANSWERS_HINT[draft.answers] }}</div>
+          </div>
+          <div class="seg" role="radiogroup" :aria-label="tr({ fr: 'Réponses par défaut', en: 'Answers by default' })">
+            <button
+              v-for="a in ANSWER_CHOICES"
+              :key="a.value"
+              role="radio"
+              :aria-checked="draft.answers === a.value"
+              :data-on="draft.answers === a.value ? '1' : '0'"
+              @click="draft.answers = a.value; save()"
+            >
+              {{ a.label }}
+            </button>
+          </div>
+        </div>
 
         <!-- The persona. Shown next to what it is added to, because a field
              that says "your text is appended" without showing to what is a

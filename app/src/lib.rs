@@ -100,6 +100,7 @@ pub fn run() {
                     }
                 }
                 core.set_default_profile(settings.profile);
+                core.set_answers(settings.answers);
 
                 // ONNX Runtime, before anything touches it — the memory's
                 // vectoriser and the ear both do (decision 131). The card's

@@ -31,7 +31,12 @@ use super::journal;
 /// A tool as the MCP server declares it.
 pub struct ToolSpec {
     pub name: &'static str,
-    pub description: &'static str,
+    /// A `String` since 2026-12-12, and the alternative is what makes the
+    /// case: `delegate_task`'s description depends on whether the user wants
+    /// answers spoken or shown ([`super::Answers`]), so it would have had to
+    /// be written out three times — and three copies of a paragraph that
+    /// carries the mechanism are three chances for two of them to drift.
+    pub description: String,
     /// JSON Schema for the arguments.
     pub schema: serde_json::Value,
 }
@@ -78,6 +83,12 @@ pub struct Situation {
     /// all: a tool the agent cannot use is bytes spent on every turn of speech
     /// for nothing.
     pub waiting: Vec<Waiting>,
+    /// Whether the user wants answers spoken or shown.
+    ///
+    /// A setting rather than a fact about this turn, and here anyway: it is
+    /// read where the decision is taken, and that is `delegate_task`'s
+    /// description. See [`crate::agent::Answers`].
+    pub answers: crate::agent::Answers,
 }
 
 /// One permission request, as the agent is told about it.
@@ -215,16 +226,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
             // and would otherwise get wrong: that the result comes back later,
             // that it should not announce it is about to work, and that it must
             // not invent the answer in the meantime.
-            description: "Hands a task to a session working in the background: look \
-                 something up, read or change files, run a command, check at \
-                 regular intervals, even with a password. The result IS NOT in \
-                 this tool's answer — it will come later as a message. Do not \
-                 announce that you will look: that has been said. Never invent \
-                 the result. If the answer is better shown than said — a \
-                 statement, a table, figures to compare — ask for it IN the \
-                 task: \"... and show the result in a tile\". The session can; \
-                 you cannot. Model: standard by default, expert for code or a \
-                 long analysis.",
+            description: delegate_description(situation.answers),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -265,7 +267,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
             name: RECALL,
             description: "Finds what ARIA knows about her user, by keywords or by \
                  page id. Answers at once. If nothing comes back, say so: never \
-                 invent a memory.",
+                 invent a memory.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -284,7 +286,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
             // having it here at all is that it costs a hundred bytes a turn
             // rather than a delegation.
             description: "Searches by meaning rather than keywords: several pages, a \
-                 little slower. Use it when recall found nothing.",
+                 little slower. Use it when recall found nothing.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -305,7 +307,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
             description: "Keeps a lasting fact: a preference, a decision, a habit — \
                  what the user may need later. Give `page` if you know where it \
                  goes, the id recall returned, otherwise leave it empty. Never a \
-                 secret, never something overheard that is not a fact about them.",
+                 secret, never something overheard that is not a fact about them.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -329,7 +331,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
             // lose `sources` or `verified`.
             description: "Corrects a memory: replaces an exact fragment of a page with \
                  another. Fails if the fragment is not unique — then give a \
-                 longer one.",
+                 longer one.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -351,7 +353,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
             // the model's. It says the new title; the core rewrites the inbound
             // links, keeps the former id as an alias and moves the history.
             description: "Renames a memory page. Links to it and its former id keep \
-                 working. Fails if a page already has that title.",
+                 working. Fails if a page already has that title.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -371,7 +373,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
         ToolSpec {
             name: RUN_ACTION,
             description: "Runs an action the post can do at once. The result is in \
-                 this tool's answer.",
+                 this tool's answer.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -392,7 +394,7 @@ pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
             name: ANSWER_REQUEST,
             description: "Answers a permission request a session is blocked on, once the \
                  user has said yes or no. Only on what they actually said: never \
-                 approve on your own, never approve what they did not hear.",
+                 approve on your own, never approve what they did not hear.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -449,6 +451,24 @@ fn waiting_description(waiting: &[Waiting]) -> String {
     }
     out.push('.');
     out
+}
+
+/// What `delegate_task` is told, with the user's default on tiles folded in.
+///
+/// Three things the model must know and would otherwise get wrong: that the
+/// result comes back later, that it should not announce it is about to work,
+/// and that it must not invent the answer in the meantime. Then the tile rule,
+/// which is the user's setting and not ours — see [`super::Answers`].
+fn delegate_description(answers: super::Answers) -> String {
+    format!(
+        "Hands a task to a session working in the background: look something up, read or \
+         change files, run a command, check at regular intervals, even with a password. The \
+         result IS NOT in this tool's answer — it will come later as a message. Do not \
+         announce that you will look: that has been said. Never invent the result. {} The \
+         session can; you cannot. Model: standard by default, expert for code or a long \
+         analysis.",
+        answers.tile_rule()
+    )
 }
 
 /// What `follows` says when there is nothing to come back to.
@@ -815,7 +835,7 @@ mod tests {
             .collect();
 
         let published = crate::mcp::voice::allowed_tools();
-        let shipped: usize = catalogue_for(&Situation { reachable: full, waiting: Vec::new() })
+        let shipped: usize = catalogue_for(&Situation { reachable: full, ..Situation::default() })
             .into_iter()
             .filter(|tool| published.contains(&crate::mcp::voice::tool_name(tool.name)))
             .map(|tool| tool.description.len() + tool.schema.to_string().len())
@@ -829,6 +849,40 @@ mod tests {
 
     fn waiting(id: &str, detail: &str, spoken_answer: bool) -> Waiting {
         Waiting { id: id.into(), detail: detail.into(), spoken_answer }
+    }
+
+    /// The user's default on tiles, in the one place the decision is taken.
+    ///
+    /// Not in the system prompt, which is frozen at the first request: moving
+    /// this setting would otherwise mean relaunching the post, and the user
+    /// would change it in the settings and hear no difference.
+    #[test]
+    fn the_tile_default_is_what_delegate_task_is_told() {
+        let said = |answers| {
+            catalogue_for(&Situation { answers, ..Situation::default() })
+                .into_iter()
+                .find(|tool| tool.name == DELEGATE_TASK)
+                .expect("the catalogue carries delegate_task")
+                .description
+        };
+
+        let as_needed = said(crate::agent::Answers::AsNeeded);
+        assert!(as_needed.contains("better shown than said"), "{as_needed}");
+
+        let spoken = said(crate::agent::Answers::Spoken);
+        assert!(spoken.contains("wants answers spoken"), "{spoken}");
+        assert!(spoken.contains("only when they ask"), "{spoken}");
+
+        let shown = said(crate::agent::Answers::Shown);
+        assert!(shown.contains("whenever there is anything to put on screen"), "{shown}");
+
+        // Whatever the setting, the three facts the mechanism rests on stay:
+        // the result comes later, say nothing now, invent nothing.
+        for description in [as_needed, spoken, shown] {
+            assert!(description.contains("IS NOT in this tool's answer"), "{description}");
+            assert!(description.contains("Never invent the result"), "{description}");
+            assert!(description.contains("Do not announce"), "{description}");
+        }
     }
 
     /// **The reason the catalogue is built per turn at all.**
@@ -847,6 +901,7 @@ mod tests {
         let busy = catalogue_for(&Situation {
             reachable: Vec::new(),
             waiting: vec![waiting("4b2c1d0e", "to: quelquun@example.com", true)],
+        ..Situation::default()
         });
         let tool = busy
             .iter()
@@ -867,6 +922,7 @@ mod tests {
         let busy = catalogue_for(&Situation {
             reachable: Vec::new(),
             waiting: vec![waiting("aa11bb22", "Bash — rm -rf build", false)],
+        ..Situation::default()
         });
         let schema = busy
             .iter()
@@ -897,19 +953,29 @@ mod tests {
             waiting: (1..=4)
                 .map(|n| waiting(&format!("{n}1234567"), &detail, n % 2 == 0))
                 .collect(),
+            answers: crate::agent::Answers::default(),
         };
 
+        // All three settings, because the ceiling has to hold whichever the
+        // user chose and « the longest one » is not a fact to assume.
         let published = crate::mcp::voice::allowed_tools();
-        let shipped: usize = catalogue_for(&situation)
-            .into_iter()
-            .filter(|tool| published.contains(&crate::mcp::voice::tool_name(tool.name)))
-            .map(|tool| tool.description.len() + tool.schema.to_string().len())
-            .sum();
-        println!("catalogue avec des demandes en attente : {shipped} octets");
-        assert!(
-            shipped < 4_100,
-            "{shipped} octets partent à chaque tour pendant qu'une demande attend"
-        );
+        for answers in [
+            crate::agent::Answers::AsNeeded,
+            crate::agent::Answers::Spoken,
+            crate::agent::Answers::Shown,
+        ] {
+            let situation = Situation { answers, ..situation.clone() };
+            let shipped: usize = catalogue_for(&situation)
+                .into_iter()
+                .filter(|tool| published.contains(&crate::mcp::voice::tool_name(tool.name)))
+                .map(|tool| tool.description.len() + tool.schema.to_string().len())
+                .sum();
+            println!("catalogue au pire cas, {answers:?} : {shipped} octets");
+            assert!(
+                shipped < 4_100,
+                "{shipped} octets partent à chaque tour pendant qu'une demande attend ({answers:?})"
+            );
+        }
     }
 
     /// When the list has to be cut, **a session waiting on an answer survives

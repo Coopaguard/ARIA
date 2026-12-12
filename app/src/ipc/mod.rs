@@ -221,6 +221,13 @@ pub fn set_config(
         ipc.core.set_default_profile(config.profile);
     }
 
+    // Likewise, and it needs no relaunch: the next turn's catalogue carries
+    // it. See `aria_core::agent::Answers`.
+    if config.answers != previous.answers {
+        tracing::info!(answers = ?config.answers, "the default on tiles changed");
+        ipc.core.set_answers(config.answers);
+    }
+
     // The delegation engine takes effect **now**, and that asymmetry with the
     // voice post is deliberate rather than an oversight. A provider is resolved
     // per call — `mcp::voice::delegate` looks it up each time, and

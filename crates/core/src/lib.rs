@@ -152,6 +152,12 @@ pub struct Core {
     /// correct behaviour for a meter. Nothing is audited and nothing replays.
     level: tokio::sync::watch::Sender<f32>,
     profile: Mutex<Profile>,
+    /// Whether the user wants answers spoken or shown — [`agent::Answers`].
+    ///
+    /// Beside the profile, and for the same reason it is here rather than in
+    /// `app/`: it is a default the core has to read while serving a turn, not
+    /// a window's preference.
+    answers: Mutex<agent::Answers>,
     /// The engine sessions are delegated to.
     ///
     /// Behind a trait object, and epic 03 says why that is worth the
@@ -272,6 +278,7 @@ impl Core {
             marks: tokio::sync::broadcast::Sender::new(256),
             level: tokio::sync::watch::Sender::new(0.0),
             profile: Mutex::new(Profile::default()),
+            answers: Mutex::new(agent::Answers::default()),
             provider: Mutex::new(None),
             memory: Mutex::new(None),
             history: Mutex::new(None),
@@ -584,6 +591,18 @@ impl Core {
     /// launched under another one, which is why each session carries its own.
     pub fn set_default_profile(&self, profile: Profile) {
         *self.profile.lock().unwrap() = profile;
+    }
+
+    /// Whether the user wants answers spoken or shown.
+    pub fn answers(&self) -> agent::Answers {
+        *self.answers.lock().unwrap()
+    }
+
+    /// Set that default. Takes effect on the **next turn** and needs no
+    /// relaunch: it is read where the decision is taken, in a catalogue built
+    /// per MCP connection. See [`agent::Answers`].
+    pub fn set_answers(&self, answers: agent::Answers) {
+        *self.answers.lock().unwrap() = answers;
     }
 
     // -------------------------------------------------------------- sessions

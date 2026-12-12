@@ -119,7 +119,7 @@ pub(crate) fn catalogue() -> Vec<crate::agent::tools::ToolSpec> {
                  each with its id and a two-sentence summary. The summary is not \
                  the page: if you need the detailed facts, the sources or the \
                  links, open the page with read_page. If nothing comes back, the \
-                 memory knows nothing about it: say so, do not invent.",
+                 memory knows nothing about it: say so, do not invent.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -142,7 +142,7 @@ pub(crate) fn catalogue() -> Vec<crate::agent::tools::ToolSpec> {
                  and the pages it cites in double brackets. `page` is the id recall \
                  returned, of the form folder/name — not a title or a file path. \
                  Cited pages open the same way. You do not write to the memory: \
-                 propose with propose_memory.",
+                 propose with propose_memory.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -162,7 +162,7 @@ pub(crate) fn catalogue() -> Vec<crate::agent::tools::ToolSpec> {
                  name they use. Nothing is written: ARIA reads your suggestions \
                  with your result and keeps what is worth it. Not a search result \
                  or today's data, not a secret, not what the memory already \
-                 knows. Five at most.",
+                 knows. Five at most.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {

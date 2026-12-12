@@ -127,6 +127,10 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   request is refused rather than guessed. What the card shows (`mcp::detail_in`, the arguments that identify the
   call) is never what the registry matched (`mcp::command_in`, a command line): « allow always » takes its scope
   from the second.
+- **Spoken or shown is the user's default**, not ARIA's judgement — `agent::Answers`, offered in the first-run
+  screen and the settings from one place. Read where the decision is taken, in `delegate_task`'s description, so
+  it takes effect on the next turn with no relaunch; the system prompt could not carry it, being frozen at the
+  first request. A default and not a decree: asking for a tile still gets one.
 - Budgets, held by tests: tool catalogue 3150 bytes sent per turn, 3300 with six sessions open and 4100 while
   requests wait, the screen tool 170, system prompt 1750.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and

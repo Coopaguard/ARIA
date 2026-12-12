@@ -196,7 +196,7 @@ async function finish() {
         <!-- 2 ─ The main agent. -->
         <section v-else-if="step === 1">
           <p>
-            {{ tr({ fr: "Qui te répond. Le mode recommandé transcrit ta voix et la confie à une CLI ; un modèle local tourne entièrement sur cet ordinateur.", en: "Who answers you. The recommended mode transcribes your voice and hands it to a CLI; a local model runs entirely on this computer." }) }}
+            {{ tr({ fr: "Qui te répond, et comment. Le mode recommandé transcrit ta voix et la confie à une CLI ; un modèle local tourne entièrement sur cet ordinateur. Tu peux changer d'avis à tout moment dans les réglages.", en: "Who answers you, and how. The recommended mode transcribes your voice and hands it to a CLI; a local model runs entirely on this computer. You can change your mind at any time in the settings." }) }}
           </p>
           <Settings only="agent" />
         </section>

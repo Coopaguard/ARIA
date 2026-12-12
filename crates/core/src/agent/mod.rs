@@ -71,6 +71,58 @@ pub mod session;
 pub mod skills;
 pub mod tools;
 
+/// What the user wants by default: a spoken answer, or something on screen.
+///
+/// Asked for on 2026-12-12. ARIA decided this per answer and decided it alone,
+/// which is right often enough to be the default and wrong in two opposite
+/// ways: someone working from the keyboard wants the table, and someone
+/// cooking with their hands full wants the sentence and nothing else.
+///
+/// **A default, not a decree**, like [`crate::permissions::Profile`]: a user
+/// who asks for a tile gets one whatever this says, and a task that plainly
+/// wants one — « compare these three » — still gets one. What this moves is
+/// the silent case.
+///
+/// It is read where the decision is actually taken: `delegate_task`'s own
+/// description, which [`tools::catalogue_for`] rebuilds every turn. Not in the
+/// system prompt, which is frozen at the first request and would need the post
+/// relaunched to change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answers {
+    /// ARIA judges, answer by answer. What it did before this existed.
+    #[default]
+    AsNeeded,
+    /// Spoken, unless the user asks to be shown.
+    Spoken,
+    /// Shown whenever there is anything to show.
+    Shown,
+}
+
+impl Answers {
+    /// The line `delegate_task` carries about tiles.
+    ///
+    /// One of three, never an addition: the catalogue is at its budget, and
+    /// a setting that cost bytes on every turn of speech to say what ARIA
+    /// should do *less* of would be a poor trade.
+    pub fn tile_rule(self) -> &'static str {
+        match self {
+            Answers::AsNeeded => {
+                "If the answer is better shown than said — a statement, a table, figures to \
+                 compare — ask for it IN the task: \"... and show the result in a tile\"."
+            }
+            Answers::Spoken => {
+                "The user wants answers spoken: ask for a tile only when they ask to be shown, \
+                 or when the answer is a diagram or an image."
+            }
+            Answers::Shown => {
+                "The user wants to be shown: ask for it IN the task — \"... and show the result \
+                 in a tile\" — whenever there is anything to put on screen."
+            }
+        }
+    }
+}
+
 /// What the core says out loud for a returned result.
 ///
 /// The session's own wording, optionally after a lead-in that the **core**

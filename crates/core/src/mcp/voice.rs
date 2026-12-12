@@ -225,6 +225,7 @@ fn published_knowing(core: &Core) -> Vec<tools::ToolSpec> {
             .map(|conversation| conversation.reachable(tools::REACHABLE))
             .unwrap_or_default(),
         waiting: core.waiting_permissions(),
+        answers: core.answers(),
     };
     tools::catalogue_for(&situation)
         .into_iter()

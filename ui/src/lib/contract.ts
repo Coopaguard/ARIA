@@ -296,9 +296,19 @@ export interface Config {
   memory: { deep_search: boolean };
   /** Per input device, keyed by its identifier. */
   calibration: Record<string, Calibration>;
+  /** Spoken or shown, by default. Takes effect on the next turn, no relaunch. */
+  answers: Answers;
   /** The first-run screen has been through (T12). False on a fresh install. */
   welcomed: boolean;
 }
+
+/**
+ * `aria_core::agent::Answers`: what the user wants by default.
+ *
+ * A default and not a decree — asking for a tile gets one whatever this says.
+ * What it moves is the silent case.
+ */
+export type Answers = "as_needed" | "spoken" | "shown";
 
 /** `aria_voice::asr::Variant`: the full Parakeet, or its int8 build. */
 export type AsrVariant = "full" | "int8";
@@ -515,6 +525,28 @@ export const MODE_LABEL = localized<AudioMode>({
   off: { fr: "coupé", en: "off" },
   hybrid: { fr: "nommé seulement", en: "name only" },
   active: { fr: "à l'écoute", en: "listening" },
+});
+
+export const ANSWERS_LABEL = localized<Answers>({
+  as_needed: { fr: "ARIA décide", en: "ARIA decides" },
+  spoken: { fr: "Répondre à l'oral", en: "Answer aloud" },
+  shown: { fr: "Afficher une tuile", en: "Show a tile" },
+});
+
+/** What each choice actually changes, since the words alone do not say it. */
+export const ANSWERS_HINT = localized<Answers>({
+  as_needed: {
+    fr: "Une tuile quand le résultat se lit mieux qu'il ne s'entend : un tableau, des chiffres à comparer.",
+    en: "A tile when the result reads better than it sounds: a table, figures to compare.",
+  },
+  spoken: {
+    fr: "Une réponse parlée, et une tuile seulement si tu la demandes.",
+    en: "A spoken answer, and a tile only if you ask for one.",
+  },
+  shown: {
+    fr: "Une tuile dès qu'il y a quelque chose à montrer.",
+    en: "A tile whenever there is something to show.",
+  },
 });
 
 /**
