@@ -161,7 +161,7 @@ pub async fn play_secret(ipc: &State<'_, Ipc>) -> Result<(), String> {
     // In the background: the card and the form both wait for the user.
     tauri::async_runtime::spawn(async move {
         let tool = format!("mcp__{}__ask_secret", aria_core::mcp::SERVER_NAME);
-        let decision = core.decide_permission(session, &tool, None).await;
+        let decision = core.decide_permission(session, &tool, None, None).await;
         if !matches!(
             decision,
             aria_core::permissions::Decision::Allow

@@ -1,13 +1,14 @@
 # Approve by voice
 
-Decided on 2026-11-13, half done: the voice agent knows what delegated sessions can do (`agent::skills`).
-Left, in order:
+Decided on 2026-11-13. The card now says what it approves (`mcp::detail_in`), and the voice agent is told a
+request waits and can settle it (`Told::Asked`, `answer_request`). What is left:
 
-1. **The card shows what it approves.** `command_in` reads only `command` and `path`, so for `send_message` the
-   user approves a tool name, with neither recipient nor text.
-2. **The voice agent is told** that a request waits (on the channel of `Told::Returned`) and has a tool to answer
-   it, choosing which when there are several. `Channel::Voice` exists and nothing uses it. The tool costs bytes
-   in a catalogue bounded at 3150, 3081 used.
-3. **A refusal can carry an instruction**: the `deny` message goes back to the session, which writes another version.
+- **A refusal can carry an instruction**: the `deny` message goes back to the session, which writes another
+  version. Today a refusal is `"Refused by ARIA's user."` and the session learns nothing from it. `answer_request`
+  has the room for a `why`, and the deny path has nowhere to put it yet.
+- **An engine that is not Claude Code still shows a bare command.** `providers::PermissionAsker::ask` takes a tool
+  and a command line, not the arguments, so ACP and the app server pass no detail and their cards read as they did
+  before. Widening the trait is the fix; it was left out to keep one change to one thing.
 
-The voice never approves high risk, and a spoken request names its exact target.
+The voice never approves high risk — `Risk::voice_may_approve`, enforced by the desk and not by a prompt — and a
+spoken handle that names no single open request is refused rather than guessed at.

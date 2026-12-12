@@ -82,7 +82,7 @@ fn a_core_with_nowhere_to_write_still_holds_a_conversation() {
 }
 
 #[tokio::test]
-async fn a_task_with_a_project_is_kept_and_one_without_leaves_nothing() {
+async fn every_session_leaves_a_row_and_a_project_is_what_names_it() {
     let core = saving_core();
     let (conversation, _channels) = Conversation::new(Arc::clone(&core));
     let provider = Capturing::new();
@@ -98,9 +98,18 @@ async fn a_task_with_a_project_is_kept_and_one_without_leaves_nothing() {
 
     let id = core.current_conversation().expect("a thread");
     let kept = core.project_sessions(id);
-    assert_eq!(kept.len(), 1, "la tâche jetable n'a rien laissé derrière elle");
-    assert_eq!(kept[0].project, "le site vitrine");
-    assert!(!kept[0].expired);
+    // **Both**, since 2026-12-12. Epic 05 wrote a row only for a session that
+    // named a project; the consequence the user asked to be rid of is that
+    // reopening a thread and saying « et la météo à Lyon ? » could not reach
+    // the session that had just learned how to find the weather, because the
+    // agent had named no project for it.
+    assert_eq!(kept.len(), 2, "chaque session laisse sa ligne");
+    let named = kept.iter().find(|row| !row.project.is_empty()).expect("une a nommé un projet");
+    assert_eq!(named.project, "le site vitrine");
+    assert!(!named.expired);
+    // `project` keeps its own meaning — several sessions under one name — and
+    // stays the agent's to set, so the throwaway one simply has none.
+    assert_eq!(kept.iter().filter(|row| row.project.is_empty()).count(), 1);
 }
 
 #[tokio::test]
@@ -128,19 +137,106 @@ async fn a_project_session_gets_its_native_id_when_the_engine_names_it() {
     );
 }
 
+/// **Reopening a thread puts its sessions back within reach.**
+///
+/// Asked for on 2026-12-12, and the shape of the request matters: closing ARIA
+/// *should* lose its sessions — a new run starts on a new thread and rebuilds
+/// what it needs. What should not happen is that clicking an old conversation
+/// loses them too, which is what it did: the rows were in `aria.db`, listed in
+/// the panel, and no part of the agent could name them. So « et la météo à
+/// Lyon ? » opened a third session to learn again what the second knew.
+///
+/// The second `Conversation` here is the point: `app/` drops the pilot and
+/// starts a new one when a thread is reopened, so everything the live map held
+/// is gone, exactly as after a restart.
 #[tokio::test]
-async fn naming_a_session_a_throwaway_one_never_writes_a_row() {
+async fn reopening_a_thread_lets_the_agent_name_its_sessions_again() {
+    let core = saving_core();
+    let first = core.current_conversation().expect("a thread");
+    let provider = Capturing::new();
+    {
+        let (conversation, _channels) = Conversation::new(Arc::clone(&core));
+        conversation.heard("quelle météo demain");
+        conversation
+            .delegate(&provider, task(None))
+            .await
+            .expect("launch");
+        // Named, so both kinds are covered in one pass.
+        conversation
+            .delegate(&provider, task(Some("le site vitrine")))
+            .await
+            .expect("launch");
+        assert_eq!(conversation.reachable(6).len(), 2);
+    }
+
+    // A new pilot, which holds nothing — the restart, in one line.
+    let (next, _channels) = Conversation::new(Arc::clone(&core));
+    assert!(next.reachable(6).is_empty(), "rien n'est hérité");
+
+    let thread = core.open_conversation(first).expect("the thread is there");
+    next.resume(thread).await;
+
+    let reachable = next.reachable(6);
+    assert_eq!(reachable.len(), 2, "les deux sessions sont nommables : {reachable:?}");
+    assert!(
+        reachable.iter().all(|row| row.purpose == "regarder la météo"),
+        "chacune dit à quoi elle sert : {reachable:?}"
+    );
+    // And nothing is waiting: whatever they were blocked on, the user has
+    // since closed the application.
+    assert!(reachable.iter().all(|row| row.question.is_none()));
+}
+
+/// A row that already failed a resume is not offered again: the agent would
+/// be sent to a session that cannot answer, and would get a new one anyway,
+/// one wasted turn later.
+#[tokio::test]
+async fn an_expired_session_is_not_put_back_within_reach() {
+    let core = saving_core();
+    let first = core.current_conversation().expect("a thread");
+    let provider = Capturing::new();
+    {
+        let (conversation, _channels) = Conversation::new(Arc::clone(&core));
+        conversation.heard("quelle météo demain");
+        conversation.delegate(&provider, task(None)).await.expect("launch");
+    }
+    let session = core.project_sessions(first)[0].id;
+    core.mark_session_expired(session);
+
+    let (next, _channels) = Conversation::new(Arc::clone(&core));
+    let thread = core.open_conversation(first).expect("the thread is there");
+    next.resume(thread).await;
+
+    assert!(next.reachable(6).is_empty(), "une session morte n'est pas proposée");
+}
+
+/// A session that named no project keeps its native id too, which is the
+/// whole of what the widening buys: that id is what `--resume` takes, and
+/// without the row it was the one thing a reopened thread could not recover.
+#[tokio::test]
+async fn a_session_with_no_project_still_keeps_what_a_resume_needs() {
     let core = saving_core();
     let (conversation, _channels) = Conversation::new(Arc::clone(&core));
     let provider = Capturing::new();
 
     conversation.delegate(&provider, task(None)).await.expect("launch");
     let id = core.current_conversation().expect("a thread");
-    // And the engine naming it changes nothing: `attach_native` is an update,
-    // so there is no row for it to create.
-    let sessions = core.sessions();
-    core.attach_native_id(sessions[0].id, "sess-xyz");
-    assert!(core.project_sessions(id).is_empty());
+    let kept = core.project_sessions(id);
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].project.is_empty());
+    // The row is written at launch, before the engine has named anything;
+    // `attach_native_id` is the update that fills it in.
+    assert_eq!(kept[0].native, None);
+
+    core.attach_native_id(kept[0].id, "sess-xyz");
+    assert_eq!(
+        core.project_sessions(id)[0].native.as_deref(),
+        Some("sess-xyz"),
+        "c'est ce que --resume prendra"
+    );
+    // And the core finds it without the registry, which is what a run that
+    // has just started has: `deliver_to_session` reads it from here.
+    assert_eq!(core.session_native_id(kept[0].id).as_deref(), Some("sess-xyz"));
 }
 
 #[tokio::test]
@@ -314,7 +410,7 @@ async fn a_resume_that_fails_marks_the_session_and_keeps_its_row() {
     // and no longer running — which is the only state a resume is ever
     // attempted from.
     let session = core.open_session("le site vitrine", None);
-    core.remember_project_session(session, "le site vitrine");
+    core.remember_session(session, "le site vitrine");
     core.attach_native_id(session, "sess-balayee");
 
     // The engine has swept it since — `cleanupPeriodDays` is the user's, and

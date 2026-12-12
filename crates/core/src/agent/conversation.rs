@@ -38,6 +38,7 @@ use crate::agent::clock::{self, Stamp};
 use crate::attachments::{self, Attachment, Media};
 use crate::agent::delegation::{self, Delegations};
 use crate::agent::journal::Journal;
+use crate::agent::sentences;
 use crate::agent::tools::DelegateTask;
 use crate::events::Event;
 use crate::providers::{AgentProvider, LaunchSpec};
@@ -112,6 +113,21 @@ pub enum Told {
     /// a past it is being handed. Collapsing them would make the one place that
     /// tells them apart a comment.
     Resumed { at: Stamp, text: String },
+    /// A session is blocked on the user's permission. **A cue to speak**, and
+    /// the only one that does not come from the user.
+    ///
+    /// Its own variant, for the reason [`Self::Resumed`] has one. The three
+    /// silent kinds carry something that has already been said or already
+    /// happened; this one carries a question nobody has asked yet, and the
+    /// agent's answer to it is spoken.
+    ///
+    /// Nothing is said before it, which is the difference from a returned
+    /// result: a card's detail is written to be **read** — `to: …, subject: …`
+    /// — and reading that out loud is not an option. So the agent is given the
+    /// detail and asks in its own words. That is generation on the way out,
+    /// which [`super::delegation`] forbids for a *payload*; a question is not
+    /// one, and there is no figure in it to corrupt.
+    Asked { at: Stamp, text: String },
 }
 
 /// The samples of one turn, 16 kHz mono.
@@ -191,11 +207,20 @@ impl Told {
         }
     }
 
+    /// A session is blocked on the user, now.
+    pub fn asked(text: impl Into<String>) -> Self {
+        Told::Asked {
+            at: clock::now(),
+            text: text.into(),
+        }
+    }
+
     pub fn text(&self) -> &str {
         match self {
-            Told::Said { text, .. } | Told::Returned { text, .. } | Told::Resumed { text, .. } => {
-                text
-            }
+            Told::Said { text, .. }
+            | Told::Returned { text, .. }
+            | Told::Resumed { text, .. }
+            | Told::Asked { text, .. } => text,
             Told::Heard { .. } => crate::agent::local::HEARD_PLACEHOLDER,
         }
     }
@@ -205,7 +230,8 @@ impl Told {
             Told::Said { at, .. }
             | Told::Heard { at, .. }
             | Told::Returned { at, .. }
-            | Told::Resumed { at, .. } => *at,
+            | Told::Resumed { at, .. }
+            | Told::Asked { at, .. } => *at,
         }
     }
 
@@ -230,7 +256,10 @@ impl Told {
 
     /// Whether the agent's answer to this is ours to say out loud.
     pub fn answer_is_spoken(&self) -> bool {
-        matches!(self, Told::Said { .. } | Told::Heard { .. })
+        matches!(
+            self,
+            Told::Said { .. } | Told::Heard { .. } | Told::Asked { .. }
+        )
     }
 }
 
@@ -389,6 +418,7 @@ impl Conversation {
     /// being handed over, not a cue. Whatever it says back — an acknowledgement,
     /// most likely — stays inside the session.
     pub async fn resume(&self, entries: Vec<crate::agent::journal::Entry>) {
+        self.restore_sessions();
         let replay = {
             let mut journal = self.journal.lock().expect("journal poisoned");
             journal.restore(entries);
@@ -402,6 +432,94 @@ impl Conversation {
         if self.to_agent.send(Told::resumed(replay)).await.is_err() {
             tracing::warn!("the main agent did not receive the resumed thread");
         }
+    }
+
+    /// Put the reopened conversation's sessions back within reach.
+    ///
+    /// # What this is, and what it deliberately is not
+    ///
+    /// Closing ARIA loses its sessions, and that is the behaviour asked for on
+    /// 2026-12-12: a new run starts on a new thread, and whatever the user
+    /// asks for next is done by a new session. Nothing here changes that.
+    ///
+    /// What it changes is **clicking an old conversation**. Until now that
+    /// replayed the words and nothing else: the rows were kept in `aria.db`,
+    /// listed in the panel, and no part of the agent could name them — so
+    /// « et la météo à Lyon ? » on a reopened thread opened a third session to
+    /// learn again what the second one already knew.
+    ///
+    /// The sessions are put back as **reachable**, not as running: nothing is
+    /// resumed here. The CLI is only started again if a follow-up actually
+    /// goes to one ([`crate::Core::deliver_to_session`]), and if it cannot be,
+    /// that call opens a fresh session and marks the row expired, as it
+    /// already did.
+    fn restore_sessions(&self) {
+        let Some(conversation) = self.core.current_conversation() else {
+            return;
+        };
+        let kept = self.core.project_sessions(conversation);
+        // Oldest first: `Delegations::reachable` hands them back reversed, and
+        // the one used last is the subject the user is most likely returning
+        // to.
+        for session in kept.iter().rev() {
+            // A row marked expired has already failed a resume once. Offering
+            // it again would send the agent to a session that cannot answer,
+            // and the fallback — a new session — is what it would get anyway,
+            // after a wasted turn.
+            if session.expired {
+                continue;
+            }
+            let id = format!("t{}", self.next_task.fetch_add(1, Ordering::Relaxed));
+            self.delegations.restore(&id, session.id, &session.title);
+        }
+        let restored = kept.iter().filter(|s| !s.expired).count();
+        if restored > 0 {
+            tracing::info!(%conversation, restored, "the thread's sessions are reachable again");
+        }
+    }
+
+    /// A session of ours is blocked on the user: tell the agent to ask.
+    ///
+    /// Three conditions, and each one removes a way for ARIA to talk when it
+    /// should not:
+    ///
+    /// - **still waiting.** The registry's auto-approvals publish the same
+    ///   event and are never filed at the desk, so asking the desk is what
+    ///   tells a question from a decision already taken. Without it every
+    ///   recognised command would be announced out loud.
+    /// - **ours.** A session the user started in the window is in front of
+    ///   them, with its card under it; ARIA speaking over that is noise.
+    /// - **once.** The event is published once per request, and a request
+    ///   never expires, so nothing here repeats itself.
+    fn permission_waiting(&self, request: &crate::permissions::PermissionRequest) {
+        if !self.delegations.knows(request.session) {
+            return;
+        }
+        if !self
+            .core
+            .pending_permissions()
+            .iter()
+            .any(|open| open.id == request.id)
+        {
+            return;
+        }
+        let told = Told::asked(delegation::waiting_note(request));
+        if let Err(e) = self.to_agent.try_send(told) {
+            // Not fatal, and the card is still on screen: the user can always
+            // answer in the window. Worth a line, because the symptom is a
+            // session that waits in silence.
+            tracing::warn!("the main agent was not told a request is waiting: {e}");
+        }
+    }
+
+    /// The sessions the agent may come back to, newest first, for the
+    /// catalogue it is served each turn.
+    ///
+    /// Read from here rather than from the store: this is the live pairing,
+    /// and a session the agent can actually reach is the only one worth
+    /// offering it. The store's rows are the interface's business.
+    pub fn reachable(&self, most: usize) -> Vec<delegation::Reachable> {
+        self.delegations.reachable(most)
     }
 
     /// How many entries the live journal holds.
@@ -460,7 +578,12 @@ impl Conversation {
                 {
                     Ok(reached) => {
                         tracing::info!(task = %call.task, follows = previous, "follow-up sent to the same session");
-                        self.delegations.record(&id, reached);
+                        // Whatever this session was waiting on, the agent has
+                        // just decided this is the answer. Cleared for **this**
+                        // session only: another one's question is still
+                        // standing, and must go on saying so.
+                        self.delegations.answered(reached);
+                        self.delegations.record(&id, reached, &call.task);
                         let pending = self
                             .journal
                             .lock()
@@ -532,14 +655,16 @@ impl Conversation {
         // Recorded only once the session exists. A pairing made before the
         // launch would survive a failed launch and wait for a result from a
         // process that never started.
-        self.delegations.record(&id, session);
-        // Epic 05, and the decision is the agent's: a session named a project
-        // is kept so the conversation can come back to it; one that named none
-        // is throwaway and its identifier is never stored. Written here and not
-        // in the supervisor because this is where the agent's answer is.
-        if let Some(project) = call.project.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-            self.core.remember_project_session(session, project);
-        }
+        self.delegations.record(&id, session, &call.task);
+        // Every session, since 2026-12-12, and `Core::remember_session` holds
+        // the argument: a thread reopened has to be able to reach the session
+        // that already knows the subject, and the agent naming a project was
+        // not a reliable way to decide which those are. `project` keeps its
+        // own meaning — several sessions under one name — and stays the
+        // agent's to set. Written here and not in the supervisor because this
+        // is where the agent's answer is.
+        let project = call.project.as_deref().map(str::trim).unwrap_or_default();
+        self.core.remember_session(session, project);
         let pending = self
             .journal
             .lock()
@@ -575,8 +700,14 @@ impl Conversation {
                 // (2026-11-27), and the answer must reach that session, not
                 // open another. Said here, where it applies, rather than in
                 // the system prompt, which pays for it on every turn.
-                if returned.speak.trim_end().ends_with('?') {
+                if let Some(question) = sentences::question_asked(&returned.speak) {
                     returned.inform_agent.push_str(" (The answer goes to this task, with follows.)");
+                    // And held, so it outlives this one message. On 2026-12-12
+                    // two sessions asked a question a second apart; the note
+                    // above said « this task » to each of them, which names
+                    // nothing once there are two. The catalogue lists them by
+                    // id from now on — see `Delegations::asked`.
+                    self.delegations.asked(*session, question);
                 }
                 let proposals = self.core.take_memory_proposals(*session);
                 returned
@@ -674,6 +805,12 @@ impl Conversation {
                             } else {
                                 keep_one_ready(&conversation.core);
                             }
+                        }
+                        // Not a `Returned`: nothing is said before it, and the
+                        // agent's answer to it *is* spoken. See
+                        // `permission_waiting`.
+                        if let Event::PermissionRequest { request } = &envelope.event {
+                            conversation.permission_waiting(request);
                         }
                         if let Some(returned) = conversation.on_event(&envelope.event) {
                             // Unbounded, and that is safe: one entry per
@@ -978,7 +1115,7 @@ mod tests {
             .lock()
             .unwrap()
             .delegated(clock::now(), "t1", "la météo");
-        conversation.delegations.record("t1", session);
+        conversation.delegations.record("t1", session, "la météo");
         // Subscribed: the hold reads the marks from its first tick.
         tokio::time::sleep(Duration::from_millis(50)).await;
 
@@ -1024,7 +1161,7 @@ mod tests {
             .lock()
             .unwrap()
             .delegated(clock::now(), "t1", "les membres");
-        conversation.delegations.record("t1", session);
+        conversation.delegations.record("t1", session, "les membres");
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         // The turn delegated and goes on thinking; the result comes back.
@@ -1043,6 +1180,11 @@ mod tests {
     fn only_the_users_own_turn_is_answered_aloud() {
         assert!(Told::said("bonjour").answer_is_spoken());
         assert!(!Told::returned(at(9, 5), "revenu").answer_is_spoken());
+        // The one cue that does not come from the user: a session blocked on
+        // a permission. The agent's answer to it is a question, and a question
+        // nobody hears is a session that waits for ever.
+        assert!(Told::asked("a session is blocked").answer_is_spoken());
+        assert!(!Told::resumed("un fil").answer_is_spoken());
     }
 
     /// The files leave with the turn: their words on the wire, their names in

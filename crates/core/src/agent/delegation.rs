@@ -285,6 +285,40 @@ mod proposal_tests {
     }
 }
 
+/// What the main agent is told when a session is blocked on the user.
+///
+/// It is given the detail and asked to phrase the question itself, rather than
+/// being handed a sentence to read: a card's detail is written to be read —
+/// `to: …, subject: …, body: …` — and that is not a sentence. The agent also
+/// knows the language the user speaks and what was just said, so it can ask in
+/// one line instead of reciting a form.
+///
+/// The handle is in here because the tool takes it, and the tool's own schema
+/// lists it too ([`crate::agent::tools::ANSWER_REQUEST`]): the message is what
+/// starts the exchange, the schema is what is still true three turns later.
+pub fn waiting_note(request: &crate::permissions::PermissionRequest) -> String {
+    let mut note = format!(
+        "A background session is blocked, waiting for the user's permission: « {} ». \
+         Ask them, in one short sentence, whether to allow it. Never decide yourself.",
+        request.detail
+    );
+    if request.offers_voice() {
+        note.push_str(&format!(
+            " When they answer, call answer_request with request {} and allow true or false. \
+             Never say that identifier aloud.",
+            request.id.short()
+        ));
+    } else {
+        // There is no spoken way out of this one, so the agent must not offer
+        // one: a user who says yes and is then ignored has been lied to.
+        note.push_str(
+            " This one is irreversible and can only be answered in ARIA's window: tell them \
+             to answer it there, and do not offer to do it for them.",
+        );
+    }
+    note
+}
+
 /// Said when a delegated task fails.
 ///
 /// Not a result — an admission. The alternative is silence, and silence after
@@ -361,6 +395,66 @@ struct Pairs {
     /// send a follow-up to that same session later — see
     /// [`Delegations::session_of`].
     ended: HashMap<String, SessionId>,
+    /// Every session the agent has put work in, oldest first: the latest task
+    /// id that reaches it, what it is for, and what it is waiting on.
+    ///
+    /// **Keyed by session and not by task**, because a follow-up mints a new
+    /// task id for the same session: on 2026-12-12 one subject had collected
+    /// three. Listing them all would spend the catalogue's bytes saying the
+    /// same thing three times, and offer the agent three ways to name one
+    /// session.
+    ///
+    /// A `Vec` rather than a map and an order beside it: this holds a handful
+    /// of entries, is read in order, and is written once per delegation.
+    known: Vec<Known>,
+}
+
+/// One session the main agent may come back to, as the catalogue lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reachable {
+    /// The id `follows` takes.
+    pub task: String,
+    /// What that session is for, shortened.
+    pub purpose: String,
+    /// What it is waiting on, when its last answer ended on a question.
+    pub question: Option<String>,
+}
+
+/// How much of a task's text is kept as its purpose.
+///
+/// Enough to tell two subjects apart — « la météo de demain » against « les
+/// horaires de Billy au CGR » — and no more: this ships on every turn of
+/// speech, and the catalogue's budget is already down to its last bytes.
+pub const PURPOSE: usize = 60;
+
+/// How much of a pending question is kept.
+///
+/// Longer than a purpose, because the agent has to be able to route a bare
+/// « Saint-Just » to the right one, and that takes the question's own words.
+pub const QUESTION: usize = 90;
+
+/// `text`, cut on a word boundary, with an ellipsis when it was cut.
+///
+/// Counted in **characters** and not bytes: the text is French, a cut in the
+/// middle of « é » is not a shorter string but an invalid one.
+fn shorten(text: &str, most: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(most).collect();
+    let cut = kept.rfind(char::is_whitespace).unwrap_or(kept.len());
+    format!("{}…", kept[..cut].trim_end())
+}
+
+#[derive(Clone, Debug)]
+struct Known {
+    session: SessionId,
+    /// The most recent task id pointing at this session — what `follows`
+    /// takes. An older id still resolves, so nothing is lost by naming one.
+    task: String,
+    purpose: String,
+    question: Option<String>,
 }
 
 impl Delegations {
@@ -369,7 +463,11 @@ impl Delegations {
     }
 
     /// Remember that this task is running in this session.
-    pub fn record(&self, task: impl Into<String>, session: SessionId) {
+    ///
+    /// `purpose` is what the session is **for**, in the agent's own words: the
+    /// task text, shortened. It is kept so the catalogue can list the session
+    /// back to the agent next turn — see [`Self::reachable`].
+    pub fn record(&self, task: impl Into<String>, session: SessionId, purpose: &str) {
         let task = task.into();
         let mut pairs = self.inner.lock().expect("delegation map poisoned");
         pairs
@@ -377,7 +475,101 @@ impl Delegations {
             .entry(session)
             .or_default()
             .push_back(task.clone());
-        pairs.by_task.insert(task, session);
+        pairs.by_task.insert(task.clone(), session);
+        let purpose = shorten(purpose, PURPOSE);
+        match pairs.known.iter_mut().find(|k| k.session == session) {
+            // A follow-up: the subject is the same session, now reached by a
+            // newer id and doing a newer thing. The question it was waiting
+            // on is **not** cleared here — only `answered` does that, and only
+            // for the session the agent actually chose.
+            Some(known) => {
+                known.task = task;
+                known.purpose = purpose;
+            }
+            None => pairs.known.push(Known {
+                session,
+                task,
+                purpose,
+                question: None,
+            }),
+        }
+    }
+
+    /// Put back a session from a conversation being reopened.
+    ///
+    /// Not [`Self::record`], and the difference is the queue: `record` says a
+    /// session **owes an answer**, so the next result it produces pairs with
+    /// that task. A restored session owes nothing — it answered before ARIA
+    /// was last closed — and queueing it would make its next answer, whenever
+    /// it came, look like the answer to a task nobody asked.
+    ///
+    /// What it does get is an id that resolves ([`Self::session_of`]) and a
+    /// place in the list the catalogue serves, which together are the whole of
+    /// « come back to the session that already knows this subject ».
+    pub fn restore(&self, task: impl Into<String>, session: SessionId, purpose: &str) {
+        let task = task.into();
+        let mut pairs = self.inner.lock().expect("delegation map poisoned");
+        pairs.ended.insert(task.clone(), session);
+        pairs.known.push(Known {
+            session,
+            task,
+            purpose: shorten(purpose, PURPOSE),
+            // Whatever it was waiting on, it was waiting on a user who has
+            // since closed the application. Nothing is owed and nothing is
+            // claimed.
+            question: None,
+        });
+    }
+
+    /// This session's answer asked something: it is waiting on the user.
+    ///
+    /// `question` is the question's own words, not the whole answer — see
+    /// [`super::sentences::question_asked`], which also holds why « ends on a
+    /// question » was the wrong test.
+    ///
+    /// The fault of 2026-12-12 is what this exists for. Two sessions asked for
+    /// a city a second apart, ARIA said both as one stretch of speech, the user
+    /// answered the first one, and the agent sent that answer to the second —
+    /// then nothing in the system remembered that the first was still waiting.
+    /// Held here, it survives a spoken sentence being dropped.
+    pub fn asked(&self, session: SessionId, question: &str) {
+        let mut pairs = self.inner.lock().expect("delegation map poisoned");
+        if let Some(known) = pairs.known.iter_mut().find(|k| k.session == session) {
+            known.question = Some(shorten(question, QUESTION));
+        }
+    }
+
+    /// The agent has answered this session's question — or decided to.
+    ///
+    /// Called where a follow-up is delivered, for that session only. A wrong
+    /// guess therefore leaves the other session's question standing, which is
+    /// the whole point: it is still waiting, and it still says so.
+    pub fn answered(&self, session: SessionId) {
+        let mut pairs = self.inner.lock().expect("delegation map poisoned");
+        if let Some(known) = pairs.known.iter_mut().find(|k| k.session == session) {
+            known.question = None;
+        }
+    }
+
+    /// The sessions the agent can come back to, **most recent first**, and at
+    /// most `most` of them.
+    ///
+    /// Most recent first and bounded because this ships in the tool catalogue
+    /// on every turn of speech: the budget is what decides the length, and the
+    /// subject in hand is the one worth the bytes.
+    pub fn reachable(&self, most: usize) -> Vec<Reachable> {
+        let pairs = self.inner.lock().expect("delegation map poisoned");
+        pairs
+            .known
+            .iter()
+            .rev()
+            .take(most)
+            .map(|known| Reachable {
+                task: known.task.clone(),
+                purpose: known.purpose.clone(),
+                question: known.question.clone(),
+            })
+            .collect()
     }
 
     /// The task a session has just answered — the oldest it still owed —
@@ -422,6 +614,19 @@ impl Delegations {
             .copied()
     }
 
+    /// Whether this session is one the agent put work in.
+    ///
+    /// What tells a session of ours from one the user started in the window —
+    /// the same distinction [`finished`] makes by returning `None`.
+    pub fn knows(&self, session: SessionId) -> bool {
+        self.inner
+            .lock()
+            .expect("delegation map poisoned")
+            .known
+            .iter()
+            .any(|known| known.session == session)
+    }
+
     pub fn outstanding(&self) -> usize {
         self.inner
             .lock()
@@ -441,8 +646,8 @@ mod tests {
     fn a_session_answers_its_tasks_in_order_and_stays_reachable() {
         let delegations = Delegations::new();
         let session = SessionId::new();
-        delegations.record("t1", session);
-        delegations.record("t2", session);
+        delegations.record("t1", session, "chercher la météo");
+        delegations.record("t2", session, "et les horaires du train");
         assert_eq!(delegations.outstanding(), 2);
 
         assert_eq!(delegations.claim(session).as_deref(), Some("t1"));
@@ -452,6 +657,116 @@ mod tests {
         assert_eq!(delegations.outstanding(), 0);
         assert_eq!(delegations.session_of("t2"), Some(session));
         assert_eq!(delegations.session_of("t9"), None);
+    }
+
+    /// A follow-up is the same subject reached by a newer id. One entry, named
+    /// by the newest — three ways to name one session is what the agent had on
+    /// 2026-12-12, and it picked wrong.
+    #[test]
+    fn a_follow_up_renames_its_session_instead_of_listing_it_twice() {
+        let delegations = Delegations::new();
+        let session = SessionId::new();
+        delegations.record("t2", session, "les horaires de Billy au CGR");
+        delegations.record("t3", session, "les horaires au CGR de Lattes");
+
+        let reachable = delegations.reachable(6);
+        assert_eq!(reachable.len(), 1, "one subject, one entry: {reachable:?}");
+        assert_eq!(reachable[0].task, "t3", "named by the newest id");
+        assert_eq!(reachable[0].purpose, "les horaires au CGR de Lattes");
+        // And the old id still reaches it, so naming only the new one loses
+        // nothing.
+        assert_eq!(delegations.session_of("t2"), Some(session));
+    }
+
+    /// **The fault of 2026-12-12, as a test.**
+    ///
+    /// Two sessions asked for a city a second apart. The user answered the
+    /// first; the agent sent that answer to the second. What was missing is
+    /// asserted here: answering one must leave the other one saying it is
+    /// still waiting.
+    #[test]
+    fn answering_one_question_leaves_the_other_one_waiting() {
+        let delegations = Delegations::new();
+        let weather = SessionId::new();
+        let cinema = SessionId::new();
+        delegations.record("t1", weather, "la météo de demain");
+        delegations.record("t2", cinema, "les horaires de Billy au CGR");
+        delegations.asked(weather, "Dans quelle ville veux-tu la prévision ?");
+        delegations.asked(cinema, "Dans quelle ville, ou près de quel CGR ?");
+
+        // The agent guesses: the answer goes to the cinema.
+        delegations.answered(cinema);
+
+        let reachable = delegations.reachable(6);
+        let weather_entry = reachable.iter().find(|r| r.task == "t1").expect("t1 is listed");
+        let cinema_entry = reachable.iter().find(|r| r.task == "t2").expect("t2 is listed");
+        assert_eq!(
+            weather_entry.question.as_deref(),
+            Some("Dans quelle ville veux-tu la prévision ?"),
+            "the weather is still waiting, and still says so"
+        );
+        assert_eq!(cinema_entry.question, None, "the cinema's was answered");
+    }
+
+    /// Newest first, and no more than asked for: this ships on every turn of
+    /// speech.
+    #[test]
+    fn the_list_is_newest_first_and_bounded() {
+        let delegations = Delegations::new();
+        for n in 1..=8 {
+            delegations.record(format!("t{n}"), SessionId::new(), "un sujet");
+        }
+        let reachable = delegations.reachable(6);
+        assert_eq!(reachable.len(), 6);
+        assert_eq!(reachable[0].task, "t8");
+        assert_eq!(reachable[5].task, "t3");
+    }
+
+    /// Characters, not bytes: a cut inside « é » is not a shorter string, it
+    /// is an invalid one. And on a word, because this is read by a model.
+    #[test]
+    fn a_purpose_is_cut_on_a_word_and_never_inside_a_letter() {
+        assert_eq!(shorten("la météo", 60), "la météo");
+        let cut = shorten("chercher la météo de demain à Saint-Just dans l'Hérault", 20);
+        assert_eq!(cut, "chercher la météo…");
+        // The guard this test exists for: the same text, cut where a naive
+        // byte slice would land in the middle of the « é ».
+        assert!(shorten("une prévision météorologique détaillée", 15).is_char_boundary(0));
+    }
+
+    /// What the agent is told when a session is blocked, and the line it must
+    /// not be given: a spoken way out of an irreversible action.
+    #[test]
+    fn a_waiting_note_offers_the_voice_only_where_the_voice_may_answer() {
+        use crate::permissions::{PermissionRequest, Risk};
+
+        let ordinary = PermissionRequest::new(
+            SessionId::new(),
+            "mcp__gmail__send_message",
+            None,
+            "to: quelquun@example.com, subject: Paladin protection",
+            Risk::Medium,
+        );
+        let note = waiting_note(&ordinary);
+        assert!(note.contains("to: quelquun@example.com"), "{note}");
+        assert!(note.contains("answer_request"), "{note}");
+        assert!(note.contains(&ordinary.id.short()), "the handle it must quote: {note}");
+        assert!(note.contains("Never say that identifier aloud"), "{note}");
+        assert!(note.contains("Never decide yourself"), "{note}");
+
+        let irreversible = PermissionRequest::new(
+            SessionId::new(),
+            "Bash",
+            Some("rm -rf build".into()),
+            "Bash — rm -rf build (irréversible)",
+            Risk::High,
+        );
+        let note = waiting_note(&irreversible);
+        assert!(note.contains("ARIA's window"), "{note}");
+        assert!(
+            !note.contains("answer_request"),
+            "a spoken yes must not be offered for this: {note}"
+        );
     }
 
     #[test]
@@ -590,7 +905,7 @@ mod tests {
         let mut journal = Journal::new();
         let session = SessionId::new();
         journal.delegated(at(14, 32), "t1", task);
-        delegations.record("t1", session);
+        delegations.record("t1", session, task);
         (delegations, journal, session)
     }
 
@@ -657,7 +972,7 @@ mod tests {
     fn a_pairing_is_claimed_once_and_only_once() {
         let delegations = Delegations::new();
         let session = SessionId::new();
-        delegations.record("t1", session);
+        delegations.record("t1", session, "chercher la météo");
         assert_eq!(delegations.session_for("t1"), Some(session));
         assert_eq!(delegations.outstanding(), 1);
 

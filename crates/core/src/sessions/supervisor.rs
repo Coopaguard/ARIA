@@ -369,7 +369,12 @@ struct CoreAsker {
 impl crate::providers::PermissionAsker for CoreAsker {
     async fn ask(&self, tool: &str, command: Option<String>) -> crate::permissions::Decision {
         match self.core.upgrade() {
-            Some(core) => core.decide_permission(self.session, tool, command).await,
+            // No detail: a provider that asks through this door hands us a
+            // tool name and a command line, not the arguments. The card then
+            // shows the command, which is what it always showed.
+            // `providers::PermissionAsker` is where to widen this, for the
+            // engines that are not Claude Code.
+            Some(core) => core.decide_permission(self.session, tool, command, None).await,
             // The application is going: nobody is left to say yes.
             None => crate::permissions::Decision::Deny,
         }

@@ -270,6 +270,10 @@ impl Brain {
         // nothing it writes is said, because its announcement already was.
         let mut silent = false;
         let mut called = false;
+        // Deliberately not `answer_is_spoken`, which `Told::Asked` also
+        // satisfies: that turn asks the user a permission question, and
+        // announcing no work is the correct behaviour there, not a fault to
+        // nudge about.
         let from_user = matches!(told, Told::Heard { .. } | Told::Said { .. });
         for round in 0..MAX_ROUNDS {
             let mut first_of_round = true;

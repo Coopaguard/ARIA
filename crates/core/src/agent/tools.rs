@@ -31,7 +31,12 @@ use super::journal;
 /// A tool as the MCP server declares it.
 pub struct ToolSpec {
     pub name: &'static str,
-    pub description: &'static str,
+    /// A `String` since 2026-12-12, and the alternative is what makes the
+    /// case: `delegate_task`'s description depends on whether the user wants
+    /// answers spoken or shown ([`super::Answers`]), so it would have had to
+    /// be written out three times — and three copies of a paragraph that
+    /// carries the mechanism are three chances for two of them to drift.
+    pub description: String,
     /// JSON Schema for the arguments.
     pub schema: serde_json::Value,
 }
@@ -55,6 +60,52 @@ pub const STR_REPLACE: &str = "str_replace";
 /// an alias, history moved. Until decision 104 nothing exposed it, so the one
 /// operation with three obligations was the one no agent could perform.
 pub const RENAME: &str = "rename_page";
+/// Answering, out loud, a permission request a session is blocked on.
+///
+/// Served **only while something is waiting** — see [`Situation::waiting`] —
+/// so an ordinary turn of speech pays none of its bytes.
+pub const ANSWER_REQUEST: &str = "answer_request";
+
+/// What the agent's catalogue depends on, this turn.
+///
+/// The catalogue used to be a constant. It is now read from the core on every
+/// MCP connection, which the CLI opens once a turn, and this is what it reads
+/// — the state the agent cannot act correctly without and that no frozen
+/// system prompt can carry. Adding to it is how a turn-dependent fact reaches
+/// the model; see [`catalogue_for`] for why this channel and not a message.
+#[derive(Clone, Debug, Default)]
+pub struct Situation {
+    /// The sessions it may come back to, newest first.
+    pub reachable: Vec<crate::agent::delegation::Reachable>,
+    /// The permission requests it may answer out loud.
+    ///
+    /// Empty on an ordinary turn, and then [`ANSWER_REQUEST`] is not served at
+    /// all: a tool the agent cannot use is bytes spent on every turn of speech
+    /// for nothing.
+    pub waiting: Vec<Waiting>,
+    /// Whether the user wants answers spoken or shown.
+    ///
+    /// A setting rather than a fact about this turn, and here anyway: it is
+    /// read where the decision is taken, and that is `delegate_task`'s
+    /// description. See [`crate::agent::Answers`].
+    pub answers: crate::agent::Answers,
+}
+
+/// One permission request, as the agent is told about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    /// The handle the agent quotes back. Short because it travels in a
+    /// message and in a tool call, never because it is said aloud — it is not.
+    pub id: String,
+    /// What the request does, as the card shows it.
+    pub detail: String,
+    /// Whether the voice may answer this one at all.
+    ///
+    /// High risk is the window's alone, decided on 2026-11-13: a spoken yes
+    /// is the easiest of all to give by accident, and an irreversible action
+    /// is the worst thing to give it to.
+    pub spoken_answer: bool,
+}
 
 /// Hand work to a session that can take its time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +166,14 @@ impl DelegateTask {
     }
 }
 
+/// The user's spoken verdict on one permission request.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnswerRequest {
+    /// The handle the agent was given, or a prefix of it.
+    pub request: String,
+    pub allow: bool,
+}
+
 /// Run something the core already knows how to do, here and now.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunAction {
@@ -125,25 +184,49 @@ pub struct RunAction {
     pub parameters: serde_json::Value,
 }
 
+/// How many sessions `follows` names back to the agent.
+///
+/// Six, and the subject in hand is always among the most recent. This bounds
+/// how many are *considered*; [`LIST_BYTES`] bounds what is actually written,
+/// which is the figure that leaves the machine. Older sessions are not lost —
+/// an old task id still resolves — they are simply not worth advertising.
+pub const REACHABLE: usize = 6;
+
 /// Everything the main agent may call.
+///
+/// Knows of no session: for a caller that wants the names, the schemas or the
+/// budget. The post serves [`catalogue_for`].
 pub fn catalogue() -> Vec<ToolSpec> {
-    vec![
+    catalogue_for(&Situation::default())
+}
+
+/// [`catalogue`], with the sessions the agent may come back to named in
+/// `follows`.
+///
+/// # Why the list rides in the catalogue
+///
+/// Asked for on 2026-12-12: the agent must have the sessions it started, and
+/// what each is for, in front of it at every turn. The system prompt cannot
+/// carry it — it is frozen at the first request — and a message cannot either:
+/// a CLI session **accumulates** its messages, so a list sent every turn would
+/// leave a dozen divergent copies in context, the older ones advertising
+/// sessions that have since answered.
+///
+/// The catalogue has neither problem. [`crate::mcp::voice::VoiceTools`] is
+/// built afresh from the core on every MCP connection, and the CLI re-reads it
+/// each turn, so what the model sees is current and there is only ever one of
+/// it. That is the mechanism the user named: *réémis à chaque tour comme pour
+/// les outils*.
+pub fn catalogue_for(situation: &Situation) -> Vec<ToolSpec> {
+    let reachable = &situation.reachable;
+    let mut tools = vec![
         ToolSpec {
             name: DELEGATE_TASK,
             // Written at the model, not at a reader. Three things it must know
             // and would otherwise get wrong: that the result comes back later,
             // that it should not announce it is about to work, and that it must
             // not invent the answer in the meantime.
-            description: "Hands a task to a session working in the background: look \
-                 something up, read or change files, run a command, check at \
-                 regular intervals, even with a password. The result IS NOT in \
-                 this tool's answer — it will come later as a message. Do not \
-                 announce that you will look: that has been said. Never invent \
-                 the result. If the answer is better shown than said — a \
-                 statement, a table, figures to compare — ask for it IN the \
-                 task: \"... and show the result in a tile\". The session can; \
-                 you cannot. Model: standard by default, expert for code or a \
-                 long analysis.",
+            description: delegate_description(situation.answers),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -166,7 +249,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
                     },
                     "follows": {
                         "type": "string",
-                        "description": "Id of a task (t2) this adds to: same session."
+                        "description": follows_description(reachable)
                     }
                 },
                 "required": ["task"],
@@ -184,7 +267,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             name: RECALL,
             description: "Finds what ARIA knows about her user, by keywords or by \
                  page id. Answers at once. If nothing comes back, say so: never \
-                 invent a memory.",
+                 invent a memory.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -203,7 +286,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // having it here at all is that it costs a hundred bytes a turn
             // rather than a delegation.
             description: "Searches by meaning rather than keywords: several pages, a \
-                 little slower. Use it when recall found nothing.",
+                 little slower. Use it when recall found nothing.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -224,7 +307,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             description: "Keeps a lasting fact: a preference, a decision, a habit — \
                  what the user may need later. Give `page` if you know where it \
                  goes, the id recall returned, otherwise leave it empty. Never a \
-                 secret, never something overheard that is not a fact about them.",
+                 secret, never something overheard that is not a fact about them.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -248,7 +331,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // lose `sources` or `verified`.
             description: "Corrects a memory: replaces an exact fragment of a page with \
                  another. Fails if the fragment is not unique — then give a \
-                 longer one.",
+                 longer one.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -270,7 +353,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             // the model's. It says the new title; the core rewrites the inbound
             // links, keeps the former id as an alias and moves the history.
             description: "Renames a memory page. Links to it and its former id keep \
-                 working. Fails if a page already has that title.",
+                 working. Fails if a page already has that title.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -290,7 +373,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ToolSpec {
             name: RUN_ACTION,
             description: "Runs an action the post can do at once. The result is in \
-                 this tool's answer.",
+                 this tool's answer.".to_string(),
             schema: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -301,7 +384,181 @@ pub fn catalogue() -> Vec<ToolSpec> {
                 "additionalProperties": false
             }),
         },
-    ]
+    ];
+
+    // Served only while a session is blocked on the user. The whole point of
+    // building the catalogue per turn is that a tool can cost nothing on the
+    // turns it is useless on — and this one is useless on almost all of them.
+    if !situation.waiting.is_empty() {
+        tools.push(ToolSpec {
+            name: ANSWER_REQUEST,
+            description: "Answers a permission request a session is blocked on, once the \
+                 user has said yes or no. Only on what they actually said: never \
+                 approve on your own, never approve what they did not hear.".to_string(),
+            schema: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "request": {
+                        "type": "string",
+                        "description": waiting_description(&situation.waiting)
+                    },
+                    "allow": {
+                        "type": "boolean",
+                        "description": "True only if the user said yes."
+                    }
+                },
+                "required": ["request", "allow"],
+                "additionalProperties": false
+            }),
+        });
+    }
+    tools
+}
+
+/// The requests waiting, as `answer_request`'s own parameter describes them.
+///
+/// Like the session list, this rides in the schema rather than in a message:
+/// a request is answered or it is not, and a message saying « r4b2 is waiting
+/// » would still be in the context a quarter of an hour after it was settled.
+fn waiting_description(waiting: &[Waiting]) -> String {
+    let mut out = String::from("Which request, by its id. Waiting: ");
+    let mut spent = 0;
+    let mut written = 0;
+    // Oldest first, as the desk hands them over: the one that has been
+    // blocking a session longest is the one to settle.
+    for request in waiting {
+        let mut entry = format!("{} « {} »", request.id, request.detail);
+        if !request.spoken_answer {
+            // Said here rather than refused silently at the call: an agent
+            // told why can tell the user to use the window, which is the only
+            // way out of a high-risk request.
+            entry.push_str(" (window only, irreversible)");
+        }
+        // Bounded like the session list, and for the same reason: a detail
+        // runs to 160 characters (`mcp::DETAIL`), so three requests could
+        // put half a kilobyte on every turn of speech until they are
+        // answered. One left out is still answerable in the window.
+        if spent + entry.len() > WAITING_BYTES && written > 0 {
+            out.push_str(&format!(" ; and {} more, in the window", waiting.len() - written));
+            break;
+        }
+        if written > 0 {
+            out.push_str(" ; ");
+        }
+        spent += entry.len();
+        out.push_str(&entry);
+        written += 1;
+    }
+    out.push('.');
+    out
+}
+
+/// What `delegate_task` is told, with the user's default on tiles folded in.
+///
+/// Three things the model must know and would otherwise get wrong: that the
+/// result comes back later, that it should not announce it is about to work,
+/// and that it must not invent the answer in the meantime. Then the tile rule,
+/// which is the user's setting and not ours — see [`super::Answers`].
+fn delegate_description(answers: super::Answers) -> String {
+    format!(
+        "Hands a task to a session working in the background: look something up, read or \
+         change files, run a command, check at regular intervals, even with a password. The \
+         result IS NOT in this tool's answer — it will come later as a message. Do not \
+         announce that you will look: that has been said. Never invent the result. {} The \
+         session can; you cannot. Model: standard by default, expert for code or a long \
+         analysis.",
+        answers.tile_rule()
+    )
+}
+
+/// What `follows` says when there is nothing to come back to.
+///
+/// The whole of it before 2026-12-12, and still the whole of it on a first
+/// turn: a sentence the agent reads even with no session open.
+const FOLLOWS: &str = "Id of a task (t2) this adds to: same session.";
+
+/// What the session list may add to the catalogue, in bytes.
+///
+/// A ceiling on the **list** and not on the number of sessions, because bytes
+/// are what leave the machine every turn and a French purpose costs between
+/// one and two bytes a character. Six full entries measured 1758, which more
+/// than doubled a catalogue of 3145 — [`REACHABLE`] alone was not a budget.
+///
+/// Six hundred is about three sessions fully described, or six briefly: enough
+/// for every conversation seen so far, and it cannot grow with the
+/// conversation.
+const LIST_BYTES: usize = 600;
+
+/// What the waiting requests may add, in bytes.
+///
+/// Smaller than [`LIST_BYTES`] because two requests open at once is already
+/// unusual and three is the most seen, while a detail runs to 160 characters.
+/// One left out of the schema is still on screen and still answerable there,
+/// which is the fallback this leans on.
+const WAITING_BYTES: usize = 400;
+
+/// `follows`, naming the sessions in hand and what each is waiting on.
+///
+/// The three things the agent got wrong on 2026-12-12 and that no prompt line
+/// could have fixed, because it lacked the facts:
+///
+/// 1. **Which sessions exist, and for what.** It had only its own journal line
+///    « I launched task t2 », with no subject attached.
+/// 2. **Which one is waiting on an answer.** Two were; the note on each result
+///    said « this task », which names nothing once there are two.
+/// 3. **What to do when two wait.** It guessed, and sent the answer to the
+///    weather's question to the cinema. Now it is told to ask.
+fn follows_description(reachable: &[crate::agent::delegation::Reachable]) -> String {
+    if reachable.is_empty() {
+        return FOLLOWS.to_string();
+    }
+    // Waiting first, and that is not a presentation choice: if the list has to
+    // be cut, the session that needs an answer is the one that must survive
+    // the cut. Within each group, newest first — `Delegations::reachable`
+    // handed them over in that order.
+    let (waiting, quiet): (Vec<_>, Vec<_>) =
+        reachable.iter().partition(|r| r.question.is_some());
+    let awaiting = waiting.len();
+
+    let mut out = String::from(FOLLOWS);
+    out.push_str(" Yours: ");
+    let mut spent = 0;
+    let mut written = 0;
+    for entry in waiting.into_iter().chain(quiet) {
+        let text = match &entry.question {
+            Some(question) => {
+                format!("{} « {} » AWAITS « {} »", entry.task, entry.purpose, question)
+            }
+            None => format!("{} « {} »", entry.task, entry.purpose),
+        };
+        // The budget is in bytes and not in entries, because that is what
+        // leaves the machine: six accented purposes and six questions at
+        // their full length measured 1758 bytes, which more than doubled a
+        // catalogue of 3145. A session dropped here is not lost — its id
+        // still resolves — it is only not advertised.
+        if spent + text.len() > LIST_BYTES && written > 0 {
+            out.push_str(" ; …");
+            break;
+        }
+        if written > 0 {
+            out.push_str(" ; ");
+        }
+        spent += text.len();
+        out.push_str(&text);
+        written += 1;
+    }
+    out.push('.');
+    // The instruction is worth its bytes only while something is waiting, so
+    // it is not in the system prompt: an ordinary turn pays nothing for it.
+    match awaiting {
+        0 => {}
+        1 => out.push_str(" The user's reply to that question goes there, with follows."),
+        _ => out.push_str(
+            " Several AWAIT a reply: send the user's to the one it answers. If which is not \
+             certain, ask them — never guess.",
+        ),
+    }
+    out
 }
 
 /// What the main agent is told it is, replacing the CLI's coding-agent prompt.
@@ -347,6 +604,7 @@ pub fn pending_answer() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::delegation::Reachable;
 
     /// The field that cost the first version of this epic its design. It creeps
     /// back, so it is asserted against.
@@ -480,6 +738,12 @@ mod tests {
             "{shipped} octets partent à chaque tour de parole"
         );
 
+        // 2026-12-12: the session list rides in `follows`'s own description
+        // and costs **nothing** here, because a catalogue that knows of no
+        // session is what this measures. What it costs once sessions are open
+        // has its own ceiling — see the test below, which is the one to read
+        // before adding to `follows_description`.
+
         // 2026-11-29: the screen, asked for by the user, on its own server
         // (`crate::mcp::screen`) and with its own budget, so the one above
         // stays what it measured. It ships every turn as well.
@@ -487,6 +751,253 @@ mod tests {
             + crate::mcp::screen::schema().to_string().len();
         println!("capture_screen : {screen} octets");
         assert!(screen < 170, "{screen} octets pour la capture d'écran");
+    }
+
+    fn reaching(task: &str, purpose: &str, question: Option<&str>) -> Reachable {
+        Reachable {
+            task: task.to_string(),
+            purpose: purpose.to_string(),
+            question: question.map(str::to_string),
+        }
+    }
+
+    /// What the agent reads about its own sessions.
+    ///
+    /// The id it must use, the subject it must tell apart, and — for the one
+    /// that is waiting — the question's own words, because routing a bare
+    /// « Saint-Just » takes them.
+    #[test]
+    fn follows_names_each_session_the_subject_and_what_it_awaits() {
+        let said = follows_description(&[
+            reaching("t4", "la météo de demain à Saint-Just", None),
+            reaching(
+                "t3",
+                "les horaires de Billy au CGR",
+                Some("Dans quelle ville, ou près de quel CGR ?"),
+            ),
+        ]);
+        assert!(said.contains("t4 « la météo de demain à Saint-Just »"), "{said}");
+        assert!(
+            said.contains("t3 « les horaires de Billy au CGR » AWAITS « Dans quelle ville, ou près de quel CGR ? »"),
+            "{said}"
+        );
+        // One waiting: where the answer goes is not in doubt, so it is said
+        // plainly and costs one short sentence.
+        assert!(said.contains("goes there, with follows"), "{said}");
+        assert!(!said.contains("never guess"), "nothing to disambiguate: {said}");
+    }
+
+    /// **The instruction the fault of 2026-12-12 was missing.**
+    ///
+    /// Two sessions waiting, the user says « Saint-Juste », and the agent sent
+    /// it to the wrong one. It is now told, in the turn where it matters, that
+    /// a reply belongs to the question it answers and that an uncertain one is
+    /// asked about rather than guessed.
+    #[test]
+    fn two_sessions_waiting_tell_the_agent_to_ask_which() {
+        let said = follows_description(&[
+            reaching("t1", "la météo de demain", Some("Dans quelle ville veux-tu la prévision ?")),
+            reaching("t2", "les horaires au CGR", Some("Dans quelle ville, ou près de quel CGR ?")),
+        ]);
+        assert!(said.contains("Several AWAIT a reply"), "{said}");
+        assert!(said.contains("never guess"), "{said}");
+    }
+
+    /// A first turn has no sessions, and pays nothing for the ones it does not
+    /// have.
+    #[test]
+    fn with_no_session_follows_says_exactly_what_it_always_said() {
+        assert_eq!(follows_description(&[]), FOLLOWS);
+    }
+
+    /// The catalogue's **worst case**, which is what actually leaves the
+    /// machine once the conversation has sessions in it.
+    ///
+    /// The test above measures a catalogue that knows of no session, so it
+    /// cannot see this cost at all. Six sessions, every purpose and every
+    /// question at its full length, every one of them waiting: nothing real
+    /// reaches this, and the point of a ceiling is to bound what is not real.
+    ///
+    /// Read with the other one: 3145 bytes was the whole budget before the
+    /// list existed, and this is the figure to weigh the next line of
+    /// `follows_description` against.
+    ///
+    /// **Measured at 3265 on 2026-12-12**, so the list costs at most 120 bytes
+    /// over the catalogue that knew of no session. Six full entries would have
+    /// cost 1758 and did, until [`LIST_BYTES`] bounded the list itself rather
+    /// than counting sessions.
+    #[test]
+    fn the_session_list_has_its_own_ceiling() {
+        let purpose = "é".repeat(crate::agent::delegation::PURPOSE);
+        let question = "à".repeat(crate::agent::delegation::QUESTION);
+        let full: Vec<Reachable> = (1..=REACHABLE)
+            .map(|n| reaching(&format!("t{n}"), &purpose, Some(&question)))
+            .collect();
+
+        let published = crate::mcp::voice::allowed_tools();
+        let shipped: usize = catalogue_for(&Situation { reachable: full, ..Situation::default() })
+            .into_iter()
+            .filter(|tool| published.contains(&crate::mcp::voice::tool_name(tool.name)))
+            .map(|tool| tool.description.len() + tool.schema.to_string().len())
+            .sum();
+        println!("catalogue au pire cas : {shipped} octets");
+        assert!(
+            shipped < 3_300,
+            "{shipped} octets partent à chaque tour de parole avec six sessions ouvertes"
+        );
+    }
+
+    fn waiting(id: &str, detail: &str, spoken_answer: bool) -> Waiting {
+        Waiting { id: id.into(), detail: detail.into(), spoken_answer }
+    }
+
+    /// The user's default on tiles, in the one place the decision is taken.
+    ///
+    /// Not in the system prompt, which is frozen at the first request: moving
+    /// this setting would otherwise mean relaunching the post, and the user
+    /// would change it in the settings and hear no difference.
+    #[test]
+    fn the_tile_default_is_what_delegate_task_is_told() {
+        let said = |answers| {
+            catalogue_for(&Situation { answers, ..Situation::default() })
+                .into_iter()
+                .find(|tool| tool.name == DELEGATE_TASK)
+                .expect("the catalogue carries delegate_task")
+                .description
+        };
+
+        let as_needed = said(crate::agent::Answers::AsNeeded);
+        assert!(as_needed.contains("better shown than said"), "{as_needed}");
+
+        let spoken = said(crate::agent::Answers::Spoken);
+        assert!(spoken.contains("wants answers spoken"), "{spoken}");
+        assert!(spoken.contains("only when they ask"), "{spoken}");
+
+        let shown = said(crate::agent::Answers::Shown);
+        assert!(shown.contains("whenever there is anything to put on screen"), "{shown}");
+
+        // Whatever the setting, the three facts the mechanism rests on stay:
+        // the result comes later, say nothing now, invent nothing.
+        for description in [as_needed, spoken, shown] {
+            assert!(description.contains("IS NOT in this tool's answer"), "{description}");
+            assert!(description.contains("Never invent the result"), "{description}");
+            assert!(description.contains("Do not announce"), "{description}");
+        }
+    }
+
+    /// **The reason the catalogue is built per turn at all.**
+    ///
+    /// A tool the agent cannot use is bytes spent on every turn of speech for
+    /// nothing, and almost no turn has a request waiting. So it is absent
+    /// until one does — and then it names them, with what each would do.
+    #[test]
+    fn the_answer_tool_appears_only_while_a_request_waits() {
+        let quiet = catalogue_for(&Situation::default());
+        assert!(
+            !quiet.iter().any(|tool| tool.name == ANSWER_REQUEST),
+            "nothing is waiting: the tool costs nothing"
+        );
+
+        let busy = catalogue_for(&Situation {
+            reachable: Vec::new(),
+            waiting: vec![waiting("4b2c1d0e", "to: quelquun@example.com", true)],
+        ..Situation::default()
+        });
+        let tool = busy
+            .iter()
+            .find(|tool| tool.name == ANSWER_REQUEST)
+            .expect("a request is waiting");
+        let schema = tool.schema.to_string();
+        assert!(schema.contains("4b2c1d0e"), "{schema}");
+        assert!(schema.contains("quelquun@example.com"), "{schema}");
+        assert!(tool.description.contains("never approve on your own"), "{}", tool.description);
+    }
+
+    /// An irreversible request is listed, so the agent can say what is
+    /// waiting, and marked as the window's alone, so it does not offer to
+    /// settle it out loud. The desk refuses it either way; this is what stops
+    /// the agent promising something it cannot do.
+    #[test]
+    fn an_irreversible_request_is_named_as_the_windows_alone() {
+        let busy = catalogue_for(&Situation {
+            reachable: Vec::new(),
+            waiting: vec![waiting("aa11bb22", "Bash — rm -rf build", false)],
+        ..Situation::default()
+        });
+        let schema = busy
+            .iter()
+            .find(|tool| tool.name == ANSWER_REQUEST)
+            .expect("a request is waiting")
+            .schema
+            .to_string();
+        assert!(schema.contains("aa11bb22"), "{schema}");
+        assert!(schema.contains("window only, irreversible"), "{schema}");
+    }
+
+    /// The real worst case: six sessions **and** requests waiting, which is
+    /// the only time `answer_request` is served at all.
+    ///
+    /// Measured at 4089 on 2026-12-12. It is the costliest turn ARIA can have,
+    /// it lasts only until the user answers, and the alternative is a session
+    /// blocked in silence — but it is the figure to weigh the next line
+    /// against, not the 3265 above.
+    #[test]
+    fn a_turn_with_requests_waiting_has_its_own_ceiling() {
+        let purpose = "é".repeat(crate::agent::delegation::PURPOSE);
+        let question = "à".repeat(crate::agent::delegation::QUESTION);
+        let detail = "ç".repeat(crate::mcp::DETAIL);
+        let situation = Situation {
+            reachable: (1..=REACHABLE)
+                .map(|n| reaching(&format!("t{n}"), &purpose, Some(&question)))
+                .collect(),
+            waiting: (1..=4)
+                .map(|n| waiting(&format!("{n}1234567"), &detail, n % 2 == 0))
+                .collect(),
+            answers: crate::agent::Answers::default(),
+        };
+
+        // All three settings, because the ceiling has to hold whichever the
+        // user chose and « the longest one » is not a fact to assume.
+        let published = crate::mcp::voice::allowed_tools();
+        for answers in [
+            crate::agent::Answers::AsNeeded,
+            crate::agent::Answers::Spoken,
+            crate::agent::Answers::Shown,
+        ] {
+            let situation = Situation { answers, ..situation.clone() };
+            let shipped: usize = catalogue_for(&situation)
+                .into_iter()
+                .filter(|tool| published.contains(&crate::mcp::voice::tool_name(tool.name)))
+                .map(|tool| tool.description.len() + tool.schema.to_string().len())
+                .sum();
+            println!("catalogue au pire cas, {answers:?} : {shipped} octets");
+            assert!(
+                shipped < 4_100,
+                "{shipped} octets partent à chaque tour pendant qu'une demande attend ({answers:?})"
+            );
+        }
+    }
+
+    /// When the list has to be cut, **a session waiting on an answer survives
+    /// the cut** — it is the only kind the agent cannot do without.
+    ///
+    /// The cut says so, with an ellipsis, rather than leaving the agent to
+    /// believe it has been shown everything.
+    #[test]
+    fn a_cut_list_keeps_the_sessions_that_are_waiting() {
+        let long = "é".repeat(crate::agent::delegation::PURPOSE);
+        let question = "à".repeat(crate::agent::delegation::QUESTION);
+        // Five quiet sessions ahead of the waiting one, each big enough that
+        // the budget runs out before the end.
+        let mut full: Vec<Reachable> = (1..=5)
+            .map(|n| reaching(&format!("t{n}"), &long, None))
+            .collect();
+        full.push(reaching("t6", "la météo", Some(&question)));
+
+        let said = follows_description(&full);
+        assert!(said.contains("t6 « la météo » AWAITS"), "the waiting one is kept: {said}");
+        assert!(said.contains(" ; …"), "and the cut is admitted: {said}");
+        assert!(said.len() < 800, "{} octets", said.len());
     }
 
     /// The model tier, which is the whole of the user's second request on

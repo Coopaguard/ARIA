@@ -100,6 +100,7 @@ pub fn run() {
                     }
                 }
                 core.set_default_profile(settings.profile);
+                core.set_answers(settings.answers);
 
                 // ONNX Runtime, before anything touches it — the memory's
                 // vectoriser and the ear both do (decision 131). The card's
@@ -416,6 +417,7 @@ pub fn run() {
             ipc::save_hf_token,
             ipc::prepare_phonon,
             ipc::shipped_prompt,
+            ipc::introduce,
             ipc::set_listening,
             ipc::measure_noise,
             ipc::stop_session,
@@ -489,6 +491,7 @@ pub fn run() {
             ipc::save_hf_token,
             ipc::prepare_phonon,
             ipc::shipped_prompt,
+            ipc::introduce,
             ipc::set_listening,
             ipc::measure_noise,
             ipc::stop_session,

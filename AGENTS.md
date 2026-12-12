@@ -74,7 +74,10 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   the folder above. `app/installer.nsh` sets it; a 0.1.0 already installed stays where it is. The same file makes
   an update wait for ARIA to be gone: without it, "Failed to kill ARIA".
 - `~/.aria`: what the user owns and opens — `memories/`, `AGENTS.md` and `subagents/AGENTS.md` (instructions, not this
-  file), `db/aria.db`, `logs/` (seven days). Resolved in `app/`, never in the core.
+  file), `db/aria.db`, `logs/` (seven days). Resolved in `app/`, never in the core. The first-run screen writes one
+  page there, `profil/<prénom>`, from three optional answers: the **core** words the facts
+  (`store::memory::intro`), one per answer so a move can be corrected without rewriting a name, and the window only
+  collects them. The one memory write that is not a model's.
 - The user's **downloads folder**: what ARIA makes *for* them — a document, an export, an image. `Home::deliveries`,
   resolved in `app/` like the rest and never created if it is gone. A session's own working files stay where it runs.
 
@@ -114,7 +117,25 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   named in the task wins, and it says in its answer where it put the file. No `delegate_task` field: the catalogue
   has 5 bytes left, and a folder chosen by a model wants the path guard that does not exist yet
   (`docs/todos/security-guards.md`). The ready session is granted that folder in advance, since it never varies.
-- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, the screen tool 170, system prompt 1750.
+- **The sessions the agent may come back to ride in the catalogue**, in `follows`'s own description: the post is
+  rebuilt from the core on every MCP connection and the CLI opens one per turn, so the list is current and never
+  accumulates — which a message would. Each names its id, what it is for, and **what it is waiting on**: a
+  session's question is found wherever it put it and held, so the agent routes an answer instead of guessing
+  which of two questions a bare « Saint-Just » closes. Waiting sessions survive a list cut; the rest may be
+  dropped, since an old task id still resolves.
+- **A permission request reaches the voice.** The agent is told one waits (`Told::Asked`, the only cue to speak
+  that is not the user's) and phrases the question itself — a card's detail is written to be read, not said. It
+  settles it with `answer_request`, **served only while something waits**, so a quiet turn pays none of its bytes.
+  High risk stays the window's alone, refused by the desk and not by a prompt, and a handle naming no single open
+  request is refused rather than guessed. What the card shows (`mcp::detail_in`, the arguments that identify the
+  call) is never what the registry matched (`mcp::command_in`, a command line): « allow always » takes its scope
+  from the second.
+- **Spoken or shown is the user's default**, not ARIA's judgement — `agent::Answers`, offered in the first-run
+  screen and the settings from one place. Read where the decision is taken, in `delegate_task`'s description, so
+  it takes effect on the next turn with no relaunch; the system prompt could not carry it, being frozen at the
+  first request. A default and not a decree: asking for a tile still gets one.
+- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, 3300 with six sessions open and 4100 while
+  requests wait, the screen tool 170, system prompt 1750.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.
 
@@ -165,8 +186,14 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
 
 - The thread is **our journal**, replayed into a new session: the voice post keeps no CLI transcript. Changing thread
   changes process. A failed write never fails a turn.
-- A session is disposable unless `project` is set. Retention is thirty days per line; `expired` is set after a failed
-  resume, never computed; **the audit is never swept** and has no foreign key.
+- **Every session leaves a row**, `project` empty for the ones that named none — widened from epic 05's project-only
+  rule on 2026-12-12, because reopening a thread has to reach the session that already knows the subject and a
+  project named by the agent was not a reliable way to tell which those are. Closing ARIA still loses its sessions:
+  a new run starts on a new thread and rebuilds what it needs. **Reopening a thread puts them back within reach**,
+  not back in flight — nothing is resumed until a follow-up goes to one, and a row already marked `expired` is not
+  offered. The native id is read from the row when the registry no longer has it, which is what a reopened thread
+  has. Retention is thirty days per line; `expired` is set after a failed resume, never computed; **the audit is
+  never swept** and has no foreign key.
 - `aria.db` is the only copy of nothing, uses WAL, and a failure to open is logged and shown, never fatal.
 
 **Interface.** Each was learned by breaking something.

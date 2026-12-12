@@ -33,12 +33,13 @@ what is already known; delete both when the task is done.
 
 - [ ] [Security guards that do not exist yet](todos/security-guards.md)
 - [ ] [Approve by voice, and show what is approved](todos/voice-approval.md)
+- [ ] [Two returns that collide](todos/returns-that-collide.md)
 - [ ] [Give a delegated task its project folder](todos/task-working-directory.md)
 - [ ] [The agent holds its own active / asleep state](todos/agent-held-state.md)
 - [ ] [Hooks: wake ARIA on any event](todos/hooks.md)
 - [ ] [Actions: what ARIA does on the machine](todos/actions.md)
 - [ ] [Cadence: scheduled tasks and watch](todos/cadence.md)
-- [ ] [Connectors and skills](todos/connectors-and-skills.md)
+- [ ] [Connectors and skills, and adding a capability](todos/connectors-and-skills.md)
 - [ ] [Other engines: opencode](todos/other-engines.md)
 
 ## Memory

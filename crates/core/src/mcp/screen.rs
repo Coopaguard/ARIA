@@ -133,7 +133,7 @@ mod tests {
         let core = Core::new();
         let session = core.open_session("écran", None);
         assert_eq!(
-            core.decide_permission(session, &tool_name(), None).await,
+            core.decide_permission(session, &tool_name(), None, None).await,
             crate::permissions::Decision::Allow
         );
     }

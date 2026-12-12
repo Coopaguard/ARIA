@@ -245,7 +245,12 @@ impl Relay {
         let command = command_in(&params.input);
         let decision = self
             .core
-            .decide_permission(session, &params.tool_name, command.clone())
+            .decide_permission(
+                session,
+                &params.tool_name,
+                command.clone(),
+                detail_in(&params.input),
+            )
             .await;
 
         Ok(match decision {
@@ -498,6 +503,106 @@ pub fn command_in(input: &serde_json::Value) -> Option<String> {
     None
 }
 
+/// Keys that say **who or what** a call acts on, tried first.
+///
+/// Not an exhaustive list and not meant to be: anything missing still shows
+/// up, further along, through the arguments themselves. What this buys is that
+/// the recipient of a message is read before its body.
+const ACTS_ON: [&str; 12] = [
+    "to",
+    "recipient",
+    "recipients",
+    "url",
+    "uri",
+    "host",
+    "query",
+    "q",
+    "subject",
+    "title",
+    "name",
+    "pattern",
+];
+
+/// How much of one argument's value is shown.
+const VALUE: usize = 48;
+
+/// How much of the whole detail is shown. A card is read before a decision,
+/// not instead of the message.
+///
+/// Public because it is also what a request costs in the main agent's
+/// catalogue while it waits — see `agent::tools::WAITING_BYTES`, which is
+/// sized against this.
+pub const DETAIL: usize = 160;
+
+/// What a call will actually touch, for the card the user answers.
+///
+/// [`command_in`] above is the **registry's** input: a command line, matched
+/// against patterns, and nothing else may be mixed into it or the patterns
+/// stop meaning anything. This is the **user's**: what the call does, whoever
+/// wrote the tool.
+///
+/// They were one function until now, and `docs/todos/voice-approval.md` holds
+/// what that cost: a `send_message` matches none of the keys above, so the
+/// card showed a bare tool name and the user approved sending mail with
+/// neither recipient nor subject in front of them. Worse once a request can be
+/// approved by voice, where there is no window to go and look at.
+///
+/// `None` only for a call with no arguments at all — ARIA's own tools, mostly,
+/// which are answered without asking anyway.
+pub fn detail_in(input: &serde_json::Value) -> Option<String> {
+    // A command line names its own target, and it is also what the registry
+    // judged — so the card and the verdict agree.
+    if let Some(command) = command_in(input) {
+        return Some(command);
+    }
+    let object = input.as_object()?;
+    let mut pieces: Vec<String> = Vec::new();
+    // The identifying keys first, in the order above, then everything else:
+    // a user deciding on an email wants the recipient before the body.
+    let rest = object
+        .keys()
+        .filter(|key| !ACTS_ON.contains(&key.as_str()))
+        .map(String::as_str);
+    for key in ACTS_ON.into_iter().chain(rest) {
+        let Some(value) = object.get(key) else { continue };
+        let Some(shown) = scalar(value) else { continue };
+        pieces.push(format!("{key}: {shown}"));
+    }
+    if pieces.is_empty() {
+        return None;
+    }
+    Some(clip(&pieces.join(", "), DETAIL))
+}
+
+/// One argument's value, when it is something a line can hold.
+///
+/// An object or an array is skipped rather than rendered: a nested structure
+/// on one line is unreadable, and what identifies a call is near the surface.
+fn scalar(value: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+    match value {
+        Value::String(text) if text.trim().is_empty() => None,
+        Value::String(text) => Some(clip(text.trim(), VALUE)),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// `text`, cut on a character boundary, with an ellipsis when it was cut.
+///
+/// Characters and not bytes: the arguments carry French and a cut inside « é »
+/// is not a shorter string but an invalid one.
+fn clip(text: &str, most: usize) -> String {
+    // Newlines would break the card into pieces: an email body is one line
+    // here, or it is not readable at a glance.
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= most {
+        return text;
+    }
+    format!("{}…", text.chars().take(most).collect::<String>())
+}
+
 /// What the user is shown, in their language.
 pub fn describe(tool: &str, command: Option<&str>, risk: Risk) -> String {
     let what = match command {
@@ -513,6 +618,62 @@ pub fn describe(tool: &str, command: Option<&str>, risk: Risk) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The card's whole purpose**, and what it failed at: a tool whose
+    /// arguments match none of the known keys. `send_message` is the one that
+    /// was noticed — the user was asked to approve a tool name, with neither
+    /// recipient nor subject on screen.
+    ///
+    /// The recipient comes **first**, before the body, because that is the
+    /// part a decision turns on.
+    #[test]
+    fn a_message_is_approved_with_its_recipient_in_front_of_the_user() {
+        let input = serde_json::json!({
+            "body": "Voici l'arbre de talents dont on a parlé.",
+            "subject": "Paladin protection",
+            "to": "quelquun@example.com",
+        });
+        let detail = detail_in(&input).expect("a message has something to show");
+        assert!(detail.starts_with("to: quelquun@example.com"), "{detail}");
+        assert!(detail.contains("subject: Paladin protection"), "{detail}");
+        assert!(detail.contains("body: Voici l'arbre"), "{detail}");
+    }
+
+    /// A command line is its own detail, and the registry judged that same
+    /// line: the card and the verdict must not be able to disagree.
+    #[test]
+    fn a_command_is_shown_as_the_registry_read_it() {
+        let input = serde_json::json!({ "command": "git push origin develop" });
+        assert_eq!(detail_in(&input).as_deref(), Some("git push origin develop"));
+        assert_eq!(command_in(&input).as_deref(), Some("git push origin develop"));
+    }
+
+    /// Nested arguments are skipped rather than flattened onto the card, and a
+    /// long value is cut on a character and not a byte.
+    #[test]
+    fn the_detail_stays_one_readable_line() {
+        let long = "é".repeat(400);
+        let input = serde_json::json!({
+            "options": { "retries": 3 },
+            "query": long,
+            "empty": "   ",
+        });
+        let detail = detail_in(&input).expect("the query is shown");
+        assert!(detail.starts_with("query: éé"), "{detail}");
+        assert!(detail.chars().count() <= DETAIL + 1, "{} caractères", detail.chars().count());
+        assert!(!detail.contains("options"), "a nested object is not flattened: {detail}");
+        assert!(!detail.contains("empty"), "a blank value says nothing: {detail}");
+        // A newline in an argument must not break the card into pieces.
+        let lines = serde_json::json!({ "title": "deux\nlignes" });
+        assert_eq!(detail_in(&lines).as_deref(), Some("title: deux lignes"));
+    }
+
+    /// A call with nothing to show says so, rather than inventing a detail.
+    #[test]
+    fn a_call_with_no_arguments_has_no_detail() {
+        assert_eq!(detail_in(&serde_json::json!({})), None);
+        assert_eq!(detail_in(&serde_json::json!("pas un objet")), None);
+    }
 
     #[test]
     fn the_relay_tool_name_is_the_one_the_flag_wants() {

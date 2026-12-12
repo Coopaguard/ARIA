@@ -152,6 +152,12 @@ pub struct Core {
     /// correct behaviour for a meter. Nothing is audited and nothing replays.
     level: tokio::sync::watch::Sender<f32>,
     profile: Mutex<Profile>,
+    /// Whether the user wants answers spoken or shown — [`agent::Answers`].
+    ///
+    /// Beside the profile, and for the same reason it is here rather than in
+    /// `app/`: it is a default the core has to read while serving a turn, not
+    /// a window's preference.
+    answers: Mutex<agent::Answers>,
     /// The engine sessions are delegated to.
     ///
     /// Behind a trait object, and epic 03 says why that is worth the
@@ -272,6 +278,7 @@ impl Core {
             marks: tokio::sync::broadcast::Sender::new(256),
             level: tokio::sync::watch::Sender::new(0.0),
             profile: Mutex::new(Profile::default()),
+            answers: Mutex::new(agent::Answers::default()),
             provider: Mutex::new(None),
             memory: Mutex::new(None),
             history: Mutex::new(None),
@@ -586,6 +593,18 @@ impl Core {
         *self.profile.lock().unwrap() = profile;
     }
 
+    /// Whether the user wants answers spoken or shown.
+    pub fn answers(&self) -> agent::Answers {
+        *self.answers.lock().unwrap()
+    }
+
+    /// Set that default. Takes effect on the **next turn** and needs no
+    /// relaunch: it is read where the decision is taken, in a catalogue built
+    /// per MCP connection. See [`agent::Answers`].
+    pub fn set_answers(&self, answers: agent::Answers) {
+        *self.answers.lock().unwrap() = answers;
+    }
+
     // -------------------------------------------------------------- sessions
 
     /// Open a session. Under the given profile, or the current default.
@@ -656,12 +675,35 @@ impl Core {
     }
 
     /// The engine's own identifier, for a resume.
+    /// The engine's own identifier for a session — what `--resume` takes.
+    ///
+    /// The live registry first, then the thread's rows, and the fallback is
+    /// what makes a reopened conversation able to continue: after a restart
+    /// the registry is empty, and the only place the native id still exists is
+    /// `aria.db`. See [`agent::conversation::Conversation::restore_sessions`].
+    ///
+    /// Deliberately **not** a registry entry put back at startup: a session
+    /// that is not running has no business in the list the panel draws and the
+    /// silence clock walks.
     pub fn session_native_id(&self, id: SessionId) -> Option<String> {
-        self.sessions
+        if let Some(native) = self
+            .sessions
             .lock()
             .unwrap()
             .get(id)
             .and_then(|s| s.native_id.clone())
+        {
+            return Some(native);
+        }
+        self.stored_session(id).and_then(|row| row.native)
+    }
+
+    /// One of the live thread's stored sessions, by id.
+    fn stored_session(&self, id: SessionId) -> Option<store::history::ProjectSession> {
+        let conversation = self.current_conversation()?;
+        self.project_sessions(conversation)
+            .into_iter()
+            .find(|row| row.id == id)
     }
 
     pub fn push_step(&self, id: SessionId, step: ActivityStep) {
@@ -845,6 +887,7 @@ impl Core {
         session: SessionId,
         tool: &str,
         command: Option<String>,
+        detail: Option<String>,
     ) -> Decision {
         // ARIA's own MCP Apps tools are answered without asking — see
         // `tiles::is_own_app_tool` for why, and for how narrowly that is meant.
@@ -895,7 +938,15 @@ impl Core {
             session,
             tool,
             command.clone(),
-            crate::mcp::describe(tool, command.as_deref(), verdict.risk),
+            // The detail when the caller worked one out, the command
+            // otherwise: an engine that hands us only a command line still
+            // puts that line on the card, exactly as before this parameter
+            // existed. See `crate::mcp::detail_in`.
+            crate::mcp::describe(
+                tool,
+                detail.as_deref().or(command.as_deref()),
+                verdict.risk,
+            ),
             verdict.risk,
         );
 
@@ -997,6 +1048,52 @@ impl Core {
         Ok(request)
     }
 
+    /// The requests the main agent may be told about, this turn.
+    ///
+    /// Everything still open, with the handle it quotes back and whether a
+    /// spoken yes is allowed to settle it.
+    pub fn waiting_permissions(&self) -> Vec<crate::agent::tools::Waiting> {
+        self.pending_permissions()
+            .into_iter()
+            .map(|request| crate::agent::tools::Waiting {
+                id: request.id.short(),
+                detail: request.detail.clone(),
+                // The desk's own rule, asked rather than restated: it is what
+                // actually refuses the answer, and two copies of a security
+                // rule are one copy too many.
+                spoken_answer: request.offers_voice(),
+            })
+            .collect()
+    }
+
+    /// Answer a request the user settled **out loud**.
+    ///
+    /// This method resolves the handle and does nothing else. Whether the
+    /// voice may settle a request at all is [`permissions::Desk::answer`]'s
+    /// rule, through [`Channel::Voice`], and it stays there: it is what
+    /// actually refuses, and a security rule written twice is a rule that will
+    /// one day disagree with itself.
+    ///
+    /// A handle naming no open request, or two of them, is refused rather than
+    /// guessed at — a spoken yes is the easiest of all to give by accident, so
+    /// the one thing it may never do is land on a request nobody named.
+    pub fn answer_permission_said(
+        &self,
+        handle: &str,
+        allow: bool,
+    ) -> Result<PermissionRequest, AnswerRefusal> {
+        let handle = handle.trim().to_lowercase();
+        let mut found = self
+            .pending_permissions()
+            .into_iter()
+            .filter(|request| request.id.short().starts_with(&handle));
+        let (Some(request), None) = (found.next(), found.next()) else {
+            return Err(AnswerRefusal::NotOne);
+        };
+        let decision = if allow { Decision::Allow } else { Decision::Deny };
+        self.answer_permission(request.id, decision, Channel::Voice)
+    }
+
     // ------------------------------------------------------------ the engine
 
     /// Attach the engine sessions are delegated to.
@@ -1059,6 +1156,38 @@ impl Core {
     /// One page in full, by id or alias. For a reader, never for the voice.
     pub fn memory_read(&self, page: &str) -> Result<String, store::MemoryError> {
         self.with_memory(|memory| memory.read(page))
+    }
+
+    /// Write what the first-run screen learned about the user.
+    ///
+    /// The one memory write that comes from the **window** and not from a
+    /// model, and that is what makes it safe to do without asking: the user is
+    /// typing about themselves, into a page they can open and correct.
+    ///
+    /// Returns the page, or `None` when there was nothing to write — no name,
+    /// or every field left blank. A skipped step is not an error.
+    pub fn introduce(
+        &self,
+        intro: &store::memory::intro::Introduction,
+    ) -> Result<Option<store::memory::page::PageId>, store::MemoryError> {
+        let Some(page) = intro.page() else {
+            return Ok(None);
+        };
+        let facts = intro.facts(crate::lang::current());
+        if facts.is_empty() {
+            return Ok(None);
+        }
+        self.with_memory(|memory| {
+            // Fact by fact, because the memory appends and corrects by fact:
+            // someone who moves should be able to have their city replaced
+            // without their name being rewritten with it.
+            for fact in &facts {
+                memory.remember(fact, Some(page.as_str()))?;
+            }
+            Ok(())
+        })?;
+        tracing::info!(%page, facts = facts.len(), "the first run wrote what it was told");
+        Ok(Some(page))
     }
 
     /// A delegated session proposes a fact. `false` once it has proposed
@@ -1204,10 +1333,22 @@ impl Core {
     /// Note that a session belongs to the live thread, so a later turn can
     /// resume it.
     ///
-    /// Epic 05: only a **project** session gets here. A throwaway one — the
-    /// weather, the news — is never written down, which is why there is nothing
-    /// to clean up behind it.
-    pub fn remember_project_session(&self, session: SessionId, project: &str) {
+    /// # Epic 05 said project sessions only, and this widens it on purpose
+    ///
+    /// The rule was: a throwaway session — the weather, the news — is never
+    /// written down, which is why there is nothing to clean up behind one. It
+    /// was a good rule for what it was weighed against, and it has one
+    /// consequence the user asked to be rid of on 2026-12-12: reopening a
+    /// conversation and saying « et la météo à Lyon ? » could not reach the
+    /// session that had just learned how to find the weather, because the
+    /// agent never named a project for it and so no row existed.
+    ///
+    /// Every session now gets a row, `project` empty for the ones that named
+    /// none. What that costs is one row per delegation in a table already
+    /// swept at thirty days per line; what it buys is that coming back to a
+    /// subject reaches the session that holds it. `project` keeps its meaning
+    /// — several sessions under one name — and is still the agent's to set.
+    pub fn remember_session(&self, session: SessionId, project: &str) {
         let Some(conversation) = self.current_conversation() else {
             return;
         };
@@ -1419,13 +1560,22 @@ impl Core {
             anyhow::bail!(crate::tr!(fr: "aucun moteur n'est attaché : la session ne peut pas être reprise", en: "no engine is attached: the session cannot be resumed"));
         };
 
+        // The registry, then the row, then a word: a session restored from a
+        // reopened thread is in neither registry nor flight, and resuming it
+        // under « Reprise » would lose the only label the panel can show for
+        // the work it is about to continue.
         let title = self
             .sessions
             .lock()
             .unwrap()
             .get(id)
             .map(|s| s.title.clone())
-            .unwrap_or_else(|| "Reprise".to_string());
+            .or_else(|| {
+                self.stored_session(id)
+                    .map(|row| row.title)
+                    .filter(|title| !title.trim().is_empty())
+            })
+            .unwrap_or_else(|| crate::tr!(fr: "Reprise", en: "Resumed").to_string());
 
         tracing::info!("resuming the session {id} to hand it a form");
         let resumed = self
@@ -1599,6 +1749,71 @@ mod tests {
             "a client folding events in order must never see the request \
              against a session still claiming to execute"
         );
+    }
+
+    /// A request settled out loud, by the short handle the agent was given.
+    ///
+    /// And the audit says **Voice**, which is the point of naming the channel
+    /// at all: a yes given by speaking has to be legible in the journal as
+    /// having been spoken.
+    #[test]
+    fn a_request_can_be_settled_out_loud_by_its_short_handle() {
+        let core = Core::new();
+        let session = core.open_session("envoyer un message", None);
+        let request = PermissionRequest::new(
+            session,
+            "mcp__gmail__send_message",
+            None,
+            "to: quelquun@example.com",
+            Risk::Medium,
+        );
+        let id = request.id;
+        core.ask_permission(request);
+
+        let waiting = core.waiting_permissions();
+        assert_eq!(waiting.len(), 1);
+        assert!(waiting[0].spoken_answer, "medium risk may be answered aloud");
+        assert_eq!(waiting[0].id.len(), 8, "a handle the agent can quote back");
+
+        let answered = core
+            .answer_permission_said(&waiting[0].id, true)
+            .expect("the handle names exactly one request");
+        assert_eq!(answered.id, id);
+        assert!(core.pending_permissions().is_empty());
+    }
+
+    /// The two things a spoken yes may never do: land on a request nobody
+    /// named, or settle an irreversible one.
+    #[test]
+    fn a_spoken_yes_lands_on_nothing_it_was_not_pointed_at() {
+        let core = Core::new();
+        let session = core.open_session("nettoyer", None);
+
+        assert_eq!(
+            core.answer_permission_said("4b2c1d0e", true).unwrap_err(),
+            AnswerRefusal::NotOne,
+            "nothing is waiting"
+        );
+
+        let irreversible = PermissionRequest::new(
+            session,
+            "Bash",
+            Some("rm -rf build".into()),
+            "Bash — rm -rf build",
+            Risk::High,
+        );
+        let handle = irreversible.id.short();
+        core.ask_permission(irreversible);
+        assert!(
+            !core.waiting_permissions()[0].spoken_answer,
+            "the agent is told not to offer the voice for this"
+        );
+        assert_eq!(
+            core.answer_permission_said(&handle, true).unwrap_err(),
+            AnswerRefusal::VoiceMayNotApprove,
+            "and the desk refuses it even if the agent tries"
+        );
+        assert_eq!(core.pending_permissions().len(), 1, "it is still waiting");
     }
 
     #[test]

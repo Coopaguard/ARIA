@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The first-run screen (T12): five steps over the main window, once.
+ * The first-run screen (T12): six steps over the main window, once.
  *
  * **The models do not wait for it.** The voice and the ear start fetching their
  * weights the moment the application starts, with the shipped defaults — the
@@ -17,6 +17,12 @@
  * French one no longer is — a Hugging Face token. The last step embeds
  * `only="startup"`: the switch that starts ARIA at login.
  *
+ * The « Toi » step is the other exception, added on 2026-12-12: it writes to
+ * the **memory**, not to the settings, so there is no group of
+ * `<Settings>` for it to embed. It exists because a memory that is empty on
+ * the first sentence makes ARIA stop and ask for things it should know — « la
+ * météo pour demain » could not be answered at all for want of a city.
+ *
  * Finishing writes `welcomed = true`. Nothing in the settings plays it again:
  * set `welcomed = false` in `aria.toml`.
  */
@@ -26,20 +32,26 @@ import Settings from "./Settings.vue";
 import {
   getConfig,
   hfToken,
+  introduce,
   openLink,
   phononModels,
   providerInfo,
   saveConfig,
   saveHfToken,
 } from "../lib/bridge";
-import { LOAD_LABEL, type PhononModel, type ProviderInfo } from "../lib/contract";
+import {
+  LOAD_LABEL,
+  type Introduction,
+  type PhononModel,
+  type ProviderInfo,
+} from "../lib/contract";
 import { tr } from "../lib/i18n";
 import { store } from "../lib/store";
 import { describeDownload } from "../lib/download";
 
 const emit = defineEmits<{ done: [] }>();
 
-const STEPS = ["welcome", "agent", "voice", "micro", "ready"] as const;
+const STEPS = ["welcome", "agent", "you", "voice", "micro", "ready"] as const;
 
 function stepName(key: (typeof STEPS)[number]): string {
   switch (key) {
@@ -47,6 +59,8 @@ function stepName(key: (typeof STEPS)[number]): string {
       return tr({ fr: "Bienvenue", en: "Welcome" });
     case "agent":
       return "Agent";
+    case "you":
+      return tr({ fr: "Toi", en: "You" });
     case "voice":
       return tr({ fr: "Voix", en: "Voice" });
     case "micro":
@@ -119,10 +133,43 @@ watch(
       poll = window.setInterval(checkToken, 3000);
     }
     if (STEPS[now] === "welcome") void checkCli();
+    // Left the « Toi » step, forwards or backwards: what was typed is kept.
+    if (STEPS[now] !== "you") void keepAbout();
   },
   { immediate: true },
 );
 onBeforeUnmount(() => window.clearInterval(poll));
+
+// ------------------------------------------------------------------- you
+/**
+ * The three basics, written to the memory on a button — and on leaving the
+ * step, for someone who types and goes straight on.
+ *
+ * **Once, and once only.** The memory appends: a save per keystroke would
+ * leave a page holding forty versions of a half typed name, and a save each
+ * time the user walked back through the step would hold the same three facts
+ * three times. So the fields lock once it is written, with the ✓ saying where
+ * it went — the page is a file they can open and edit, which is a better
+ * answer than a form that tries to be editable.
+ */
+const about = ref<Introduction>({ name: "", city: "", about: "" });
+const kept = ref<string | null>(null);
+const keptError = ref<string | null>(null);
+const nothingYet = computed(
+  () => !about.value.name.trim() && !about.value.city.trim() && !about.value.about.trim(),
+);
+
+async function keepAbout() {
+  if (kept.value !== null || nothingYet.value) return;
+  keptError.value = null;
+  try {
+    // `null` means the core found nothing worth a page — no name. Kept as
+    // `null` so the fields stay open rather than locking on a non-event.
+    kept.value = await introduce(about.value);
+  } catch (e) {
+    keptError.value = String(e);
+  }
+}
 
 // ------------------------------------------------------------- progress
 const download = computed(() => describeDownload(store.download));
@@ -196,13 +243,70 @@ async function finish() {
         <!-- 2 ─ The main agent. -->
         <section v-else-if="step === 1">
           <p>
-            {{ tr({ fr: "Qui te répond. Le mode recommandé transcrit ta voix et la confie à une CLI ; un modèle local tourne entièrement sur cet ordinateur.", en: "Who answers you. The recommended mode transcribes your voice and hands it to a CLI; a local model runs entirely on this computer." }) }}
+            {{ tr({ fr: "Qui te répond, et comment. Le mode recommandé transcrit ta voix et la confie à une CLI ; un modèle local tourne entièrement sur cet ordinateur. Tu peux changer d'avis à tout moment dans les réglages.", en: "Who answers you, and how. The recommended mode transcribes your voice and hands it to a CLI; a local model runs entirely on this computer. You can change your mind at any time in the settings." }) }}
           </p>
           <Settings only="agent" />
         </section>
 
-        <!-- 3 ─ The voice, and the token the French ones need. -->
+        <!-- 3 ─ Who ARIA is working for. 2026-12-12: « la météo pour demain »
+             could not be answered at all, because ARIA had no city for its
+             user and had to stop and ask for one. Everything optional. -->
         <section v-else-if="step === 2">
+          <p>
+            {{ tr({ fr: "Ce qu'ARIA retient de toi, pour ne pas avoir à le demander. Tout est facultatif, et tu peux le corriger ou le supprimer à tout moment : c'est un fichier dans ton dossier personnel.", en: "What ARIA keeps about you, so it does not have to ask. All optional, and you can correct or delete any of it at any time: it is a file in your own folder." }) }}
+          </p>
+          <div class="fields">
+            <label>
+              <span>{{ tr({ fr: "Comment ARIA doit t'appeler", en: "What ARIA should call you" }) }}</span>
+              <input
+                v-model="about.name"
+                class="txt"
+                spellcheck="false"
+                :readonly="kept !== null"
+                :placeholder="tr({ fr: 'Jeanne', en: 'Jane' })"
+              />
+            </label>
+            <label>
+              <span>{{ tr({ fr: "Où tu habites", en: "Where you live" }) }}</span>
+              <input
+                v-model="about.city"
+                class="txt"
+                spellcheck="false"
+                :readonly="kept !== null"
+                :placeholder="tr({ fr: 'Lyon', en: 'Bristol' })"
+              />
+              <small>{{ tr({ fr: "Pour la météo, les horaires et ce qui est ouvert près de toi.", en: "For the weather, opening times and what is open near you." }) }}</small>
+            </label>
+            <label>
+              <span>{{ tr({ fr: "Autre chose à savoir", en: "Anything else to know" }) }}</span>
+              <textarea
+                v-model="about.about"
+                class="area"
+                rows="2"
+                :readonly="kept !== null"
+                :placeholder="tr({ fr: 'Je suis sage-femme et je travaille de nuit.', en: 'I am a midwife and I work nights.' })"
+              />
+            </label>
+          </div>
+          <p v-if="kept" class="check" data-ok="1">
+            ✓ {{ tr({ fr: "C'est noté dans", en: "Noted in" }) }} <code>{{ kept }}</code>.
+            {{ tr({ fr: "Pour changer, ouvre ce fichier, ou dis-le à ARIA.", en: "To change it, open that file, or tell ARIA." }) }}
+          </p>
+          <template v-else>
+            <div class="pair keep">
+              <button class="hudbtn" :disabled="nothingYet" @click="keepAbout">
+                {{ tr({ fr: "enregistrer", en: "save" }) }}
+              </button>
+              <small v-if="!about.name.trim() && !nothingYet">
+                {{ tr({ fr: "Il faut au moins un prénom : c'est lui qui nomme la page.", en: "A name is needed: it is what the page is called." }) }}
+              </small>
+            </div>
+            <p v-if="keptError" class="err">{{ keptError }}</p>
+          </template>
+        </section>
+
+        <!-- 4 ─ The voice, and the token the French ones need. -->
+        <section v-else-if="step === 3">
           <div v-if="needsToken" class="check" data-ok="0">
             <b>{{ tr({ fr: "Le modèle de voix choisi demande un compte Hugging Face.", en: "The voice model chosen needs a Hugging Face account." }) }}</b>
             <ol class="howto">
@@ -238,15 +342,15 @@ async function finish() {
           <Settings only="voice" />
         </section>
 
-        <!-- 4 ─ The microphone. -->
-        <section v-else-if="step === 3">
+        <!-- 5 ─ The microphone. -->
+        <section v-else-if="step === 4">
           <p>
             {{ tr({ fr: "Pour qu'ARIA t'entende bien et ignore le bruit de la pièce. Facultatif, mais conseillé.", en: "So that ARIA hears you well and ignores the room's noise. Optional, but advised." }) }}
           </p>
           <Settings only="listen" />
         </section>
 
-        <!-- 5 ─ Ready, or nearly. -->
+        <!-- 6 ─ Ready, or nearly. -->
         <section v-else>
           <p class="lead" v-if="ready">{{ tr({ fr: "Tout est prêt.", en: "All set." }) }}</p>
           <p class="lead" v-else>{{ tr({ fr: "Presque prêt.", en: "Nearly ready." }) }}</p>
@@ -444,6 +548,45 @@ h2 {
 .err {
   margin-top: 8px;
   color: var(--err);
+}
+
+/* The « Toi » step. One column: three short answers read faster stacked
+   than side by side, and the hint under the city has to sit with it. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fields label > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.fields small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.keep {
+  margin-top: 12px;
+  align-items: center;
+}
+.keep small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.fields .area {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(183, 164, 255, 0.3);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  resize: vertical;
 }
 
 .tips {

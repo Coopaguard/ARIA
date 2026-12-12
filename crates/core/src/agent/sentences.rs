@@ -184,14 +184,65 @@ impl Pending {
     }
 }
 
+/// The question a text asks, if it asks one: its **last** interrogative
+/// sentence.
+///
+/// Not the first words, and not « does it end with a question mark » either.
+/// Both were wrong on 2026-12-12, each in its own way, and the two real
+/// answers of that day are what this is shaped by.
+///
+/// The cinema's explained itself first: « Je n'ai pas trouvé votre ville dans
+/// ma mémoire, donc … **Dans quelle ville, ou près de quel CGR, voulez-vous
+/// que je cherche ?** » — so a prefix holds everything except the question.
+///
+/// The weather's asked and then went on: « … **dans quelle ville veux-tu la
+/// prévision ?** Je n'ai pas de ville par défaut dans ma mémoire. Je vois
+/// Montpellier, mais seulement pour ton travail. Dis-moi la ville et je te
+/// l'affiche aussitôt. » It ends on a full stop, so the test that used to
+/// guard this — `speak.ends_with('?')` — never fired for it, and the session
+/// that was genuinely waiting was the one nothing recorded. That is the fault.
+///
+/// The last one rather than the first, because a session that asks twice
+/// wants the one it left the user on. `None` when nothing is asked, which is
+/// how the caller decides there is nothing waiting.
+pub fn question_asked(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let mut found = None;
+    let mut start = 0;
+    for end in breaks(text) {
+        let sentence = text[start..end].trim();
+        if sentence.ends_with('?') {
+            found = Some(sentence);
+        }
+        start = end;
+    }
+    // What comes after the last break has no terminator followed by a space,
+    // so `breaks` cannot see it — and it is where a question that closes the
+    // text lives.
+    let tail = text[start..].trim();
+    if tail.ends_with('?') {
+        found = Some(tail);
+    }
+    found
+}
+
 /// The last offset in `text` where a sentence safely ends.
 ///
 /// Safely means: a terminator, then any closing marks, then **whitespace**.
 /// Requiring the space is what keeps `3.5` and `fichier.rs` in one piece
 /// without a single special case for either.
 fn last_break(text: &str) -> Option<usize> {
+    breaks(text).last().copied()
+}
+
+/// Every offset in `text` where a sentence safely ends, in order.
+///
+/// The scan [`last_break`] always did; split out so [`question_asked`] can
+/// walk the sentences instead of only the final one. Same rule, so the two
+/// cannot disagree about where a sentence ends.
+fn breaks(text: &str) -> Vec<usize> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let mut found = None;
+    let mut found = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let (at, c) = chars[i];
@@ -214,7 +265,7 @@ fn last_break(text: &str) -> Option<usize> {
             .get(j + 1)
             .is_some_and(|(_, next)| next.is_whitespace());
         if followed_by_space && !ends_in_abbreviation(&text[..at]) {
-            found = Some(end);
+            found.push(end);
         }
         i = j + 1;
     }
@@ -277,6 +328,50 @@ fn after_prefix(whole: &str, spoken: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The two real answers of 2026-12-12**, which is what this is shaped
+    /// by. One explains then asks; the other asks then keeps talking, and that
+    /// second one is the session nothing recorded as waiting.
+    #[test]
+    fn the_question_is_found_wherever_the_session_put_it() {
+        let cinema = "Je n'ai pas trouvé votre ville dans ma mémoire, donc je ne peux pas \
+             choisir le bon cinéma CGR pour les horaires de Billy. Dans quelle ville, ou près \
+             de quel CGR, voulez-vous que je cherche ?";
+        assert_eq!(
+            question_asked(cinema),
+            Some("Dans quelle ville, ou près de quel CGR, voulez-vous que je cherche ?")
+        );
+
+        // The one the old test missed: the question is in the middle, and
+        // three sentences of courtesy follow it.
+        let weather = "Pour la météo de demain, dimanche treize décembre, dans quelle ville \
+             veux-tu la prévision ? Je n'ai pas de ville par défaut dans ma mémoire. Je vois \
+             Montpellier, mais seulement pour ton travail. Dis-moi la ville et je te l'affiche \
+             aussitôt.";
+        assert_eq!(
+            question_asked(weather),
+            Some(
+                "Pour la météo de demain, dimanche treize décembre, dans quelle ville veux-tu \
+                 la prévision ?"
+            )
+        );
+    }
+
+    /// Asked twice: the one the user was left on.
+    #[test]
+    fn the_last_question_wins() {
+        let two = "Quelle ville ? Ou alors, près de quel cinéma ?";
+        assert_eq!(question_asked(two), Some("Ou alors, près de quel cinéma ?"));
+    }
+
+    #[test]
+    fn an_answer_that_asks_nothing_leaves_nothing_waiting() {
+        assert_eq!(question_asked("Dans quelle ville ?"), Some("Dans quelle ville ?"));
+        assert_eq!(question_asked("Il fera vingt-trois degrés."), None);
+        assert_eq!(question_asked(""), None);
+        // A number is not a sentence end, and 3.5 is not a question.
+        assert_eq!(question_asked("Il fera 23.5 degrés demain."), None);
+    }
 
     #[test]
     fn the_first_sentence_leaves_as_soon_as_it_is_whole() {

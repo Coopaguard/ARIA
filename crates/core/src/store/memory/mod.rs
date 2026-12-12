@@ -31,6 +31,7 @@
 //! start — would punish exactly the behaviour the format exists to allow.
 
 pub mod index;
+pub mod intro;
 pub mod page;
 pub mod semantic;
 

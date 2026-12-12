@@ -971,6 +971,7 @@ mod tests {
                 "mcp__aria__remember",
                 "mcp__aria__str_replace",
                 "mcp__aria__rename_page",
+                "mcp__aria__answer_request",
                 "mcp__aria_screen__capture_screen",
             ],
             "the memory tools joined the catalogue on 2026-11-11 (decision 91), \

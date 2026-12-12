@@ -120,6 +120,17 @@ pub struct Config {
     /// The long-term memory's deep search.
     pub memory: MemorySettings,
 
+    /// Whether answers are spoken or shown, by default.
+    ///
+    /// Asked for on 2026-12-12, and offered both in the first-run screen and
+    /// in the settings: ARIA judged it alone, which is right often enough to
+    /// stay the default and wrong in two opposite ways — at the keyboard one
+    /// wants the table, hands full in the kitchen one wants the sentence.
+    ///
+    /// Takes effect on the next turn without relaunching the post: it is read
+    /// where the decision is taken. See `aria_core::agent::Answers`.
+    pub answers: aria_core::agent::Answers,
+
     /// The first-run screen has been through (T12).
     ///
     /// `true` when the field is absent from an existing file: someone who has
@@ -477,6 +488,10 @@ impl Default for Config {
             hooks: HooksInlet::default(),
             listen: Listen::default(),
             memory: MemorySettings::default(),
+            // ARIA judges, which is what it did before this was a setting: a
+            // new field must not change the behaviour of an install that has
+            // never been near the screen that offers it.
+            answers: aria_core::agent::Answers::AsNeeded,
             welcomed: false,
         }
     }
@@ -639,6 +654,10 @@ mod tests {
         let config: Config = toml::from_str("profile = \"strict\"").unwrap();
         assert_eq!(config.profile, Profile::Strict);
         assert_eq!(config.global_shortcut, Config::default().global_shortcut);
+        // A file written before the setting existed keeps the behaviour it
+        // had: ARIA judging answer by answer. Anything else would change how
+        // an install already in use speaks, the first time it is started.
+        assert_eq!(config.answers, aria_core::agent::Answers::AsNeeded);
     }
 
     /// A file written before the GPU switch existed keeps the GPU: off would

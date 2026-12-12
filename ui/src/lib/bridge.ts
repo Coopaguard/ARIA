@@ -26,6 +26,7 @@ import type {
   WebhookCreated,
   HookNext,
   HookTrialStep,
+  Introduction,
   Joined,
   SecretAsk,
   Connection,
@@ -341,6 +342,16 @@ export async function hfToken(): Promise<boolean> {
 /** Store a token where `hf auth login` would. */
 export async function saveHfToken(token: string): Promise<void> {
   return invoke<void>("save_hf_token", { token });
+}
+
+/**
+ * Write what the first-run screen learned about the user into the memory.
+ *
+ * Returns the page it went to — `profil/jeanne` — or `null` when every field
+ * was left blank, which is a skipped step and not a failure.
+ */
+export async function introduce(about: Introduction): Promise<string | null> {
+  return invoke<string | null>("introduce", { about });
 }
 
 /** Put the Phonon model on the machine now, rather than at the next launch. */

@@ -122,7 +122,26 @@ impl RequestId {
     pub fn new() -> Self {
         Self(uuid::Uuid::new_v4())
     }
+
+    /// A handle short enough to hand the main agent.
+    ///
+    /// The agent reads it in `answer_request`'s own schema and quotes it back;
+    /// it is **never spoken** — no more than the timestamp on each message is.
+    /// A whole UUID would be thirty-six bytes of catalogue per waiting
+    /// request, for an identifier nothing needs to be globally unique: the
+    /// only requests it has to tell apart are the handful open right now.
+    pub fn short(&self) -> String {
+        self.0.simple().to_string()[..SHORT].to_string()
+    }
 }
+
+/// How much of a request's identity the agent is given.
+///
+/// Eight hex characters. Two requests sharing a prefix is a collision in
+/// 1 in 4 billion, against the two or three open at once in the worst case
+/// seen — and an ambiguous prefix is refused rather than guessed, so a
+/// collision costs a card answered in the window.
+const SHORT: usize = 8;
 
 impl std::fmt::Display for RequestId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -190,7 +209,13 @@ pub struct PermissionRequest {
     /// out of the V0 would foreclose the V1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
-    /// What the user is shown, in French.
+    /// What the user is shown, in their language.
+    ///
+    /// Never what the registry matched on — [`Self::command`] is that, and
+    /// « allow always » takes its scope from it. This one says what the call
+    /// *does*: for a tool with no command line, the arguments that identify
+    /// it, so a message is approved with its recipient in view. See
+    /// [`crate::mcp::detail_in`].
     pub detail: String,
     pub risk: Risk,
     /// Milliseconds since the Unix epoch. When it was asked — not when it
@@ -240,6 +265,13 @@ pub enum AnswerRefusal {
     /// The voice tried to approve something it is not offered.
     #[error("a high-risk request is not offered to the voice channel")]
     VoiceMayNotApprove,
+    /// A spoken handle that named no open request, or more than one.
+    ///
+    /// One refusal for both, because the answer to the agent is the same —
+    /// name one — and because the alternative is a spoken yes landing on a
+    /// request nobody pointed at. See [`crate::Core::answer_permission_said`].
+    #[error("that id names no single pending request")]
+    NotOne,
 }
 
 /// The pending requests, and the rule that only one answer counts.

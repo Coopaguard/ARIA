@@ -141,8 +141,10 @@ pub struct ProjectSession {
     /// What the agent named the project when it opened the session.
     ///
     /// Epic 05: several sessions can belong to one project, and this is the
-    /// only thing that says which. Never empty for a row that reached this
-    /// table — a session with no project never gets here at all.
+    /// only thing that says which. **Empty for most rows since 2026-12-12**,
+    /// when every session started getting one — see
+    /// [`crate::Core::remember_session`] for why, and
+    /// `schema/001-initial.sql` for what did not have to change.
     pub project: String,
     /// The engine's own identifier — what `--resume` takes. `None` while the
     /// session has not reported one yet.
