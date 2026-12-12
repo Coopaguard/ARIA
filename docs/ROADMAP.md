@@ -39,7 +39,7 @@ what is already known; delete both when the task is done.
 - [ ] [Hooks: wake ARIA on any event](todos/hooks.md)
 - [ ] [Actions: what ARIA does on the machine](todos/actions.md)
 - [ ] [Cadence: scheduled tasks and watch](todos/cadence.md)
-- [ ] [Connectors and skills](todos/connectors-and-skills.md)
+- [ ] [Connectors and skills, and adding a capability](todos/connectors-and-skills.md)
 - [ ] [Other engines: opencode](todos/other-engines.md)
 
 ## Memory
