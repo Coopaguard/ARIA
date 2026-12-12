@@ -495,6 +495,32 @@ impl Delegations {
         }
     }
 
+    /// Put back a session from a conversation being reopened.
+    ///
+    /// Not [`Self::record`], and the difference is the queue: `record` says a
+    /// session **owes an answer**, so the next result it produces pairs with
+    /// that task. A restored session owes nothing — it answered before ARIA
+    /// was last closed — and queueing it would make its next answer, whenever
+    /// it came, look like the answer to a task nobody asked.
+    ///
+    /// What it does get is an id that resolves ([`Self::session_of`]) and a
+    /// place in the list the catalogue serves, which together are the whole of
+    /// « come back to the session that already knows this subject ».
+    pub fn restore(&self, task: impl Into<String>, session: SessionId, purpose: &str) {
+        let task = task.into();
+        let mut pairs = self.inner.lock().expect("delegation map poisoned");
+        pairs.ended.insert(task.clone(), session);
+        pairs.known.push(Known {
+            session,
+            task,
+            purpose: shorten(purpose, PURPOSE),
+            // Whatever it was waiting on, it was waiting on a user who has
+            // since closed the application. Nothing is owed and nothing is
+            // claimed.
+            question: None,
+        });
+    }
+
     /// This session's answer asked something: it is waiting on the user.
     ///
     /// `question` is the question's own words, not the whole answer — see

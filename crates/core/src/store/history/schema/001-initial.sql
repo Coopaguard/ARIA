@@ -30,9 +30,17 @@ CREATE TABLE turns(
     PRIMARY KEY (conversation, seq)
 );
 
--- A session the main agent chose to keep, because it belongs to a project.
--- A throwaway session — the weather, the news — never lands here, which is why
--- there is nothing to clean up behind one.
+-- One of a thread's sessions.
+--
+-- Until 2026-12-12 only a session that named a project landed here, so that a
+-- throwaway one — the weather, the news — left nothing to clean up. Every
+-- session gets a row now: reopening a thread has to be able to reach the one
+-- that already knows the subject, and the agent naming a project was not a
+-- reliable way to decide which those are. `project` keeps its own meaning,
+-- several sessions under one name, and is empty for the rest.
+--
+-- Only a comment changed: the columns are the same, so no migration. The
+-- table keeps its name, which no longer says quite what it holds.
 --
 -- `expired` is set after a resume has FAILED. It is never computed from
 -- `last_used_at`: epic 05 forbids deducing resumability from a date, because

@@ -418,6 +418,7 @@ impl Conversation {
     /// being handed over, not a cue. Whatever it says back — an acknowledgement,
     /// most likely — stays inside the session.
     pub async fn resume(&self, entries: Vec<crate::agent::journal::Entry>) {
+        self.restore_sessions();
         let replay = {
             let mut journal = self.journal.lock().expect("journal poisoned");
             journal.restore(entries);
@@ -430,6 +431,50 @@ impl Conversation {
         };
         if self.to_agent.send(Told::resumed(replay)).await.is_err() {
             tracing::warn!("the main agent did not receive the resumed thread");
+        }
+    }
+
+    /// Put the reopened conversation's sessions back within reach.
+    ///
+    /// # What this is, and what it deliberately is not
+    ///
+    /// Closing ARIA loses its sessions, and that is the behaviour asked for on
+    /// 2026-12-12: a new run starts on a new thread, and whatever the user
+    /// asks for next is done by a new session. Nothing here changes that.
+    ///
+    /// What it changes is **clicking an old conversation**. Until now that
+    /// replayed the words and nothing else: the rows were kept in `aria.db`,
+    /// listed in the panel, and no part of the agent could name them — so
+    /// « et la météo à Lyon ? » on a reopened thread opened a third session to
+    /// learn again what the second one already knew.
+    ///
+    /// The sessions are put back as **reachable**, not as running: nothing is
+    /// resumed here. The CLI is only started again if a follow-up actually
+    /// goes to one ([`crate::Core::deliver_to_session`]), and if it cannot be,
+    /// that call opens a fresh session and marks the row expired, as it
+    /// already did.
+    fn restore_sessions(&self) {
+        let Some(conversation) = self.core.current_conversation() else {
+            return;
+        };
+        let kept = self.core.project_sessions(conversation);
+        // Oldest first: `Delegations::reachable` hands them back reversed, and
+        // the one used last is the subject the user is most likely returning
+        // to.
+        for session in kept.iter().rev() {
+            // A row marked expired has already failed a resume once. Offering
+            // it again would send the agent to a session that cannot answer,
+            // and the fallback — a new session — is what it would get anyway,
+            // after a wasted turn.
+            if session.expired {
+                continue;
+            }
+            let id = format!("t{}", self.next_task.fetch_add(1, Ordering::Relaxed));
+            self.delegations.restore(&id, session.id, &session.title);
+        }
+        let restored = kept.iter().filter(|s| !s.expired).count();
+        if restored > 0 {
+            tracing::info!(%conversation, restored, "the thread's sessions are reachable again");
         }
     }
 
@@ -611,13 +656,15 @@ impl Conversation {
         // launch would survive a failed launch and wait for a result from a
         // process that never started.
         self.delegations.record(&id, session, &call.task);
-        // Epic 05, and the decision is the agent's: a session named a project
-        // is kept so the conversation can come back to it; one that named none
-        // is throwaway and its identifier is never stored. Written here and not
-        // in the supervisor because this is where the agent's answer is.
-        if let Some(project) = call.project.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-            self.core.remember_project_session(session, project);
-        }
+        // Every session, since 2026-12-12, and `Core::remember_session` holds
+        // the argument: a thread reopened has to be able to reach the session
+        // that already knows the subject, and the agent naming a project was
+        // not a reliable way to decide which those are. `project` keeps its
+        // own meaning — several sessions under one name — and stays the
+        // agent's to set. Written here and not in the supervisor because this
+        // is where the agent's answer is.
+        let project = call.project.as_deref().map(str::trim).unwrap_or_default();
+        self.core.remember_session(session, project);
         let pending = self
             .journal
             .lock()

@@ -675,12 +675,35 @@ impl Core {
     }
 
     /// The engine's own identifier, for a resume.
+    /// The engine's own identifier for a session — what `--resume` takes.
+    ///
+    /// The live registry first, then the thread's rows, and the fallback is
+    /// what makes a reopened conversation able to continue: after a restart
+    /// the registry is empty, and the only place the native id still exists is
+    /// `aria.db`. See [`agent::conversation::Conversation::restore_sessions`].
+    ///
+    /// Deliberately **not** a registry entry put back at startup: a session
+    /// that is not running has no business in the list the panel draws and the
+    /// silence clock walks.
     pub fn session_native_id(&self, id: SessionId) -> Option<String> {
-        self.sessions
+        if let Some(native) = self
+            .sessions
             .lock()
             .unwrap()
             .get(id)
             .and_then(|s| s.native_id.clone())
+        {
+            return Some(native);
+        }
+        self.stored_session(id).and_then(|row| row.native)
+    }
+
+    /// One of the live thread's stored sessions, by id.
+    fn stored_session(&self, id: SessionId) -> Option<store::history::ProjectSession> {
+        let conversation = self.current_conversation()?;
+        self.project_sessions(conversation)
+            .into_iter()
+            .find(|row| row.id == id)
     }
 
     pub fn push_step(&self, id: SessionId, step: ActivityStep) {
@@ -1310,10 +1333,22 @@ impl Core {
     /// Note that a session belongs to the live thread, so a later turn can
     /// resume it.
     ///
-    /// Epic 05: only a **project** session gets here. A throwaway one — the
-    /// weather, the news — is never written down, which is why there is nothing
-    /// to clean up behind it.
-    pub fn remember_project_session(&self, session: SessionId, project: &str) {
+    /// # Epic 05 said project sessions only, and this widens it on purpose
+    ///
+    /// The rule was: a throwaway session — the weather, the news — is never
+    /// written down, which is why there is nothing to clean up behind one. It
+    /// was a good rule for what it was weighed against, and it has one
+    /// consequence the user asked to be rid of on 2026-12-12: reopening a
+    /// conversation and saying « et la météo à Lyon ? » could not reach the
+    /// session that had just learned how to find the weather, because the
+    /// agent never named a project for it and so no row existed.
+    ///
+    /// Every session now gets a row, `project` empty for the ones that named
+    /// none. What that costs is one row per delegation in a table already
+    /// swept at thirty days per line; what it buys is that coming back to a
+    /// subject reaches the session that holds it. `project` keeps its meaning
+    /// — several sessions under one name — and is still the agent's to set.
+    pub fn remember_session(&self, session: SessionId, project: &str) {
         let Some(conversation) = self.current_conversation() else {
             return;
         };
@@ -1525,13 +1560,22 @@ impl Core {
             anyhow::bail!(crate::tr!(fr: "aucun moteur n'est attaché : la session ne peut pas être reprise", en: "no engine is attached: the session cannot be resumed"));
         };
 
+        // The registry, then the row, then a word: a session restored from a
+        // reopened thread is in neither registry nor flight, and resuming it
+        // under « Reprise » would lose the only label the panel can show for
+        // the work it is about to continue.
         let title = self
             .sessions
             .lock()
             .unwrap()
             .get(id)
             .map(|s| s.title.clone())
-            .unwrap_or_else(|| "Reprise".to_string());
+            .or_else(|| {
+                self.stored_session(id)
+                    .map(|row| row.title)
+                    .filter(|title| !title.trim().is_empty())
+            })
+            .unwrap_or_else(|| crate::tr!(fr: "Reprise", en: "Resumed").to_string());
 
         tracing::info!("resuming the session {id} to hand it a form");
         let resumed = self

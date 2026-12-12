@@ -186,8 +186,14 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
 
 - The thread is **our journal**, replayed into a new session: the voice post keeps no CLI transcript. Changing thread
   changes process. A failed write never fails a turn.
-- A session is disposable unless `project` is set. Retention is thirty days per line; `expired` is set after a failed
-  resume, never computed; **the audit is never swept** and has no foreign key.
+- **Every session leaves a row**, `project` empty for the ones that named none — widened from epic 05's project-only
+  rule on 2026-12-12, because reopening a thread has to reach the session that already knows the subject and a
+  project named by the agent was not a reliable way to tell which those are. Closing ARIA still loses its sessions:
+  a new run starts on a new thread and rebuilds what it needs. **Reopening a thread puts them back within reach**,
+  not back in flight — nothing is resumed until a follow-up goes to one, and a row already marked `expired` is not
+  offered. The native id is read from the row when the registry no longer has it, which is what a reopened thread
+  has. Retention is thirty days per line; `expired` is set after a failed resume, never computed; **the audit is
+  never swept** and has no foreign key.
 - `aria.db` is the only copy of nothing, uses WAL, and a failure to open is logged and shown, never fatal.
 
 **Interface.** Each was learned by breaking something.
