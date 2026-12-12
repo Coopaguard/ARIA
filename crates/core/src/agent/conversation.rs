@@ -113,6 +113,21 @@ pub enum Told {
     /// a past it is being handed. Collapsing them would make the one place that
     /// tells them apart a comment.
     Resumed { at: Stamp, text: String },
+    /// A session is blocked on the user's permission. **A cue to speak**, and
+    /// the only one that does not come from the user.
+    ///
+    /// Its own variant, for the reason [`Self::Resumed`] has one. The three
+    /// silent kinds carry something that has already been said or already
+    /// happened; this one carries a question nobody has asked yet, and the
+    /// agent's answer to it is spoken.
+    ///
+    /// Nothing is said before it, which is the difference from a returned
+    /// result: a card's detail is written to be **read** — `to: …, subject: …`
+    /// — and reading that out loud is not an option. So the agent is given the
+    /// detail and asks in its own words. That is generation on the way out,
+    /// which [`super::delegation`] forbids for a *payload*; a question is not
+    /// one, and there is no figure in it to corrupt.
+    Asked { at: Stamp, text: String },
 }
 
 /// The samples of one turn, 16 kHz mono.
@@ -192,11 +207,20 @@ impl Told {
         }
     }
 
+    /// A session is blocked on the user, now.
+    pub fn asked(text: impl Into<String>) -> Self {
+        Told::Asked {
+            at: clock::now(),
+            text: text.into(),
+        }
+    }
+
     pub fn text(&self) -> &str {
         match self {
-            Told::Said { text, .. } | Told::Returned { text, .. } | Told::Resumed { text, .. } => {
-                text
-            }
+            Told::Said { text, .. }
+            | Told::Returned { text, .. }
+            | Told::Resumed { text, .. }
+            | Told::Asked { text, .. } => text,
             Told::Heard { .. } => crate::agent::local::HEARD_PLACEHOLDER,
         }
     }
@@ -206,7 +230,8 @@ impl Told {
             Told::Said { at, .. }
             | Told::Heard { at, .. }
             | Told::Returned { at, .. }
-            | Told::Resumed { at, .. } => *at,
+            | Told::Resumed { at, .. }
+            | Told::Asked { at, .. } => *at,
         }
     }
 
@@ -231,7 +256,10 @@ impl Told {
 
     /// Whether the agent's answer to this is ours to say out loud.
     pub fn answer_is_spoken(&self) -> bool {
-        matches!(self, Told::Said { .. } | Told::Heard { .. })
+        matches!(
+            self,
+            Told::Said { .. } | Told::Heard { .. } | Told::Asked { .. }
+        )
     }
 }
 
@@ -402,6 +430,40 @@ impl Conversation {
         };
         if self.to_agent.send(Told::resumed(replay)).await.is_err() {
             tracing::warn!("the main agent did not receive the resumed thread");
+        }
+    }
+
+    /// A session of ours is blocked on the user: tell the agent to ask.
+    ///
+    /// Three conditions, and each one removes a way for ARIA to talk when it
+    /// should not:
+    ///
+    /// - **still waiting.** The registry's auto-approvals publish the same
+    ///   event and are never filed at the desk, so asking the desk is what
+    ///   tells a question from a decision already taken. Without it every
+    ///   recognised command would be announced out loud.
+    /// - **ours.** A session the user started in the window is in front of
+    ///   them, with its card under it; ARIA speaking over that is noise.
+    /// - **once.** The event is published once per request, and a request
+    ///   never expires, so nothing here repeats itself.
+    fn permission_waiting(&self, request: &crate::permissions::PermissionRequest) {
+        if !self.delegations.knows(request.session) {
+            return;
+        }
+        if !self
+            .core
+            .pending_permissions()
+            .iter()
+            .any(|open| open.id == request.id)
+        {
+            return;
+        }
+        let told = Told::asked(delegation::waiting_note(request));
+        if let Err(e) = self.to_agent.try_send(told) {
+            // Not fatal, and the card is still on screen: the user can always
+            // answer in the window. Worth a line, because the symptom is a
+            // session that waits in silence.
+            tracing::warn!("the main agent was not told a request is waiting: {e}");
         }
     }
 
@@ -696,6 +758,12 @@ impl Conversation {
                             } else {
                                 keep_one_ready(&conversation.core);
                             }
+                        }
+                        // Not a `Returned`: nothing is said before it, and the
+                        // agent's answer to it *is* spoken. See
+                        // `permission_waiting`.
+                        if let Event::PermissionRequest { request } = &envelope.event {
+                            conversation.permission_waiting(request);
                         }
                         if let Some(returned) = conversation.on_event(&envelope.event) {
                             // Unbounded, and that is safe: one entry per
@@ -1065,6 +1133,11 @@ mod tests {
     fn only_the_users_own_turn_is_answered_aloud() {
         assert!(Told::said("bonjour").answer_is_spoken());
         assert!(!Told::returned(at(9, 5), "revenu").answer_is_spoken());
+        // The one cue that does not come from the user: a session blocked on
+        // a permission. The agent's answer to it is a question, and a question
+        // nobody hears is a session that waits for ever.
+        assert!(Told::asked("a session is blocked").answer_is_spoken());
+        assert!(!Told::resumed("un fil").answer_is_spoken());
     }
 
     /// The files leave with the turn: their words on the wire, their names in

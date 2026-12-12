@@ -1006,6 +1006,52 @@ impl Core {
         Ok(request)
     }
 
+    /// The requests the main agent may be told about, this turn.
+    ///
+    /// Everything still open, with the handle it quotes back and whether a
+    /// spoken yes is allowed to settle it.
+    pub fn waiting_permissions(&self) -> Vec<crate::agent::tools::Waiting> {
+        self.pending_permissions()
+            .into_iter()
+            .map(|request| crate::agent::tools::Waiting {
+                id: request.id.short(),
+                detail: request.detail.clone(),
+                // The desk's own rule, asked rather than restated: it is what
+                // actually refuses the answer, and two copies of a security
+                // rule are one copy too many.
+                spoken_answer: request.offers_voice(),
+            })
+            .collect()
+    }
+
+    /// Answer a request the user settled **out loud**.
+    ///
+    /// This method resolves the handle and does nothing else. Whether the
+    /// voice may settle a request at all is [`permissions::Desk::answer`]'s
+    /// rule, through [`Channel::Voice`], and it stays there: it is what
+    /// actually refuses, and a security rule written twice is a rule that will
+    /// one day disagree with itself.
+    ///
+    /// A handle naming no open request, or two of them, is refused rather than
+    /// guessed at — a spoken yes is the easiest of all to give by accident, so
+    /// the one thing it may never do is land on a request nobody named.
+    pub fn answer_permission_said(
+        &self,
+        handle: &str,
+        allow: bool,
+    ) -> Result<PermissionRequest, AnswerRefusal> {
+        let handle = handle.trim().to_lowercase();
+        let mut found = self
+            .pending_permissions()
+            .into_iter()
+            .filter(|request| request.id.short().starts_with(&handle));
+        let (Some(request), None) = (found.next(), found.next()) else {
+            return Err(AnswerRefusal::NotOne);
+        };
+        let decision = if allow { Decision::Allow } else { Decision::Deny };
+        self.answer_permission(request.id, decision, Channel::Voice)
+    }
+
     // ------------------------------------------------------------ the engine
 
     /// Attach the engine sessions are delegated to.
@@ -1608,6 +1654,71 @@ mod tests {
             "a client folding events in order must never see the request \
              against a session still claiming to execute"
         );
+    }
+
+    /// A request settled out loud, by the short handle the agent was given.
+    ///
+    /// And the audit says **Voice**, which is the point of naming the channel
+    /// at all: a yes given by speaking has to be legible in the journal as
+    /// having been spoken.
+    #[test]
+    fn a_request_can_be_settled_out_loud_by_its_short_handle() {
+        let core = Core::new();
+        let session = core.open_session("envoyer un message", None);
+        let request = PermissionRequest::new(
+            session,
+            "mcp__gmail__send_message",
+            None,
+            "to: quelquun@example.com",
+            Risk::Medium,
+        );
+        let id = request.id;
+        core.ask_permission(request);
+
+        let waiting = core.waiting_permissions();
+        assert_eq!(waiting.len(), 1);
+        assert!(waiting[0].spoken_answer, "medium risk may be answered aloud");
+        assert_eq!(waiting[0].id.len(), 8, "a handle the agent can quote back");
+
+        let answered = core
+            .answer_permission_said(&waiting[0].id, true)
+            .expect("the handle names exactly one request");
+        assert_eq!(answered.id, id);
+        assert!(core.pending_permissions().is_empty());
+    }
+
+    /// The two things a spoken yes may never do: land on a request nobody
+    /// named, or settle an irreversible one.
+    #[test]
+    fn a_spoken_yes_lands_on_nothing_it_was_not_pointed_at() {
+        let core = Core::new();
+        let session = core.open_session("nettoyer", None);
+
+        assert_eq!(
+            core.answer_permission_said("4b2c1d0e", true).unwrap_err(),
+            AnswerRefusal::NotOne,
+            "nothing is waiting"
+        );
+
+        let irreversible = PermissionRequest::new(
+            session,
+            "Bash",
+            Some("rm -rf build".into()),
+            "Bash — rm -rf build",
+            Risk::High,
+        );
+        let handle = irreversible.id.short();
+        core.ask_permission(irreversible);
+        assert!(
+            !core.waiting_permissions()[0].spoken_answer,
+            "the agent is told not to offer the voice for this"
+        );
+        assert_eq!(
+            core.answer_permission_said(&handle, true).unwrap_err(),
+            AnswerRefusal::VoiceMayNotApprove,
+            "and the desk refuses it even if the agent tries"
+        );
+        assert_eq!(core.pending_permissions().len(), 1, "it is still waiting");
     }
 
     #[test]

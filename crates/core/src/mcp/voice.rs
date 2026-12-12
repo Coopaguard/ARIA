@@ -96,7 +96,21 @@ pub fn approve(tool: &str) -> bool {
     // The screen's tool too: it asks the user itself, every time, before
     // anything is captured (`super::screen`).
     tool == super::screen::tool_name()
-        || published().iter().any(|spec| tool_name(spec.name) == tool)
+        || callable().iter().any(|name| tool_name(name) == tool)
+}
+
+/// Every tool of this post the model may call, by bare name.
+///
+/// **The one list**, and the reason it exists rather than three derivations of
+/// `published`: `answer_request` is permitted always and *described* only
+/// while a request waits (`tools::ANSWER_REQUEST`), so it is in `--tools` and
+/// absent from a catalogue built on a quiet turn. Anything reading
+/// `published` for permission would therefore refuse a tool it had just
+/// served — silently, as a model told it may not call what it can see.
+fn callable() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = published().iter().map(|spec| spec.name).collect();
+    names.push(tools::ANSWER_REQUEST);
+    names
 }
 
 /// [`approve`], for an engine that spells our tools its own way.
@@ -106,9 +120,9 @@ pub fn approve(tool: &str) -> bool {
 /// the relay `approve` either, which such an engine also sees as a tool.
 pub fn approve_as(naming: crate::providers::McpToolNaming, tool: &str) -> bool {
     naming.render(super::screen::SERVER_NAME, super::screen::TOOL) == tool
-        || published()
+        || callable()
             .iter()
-            .any(|spec| naming.render(super::SERVER_NAME, spec.name) == tool)
+            .any(|name| naming.render(super::SERVER_NAME, name) == tool)
 }
 
 /// The tools the catalogue declares but nothing in the core stands behind yet
@@ -168,7 +182,11 @@ fn deep_search() -> bool {
 /// disagree silently, as a model that sees a tool and is refused when it calls
 /// it.
 pub fn allowed_tools() -> Vec<String> {
-    let mut tools: Vec<String> = published().iter().map(|spec| tool_name(spec.name)).collect();
+    // `callable` and not `published`, because `answer_request` is permitted
+    // always and described only while a request waits: `--tools` is a launch
+    // flag and this post outlives a hundred turns, so a name that appeared
+    // only on the turns the tool is useful would never be in it.
+    let mut tools: Vec<String> = callable().iter().map(|name| tool_name(name)).collect();
     // On its own server: see `super::screen`.
     tools.push(super::screen::tool_name());
     tools
@@ -201,11 +219,14 @@ fn published_for(deep: bool) -> Vec<tools::ToolSpec> {
 /// A core with no conversation going lists nothing, which is also the first
 /// turn after a start: there is nothing to come back to yet.
 fn published_knowing(core: &Core) -> Vec<tools::ToolSpec> {
-    let reachable = core
-        .conversation()
-        .map(|conversation| conversation.reachable(tools::REACHABLE))
-        .unwrap_or_default();
-    tools::catalogue_for(&reachable)
+    let situation = tools::Situation {
+        reachable: core
+            .conversation()
+            .map(|conversation| conversation.reachable(tools::REACHABLE))
+            .unwrap_or_default(),
+        waiting: core.waiting_permissions(),
+    };
+    tools::catalogue_for(&situation)
         .into_iter()
         .filter(|spec| !withheld(spec.name, deep_search()))
         .collect()
@@ -385,6 +406,48 @@ impl VoiceTools {
     }
 
     /// Hand a task to a session.
+    /// The user has just said yes or no to a request on screen.
+    ///
+    /// Synchronous: the desk answers from memory and wakes the blocked session
+    /// through its own channel, so there is nothing to await and nothing to
+    /// hold the turn of speech open.
+    ///
+    /// Every refusal comes back as a readable sentence rather than an error,
+    /// because the agent has to **say** what happened: a user who said yes and
+    /// hears nothing will say it again, louder.
+    fn answer_request(&self, arguments: JsonObject) -> CallToolResult {
+        let call: tools::AnswerRequest =
+            match serde_json::from_value(serde_json::Value::Object(arguments)) {
+                Ok(call) => call,
+                Err(e) => return refuse(format!("ARIA could not read this answer: {e}")),
+            };
+        match self.core.answer_permission_said(&call.request, call.allow) {
+            Ok(request) => {
+                tracing::info!(
+                    tool = %request.tool,
+                    allowed = call.allow,
+                    "a request was settled out loud"
+                );
+                let verdict = if call.allow { "allowed" } else { "refused" };
+                CallToolResult::success(vec![ContentBlock::text(format!(
+                    "{verdict}: {}. Say in one short sentence that it is done.",
+                    request.detail
+                ))])
+            }
+            Err(crate::permissions::AnswerRefusal::VoiceMayNotApprove) => refuse(
+                "This request is irreversible and is answered in ARIA's window only. \
+                 Tell the user to answer it there.",
+            ),
+            Err(crate::permissions::AnswerRefusal::AlreadyAnswered { .. }) => {
+                refuse("That request was already answered. Say so, and do not ask again.")
+            }
+            Err(_) => refuse(
+                "That id names no single request that is waiting. Name one of those listed, \
+                 or tell the user there is nothing waiting.",
+            ),
+        }
+    }
+
     async fn delegate(&self, arguments: JsonObject) -> CallToolResult {
         let call: DelegateTask = match serde_json::from_value(arguments.into()) {
             Ok(call) => call,
@@ -501,6 +564,7 @@ impl VoiceTools {
             tools::REMEMBER => self.remember(arguments).await,
             tools::STR_REPLACE => self.correct(arguments).await,
             tools::RENAME => self.rename(arguments).await,
+            tools::ANSWER_REQUEST => self.answer_request(arguments),
             // Unreachable through the router, which only carries what it
             // published; reachable from a local model, which can name
             // anything. Answered rather than panicked: a tool name is input.
@@ -639,6 +703,9 @@ mod tests {
                 "mcp__aria__remember".to_string(),
                 "mcp__aria__str_replace".to_string(),
                 "mcp__aria__rename_page".to_string(),
+                // Permitted always, described only while a request waits:
+                // `callable` says why it cannot be left out of `--tools`.
+                "mcp__aria__answer_request".to_string(),
                 "mcp__aria_screen__capture_screen".to_string(),
             ]
         );

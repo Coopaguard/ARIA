@@ -528,7 +528,11 @@ const VALUE: usize = 48;
 
 /// How much of the whole detail is shown. A card is read before a decision,
 /// not instead of the message.
-const DETAIL: usize = 160;
+///
+/// Public because it is also what a request costs in the main agent's
+/// catalogue while it waits — see `agent::tools::WAITING_BYTES`, which is
+/// sized against this.
+pub const DETAIL: usize = 160;
 
 /// What a call will actually touch, for the card the user answers.
 ///

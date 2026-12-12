@@ -285,6 +285,40 @@ mod proposal_tests {
     }
 }
 
+/// What the main agent is told when a session is blocked on the user.
+///
+/// It is given the detail and asked to phrase the question itself, rather than
+/// being handed a sentence to read: a card's detail is written to be read —
+/// `to: …, subject: …, body: …` — and that is not a sentence. The agent also
+/// knows the language the user speaks and what was just said, so it can ask in
+/// one line instead of reciting a form.
+///
+/// The handle is in here because the tool takes it, and the tool's own schema
+/// lists it too ([`crate::agent::tools::ANSWER_REQUEST`]): the message is what
+/// starts the exchange, the schema is what is still true three turns later.
+pub fn waiting_note(request: &crate::permissions::PermissionRequest) -> String {
+    let mut note = format!(
+        "A background session is blocked, waiting for the user's permission: « {} ». \
+         Ask them, in one short sentence, whether to allow it. Never decide yourself.",
+        request.detail
+    );
+    if request.offers_voice() {
+        note.push_str(&format!(
+            " When they answer, call answer_request with request {} and allow true or false. \
+             Never say that identifier aloud.",
+            request.id.short()
+        ));
+    } else {
+        // There is no spoken way out of this one, so the agent must not offer
+        // one: a user who says yes and is then ignored has been lied to.
+        note.push_str(
+            " This one is irreversible and can only be answered in ARIA's window: tell them \
+             to answer it there, and do not offer to do it for them.",
+        );
+    }
+    note
+}
+
 /// Said when a delegated task fails.
 ///
 /// Not a result — an admission. The alternative is silence, and silence after
@@ -554,6 +588,19 @@ impl Delegations {
             .copied()
     }
 
+    /// Whether this session is one the agent put work in.
+    ///
+    /// What tells a session of ours from one the user started in the window —
+    /// the same distinction [`finished`] makes by returning `None`.
+    pub fn knows(&self, session: SessionId) -> bool {
+        self.inner
+            .lock()
+            .expect("delegation map poisoned")
+            .known
+            .iter()
+            .any(|known| known.session == session)
+    }
+
     pub fn outstanding(&self) -> usize {
         self.inner
             .lock()
@@ -659,6 +706,41 @@ mod tests {
         // The guard this test exists for: the same text, cut where a naive
         // byte slice would land in the middle of the « é ».
         assert!(shorten("une prévision météorologique détaillée", 15).is_char_boundary(0));
+    }
+
+    /// What the agent is told when a session is blocked, and the line it must
+    /// not be given: a spoken way out of an irreversible action.
+    #[test]
+    fn a_waiting_note_offers_the_voice_only_where_the_voice_may_answer() {
+        use crate::permissions::{PermissionRequest, Risk};
+
+        let ordinary = PermissionRequest::new(
+            SessionId::new(),
+            "mcp__gmail__send_message",
+            None,
+            "to: quelquun@example.com, subject: Paladin protection",
+            Risk::Medium,
+        );
+        let note = waiting_note(&ordinary);
+        assert!(note.contains("to: quelquun@example.com"), "{note}");
+        assert!(note.contains("answer_request"), "{note}");
+        assert!(note.contains(&ordinary.id.short()), "the handle it must quote: {note}");
+        assert!(note.contains("Never say that identifier aloud"), "{note}");
+        assert!(note.contains("Never decide yourself"), "{note}");
+
+        let irreversible = PermissionRequest::new(
+            SessionId::new(),
+            "Bash",
+            Some("rm -rf build".into()),
+            "Bash — rm -rf build (irréversible)",
+            Risk::High,
+        );
+        let note = waiting_note(&irreversible);
+        assert!(note.contains("ARIA's window"), "{note}");
+        assert!(
+            !note.contains("answer_request"),
+            "a spoken yes must not be offered for this: {note}"
+        );
     }
 
     #[test]

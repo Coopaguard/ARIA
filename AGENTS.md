@@ -120,8 +120,15 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   session's question is found wherever it put it and held, so the agent routes an answer instead of guessing
   which of two questions a bare « Saint-Just » closes. Waiting sessions survive a list cut; the rest may be
   dropped, since an old task id still resolves.
-- Budgets, held by tests: tool catalogue 3150 bytes sent per turn and 3300 with six sessions open, the screen
-  tool 170, system prompt 1750.
+- **A permission request reaches the voice.** The agent is told one waits (`Told::Asked`, the only cue to speak
+  that is not the user's) and phrases the question itself — a card's detail is written to be read, not said. It
+  settles it with `answer_request`, **served only while something waits**, so a quiet turn pays none of its bytes.
+  High risk stays the window's alone, refused by the desk and not by a prompt, and a handle naming no single open
+  request is refused rather than guessed. What the card shows (`mcp::detail_in`, the arguments that identify the
+  call) is never what the registry matched (`mcp::command_in`, a command line): « allow always » takes its scope
+  from the second.
+- Budgets, held by tests: tool catalogue 3150 bytes sent per turn, 3300 with six sessions open and 4100 while
+  requests wait, the screen tool 170, system prompt 1750.
 - The voice post runs in `~/.aria`, sessions in `~/.aria/subagents`; a `CLAUDE.md` above would change the answers, and
   `claude_md_above` checks for it.
 
