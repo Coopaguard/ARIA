@@ -243,7 +243,7 @@ async function finish() {
         <!-- 2 ─ The main agent. -->
         <section v-else-if="step === 1">
           <p>
-            {{ tr({ fr: "Qui te répond, et comment. Le mode recommandé transcrit ta voix et la confie à une CLI ; un modèle local tourne entièrement sur cet ordinateur. Tu peux changer d'avis à tout moment dans les réglages.", en: "Who answers you, and how. The recommended mode transcribes your voice and hands it to a CLI; a local model runs entirely on this computer. You can change your mind at any time in the settings." }) }}
+            {{ tr({ fr: "Qui te répond, et comment. Le mode recommandé transcrit ta voix et la confie à une CLI, avec ton abonnement ; un modèle local tourne entièrement sur cet ordinateur ; une API en ligne ne demande qu'une adresse et une clé, mais c'est le seul mode facturé au jeton. Tu peux changer d'avis à tout moment dans les réglages.", en: "Who answers you, and how. The recommended mode transcribes your voice and hands it to a CLI, on your subscription; a local model runs entirely on this computer; an online API asks only for an address and a key, but is the only mode billed per token. You can change your mind at any time in the settings." }) }}
           </p>
           <Settings only="agent" />
         </section>
