@@ -262,6 +262,8 @@ const voiceModels = computed<ModelChoice[]>(() => {
  * the core like every other list on this screen: a table here is the table
  * that ends up disagreeing with the one that decides.
  */
+/// The same thing `agentKind` says, read from the id so this group does not
+/// have to be declared after it: no other engine is of that kind.
 const onApi = computed(() => draft.value?.agent.engine === "api");
 const apiPresets = computed<ApiPreset[]>(() => engineList.value?.api.presets ?? []);
 /** The preset in force. An empty or unknown id is the first one, as in the core. */
@@ -356,16 +358,26 @@ function pickEngine(post: "voice" | "delegation", event: Event | string) {
 }
 
 /**
- * The main agent's two modes: a local model that hears the audio, or Parakeet
- * transcribing for a CLI. An API engine, the day one exists, counts with the
- * CLI — both are fed a transcript.
+ * The main agent's three modes.
+ *
+ * It was two until 2026-12-13, with a note saying an API engine would « count
+ * with the CLI — both are fed a transcript ». That is true of the ear and
+ * false of everything the user chooses: a CLI is a program to install and a
+ * subscription, an API is an address, a key and a bill per sentence. Hiding
+ * the second inside the first dropdown made the one mode nobody should land on
+ * unawares the hardest to find on purpose.
+ *
+ * `EngineKind` already told them apart, so the mode is just that distinction
+ * reaching the screen.
  */
-type AgentKind = "local" | "cli";
+type AgentKind = "local" | "cli" | "api";
 const AGENT_KINDS = computed<{ kind: AgentKind; label: string }[]>(() => [
   { kind: "cli", label: "Parakeet + CLI" },
   { kind: "local", label: tr({ fr: "modèle vocal local", en: "local voice model" }) },
+  { kind: "api", label: tr({ fr: "API en ligne", en: "online API" }) },
 ]);
-const kindOf = (k: EngineKind): AgentKind => (k === "local" ? "local" : "cli");
+const kindOf = (k: EngineKind): AgentKind =>
+  k === "local" ? "local" : k === "api" ? "api" : "cli";
 
 const SENSITIVITIES = computed<{ value: Sensitivity; label: string }[]>(() => [
   { value: "low", label: tr({ fr: "faible", en: "low" }) },
@@ -390,6 +402,8 @@ const agentKind = computed<AgentKind>(() => {
   const id = draft.value?.agent.engine;
   const c = engineList.value?.voice.choices.find((c) => c.id === id);
   if (c) return kindOf(c.kind);
+  // Before the lists have come back, from the id alone.
+  if (id === "api") return "api";
   return id?.startsWith("local-") ? "local" : "cli";
 });
 /** A CLI this computer cannot launch: greyed out, never picked for the user. */
@@ -405,12 +419,10 @@ const NOT_INSTALLED = computed(() => tr({ fr: "non installé", en: "not installe
 function pickAgentKind(kind: AgentKind) {
   if (kind === agentKind.value) return;
   const choices = agentChoices(kind);
-  // Never the API, whatever is installed: it is the one post billed per
-  // token, and on a machine with no CLI at all it would otherwise be the
-  // first entry nothing says is missing — ARIA choosing it for the user,
-  // which is exactly what reopening that rule was not allowed to do.
-  const first =
-    choices.find((c) => c.kind !== "api" && !isMissing("voice", c.id)) ?? choices[0];
+  // The API is its own mode since 2026-12-13, so it is no longer among the
+  // CLIs here: nothing can land on the one post billed per token except a
+  // click on the mode that says so.
+  const first = choices.find((c) => !isMissing("voice", c.id)) ?? choices[0];
   if (first) pickEngine("voice", first.id);
 }
 
@@ -994,9 +1006,11 @@ async function save() {
             <div class="n">Mode</div>
             <div class="d">
               <b>Parakeet + CLI</b>
-              {{ tr({ fr: "(recommandé) : ta voix est transcrite en texte, puis confiée à un assistant en ligne.", en: "(recommended): your voice is transcribed to text, then handed to an online assistant." }) }}
+              {{ tr({ fr: "(recommandé) : ta voix est transcrite en texte, puis confiée à un assistant déjà installé sur cet ordinateur, avec ton abonnement.", en: "(recommended): your voice is transcribed to text, then handed to an assistant already installed on this computer, on your subscription." }) }}
               <b>{{ tr({ fr: "Modèle vocal local", en: "Local voice model" }) }}</b>
               {{ tr({ fr: ": l'IA tourne sur cet ordinateur et entend directement ta voix — plus rapide, mais moins capable.", en: ": the AI runs on this computer and hears your voice directly — faster, but less capable." }) }}
+              <b>{{ tr({ fr: "API en ligne", en: "Online API" }) }}</b>
+              {{ tr({ fr: ": rien à installer, une adresse et une clé suffisent — mais c'est le seul mode facturé au jeton, à chaque phrase.", en: ": nothing to install, an address and a key are enough — but it is the only mode billed per token, on every sentence." }) }}
             </div>
           </div>
           <div class="seg" role="radiogroup" :aria-label="tr({ fr: 'Mode de l\'agent principal', en: 'Main agent\'s mode' })">
@@ -1043,16 +1057,19 @@ async function save() {
           />
         </div>
 
-        <div class="srow">
+        <!-- Not in the API mode: there is one engine there, and the choice
+             that matters is the provider, two rows down. A dropdown with a
+             single entry implies one that does not exist. -->
+        <div v-if="agentKind !== 'api'" class="srow">
           <div class="lbl">
             <div class="n">
-              {{ agentKind === "local" ? tr({ fr: "Modèle vocal", en: "Voice model" }) : tr({ fr: "Assistant", en: "Assistant" }) }}
+              {{ agentKind === "local" ? tr({ fr: "Modèle vocal", en: "Voice model" }) : "CLI" }}
             </div>
           </div>
           <select
             class="txt wide"
             :value="draft.agent.engine"
-            :aria-label="agentKind === 'local' ? tr({ fr: 'Modèle vocal', en: 'Voice model' }) : tr({ fr: 'Assistant', en: 'Assistant' })"
+            :aria-label="agentKind === 'local' ? tr({ fr: 'Modèle vocal', en: 'Voice model' }) : 'CLI'"
             @change="pickEngine('voice', $event)"
           >
             <option
@@ -1191,7 +1208,7 @@ async function save() {
         </div>
         </template>
 
-        <template v-if="agentKind === 'cli' && !onApi && full">
+        <template v-if="agentKind === 'cli' && full">
         <!-- No command row since 2026-11-28: each CLI finds its own program,
              and `agent.command` in `aria.toml` still points elsewhere. -->
 
@@ -1524,9 +1541,10 @@ async function save() {
           </div>
         </div>
 
-        <!-- Parakeet only transcribes for a CLI: a local model hears the
-             audio itself, and nothing here would change. -->
-        <div v-if="agentKind === 'cli'" class="srow">
+        <!-- Parakeet transcribes for anything that cannot hear — a CLI and an
+             API alike. Only a local model hears the audio itself, and nothing
+             here would change for it. -->
+        <div v-if="agentKind !== 'local'" class="srow">
           <div class="lbl">
             <div class="n">{{ tr({ fr: "Modèle de transcription", en: "Transcription model" }) }}</div>
             <div class="d">
