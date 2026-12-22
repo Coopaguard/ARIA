@@ -393,7 +393,7 @@ const ANSWER_CHOICES = computed<{ value: Answers; label: string }[]>(() =>
 );
 const ASR_VARIANTS = computed<{ value: AsrVariant; label: string }[]>(() => [
   { value: "full", label: tr({ fr: "complet", en: "full" }) },
-  { value: "int8", label: tr({ fr: "léger", en: "light" }) },
+  { value: "light", label: tr({ fr: "léger", en: "light" }) },
 ]);
 function agentChoices(kind: AgentKind): EngineChoice[] {
   return (engineList.value?.voice.choices ?? []).filter((c) => kindOf(c.kind) === kind);
@@ -1549,9 +1549,9 @@ async function save() {
             <div class="n">{{ tr({ fr: "Modèle de transcription", en: "Transcription model" }) }}</div>
             <div class="d">
               <b>{{ tr({ fr: "Complet", en: "Full" }) }}</b>
-              {{ tr({ fr: ": le plus précis, 2,5 Go de mémoire.", en: ": the most accurate, 2.5 GB of memory." }) }}
+              {{ tr({ fr: ": 2,5 Go de mémoire, le plus rapide.", en: ": 2.5 GB of memory, the fastest." }) }}
               <b>{{ tr({ fr: "Léger", en: "Light" }) }}</b>
-              {{ tr({ fr: ": 670 Mo, pour un ordinateur modeste, un peu moins précis. Téléchargé une fois, puis chargé aussitôt.", en: ": 670 MB, for a modest computer, a little less accurate. Downloaded once, then loaded at once." }) }}
+              {{ tr({ fr: ": 1,5 Go, pour un ordinateur modeste. Aussi précis que le complet, un peu plus lent. Téléchargé une fois, puis chargé aussitôt.", en: ": 1.5 GB, for a modest computer. As accurate as the full one, a little slower. Downloaded once, then loaded at once." }) }}
             </div>
           </div>
           <div class="seg" role="radiogroup" :aria-label="tr({ fr: 'Modèle de transcription', en: 'Transcription model' })">

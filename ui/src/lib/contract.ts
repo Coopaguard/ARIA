@@ -326,8 +326,8 @@ export interface Introduction {
   about: string;
 }
 
-/** `aria_voice::asr::Variant`: the full Parakeet, or its int8 build. */
-export type AsrVariant = "full" | "int8";
+/** `aria_voice::asr::Variant`: the full Parakeet, or its fp16 build. */
+export type AsrVariant = "full" | "light";
 
 /** `crate::voice::Sensitivity`: how readily ARIA lets herself be cut off. */
 export type Sensitivity = "low" | "normal" | "high";

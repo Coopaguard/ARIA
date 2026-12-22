@@ -97,7 +97,7 @@ impl Weight {
 /// The repositories are the ones the loaders' own error messages have named
 /// since T1, verified to resolve on 2026-11-13:
 /// `huggingface.co/altunenes/parakeet-rs` and
-/// `huggingface.co/pipecat-ai/smart-turn-v3`; the int8 build's on 2026-12-01,
+/// `huggingface.co/pipecat-ai/smart-turn-v3`; the light build's on 2026-12-01,
 /// `huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx`. None is gated.
 pub fn ear() -> Vec<Weight> {
     ear_for(crate::asr::variant())
@@ -122,11 +122,18 @@ fn ear_for(variant: crate::asr::Variant) -> Vec<Weight> {
         .into_iter()
         .map(|(name, remote)| Weight { repo: "altunenes/parakeet-rs", remote, local: asr.join(name) })
         .collect(),
-        // Flat in its repository. Only the int8 files: with no fp32 encoder
-        // beside them, `parakeet-rs` has nothing else to pick.
-        crate::asr::Variant::Int8 => [
-            "encoder-model.int8.onnx",
-            "decoder_joint-model.int8.onnx",
+        // Flat in its repository. Only these three: with no other encoder
+        // beside it, `parakeet-rs` has nothing else to pick.
+        //
+        // The encoder is fp16 and the decoder/joint is **fp32**, which is not
+        // an oversight. The encoder is where the 2.4 GB are, so halving it is
+        // what buys the memory; the decoder/joint is 72 MB, and that is not
+        // worth a second precision to argue about. The pair was measured
+        // together on 2026-12-22 — see [`crate::asr::Variant`], which also
+        // says what the int8 encoder that used to be here actually did.
+        crate::asr::Variant::Light => [
+            "encoder-model.fp16.onnx",
+            "decoder_joint-model.onnx",
             "vocab.txt",
         ]
         .into_iter()
@@ -627,15 +634,15 @@ mod tests {
         if std::env::var("ARIA_ASR_MODEL").is_ok() {
             return;
         }
-        let all = ear_for(crate::asr::Variant::Int8);
+        let all = ear_for(crate::asr::Variant::Light);
         assert_eq!(all.len(), 4);
-        let folder = crate::models_root().join(crate::asr::Variant::Int8.folder());
+        let folder = crate::models_root().join(crate::asr::Variant::Light.folder());
         for weight in all.iter().take(3) {
             assert_eq!(weight.local.parent(), Some(folder.as_path()));
             assert_eq!(weight.repo, "istupakov/parakeet-tdt-0.6b-v3-onnx");
         }
-        assert_eq!(all[0].remote, crate::asr::Variant::Int8.encoder());
-        assert_ne!(crate::asr::Variant::Int8.folder(), crate::asr::Variant::Full.folder());
+        assert_eq!(all[0].remote, crate::asr::Variant::Light.encoder());
+        assert_ne!(crate::asr::Variant::Light.folder(), crate::asr::Variant::Full.folder());
     }
 
     /// The local name and the remote path differ for Parakeet, and that is the

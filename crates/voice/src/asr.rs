@@ -14,17 +14,43 @@ use std::sync::{Mutex, OnceLock};
 ///
 /// The same model in two precisions, chosen in the settings (2026-12-01): the
 /// full one is 2.5 GB on disk and in memory, too much for a modest machine; the
-/// int8 one is 670 MB. Each has **its own folder**, so switching back costs no
+/// light one is 1.5 GB. Each has **its own folder**, so switching back costs no
 /// download and an existing install is never touched.
+///
+/// # The light build was int8 until 2026-12-22, and it was deaf
+///
+/// Measured that day with `bench-asr` over 150 clips of FLEURS French:
+/// `encoder-model.int8.onnx` from `istupakov/parakeet-tdt-0.6b-v3-onnx` scores
+/// **99.95 % word error** — « study proved to have a » for a sentence about
+/// travellers, then nothing at all. Not a degradation, an absence. It had
+/// shipped since v0.2.1 as « a little less accurate », and nothing in the tree
+/// could catch it: `dictate --bench` times a tone and the GPU test compares
+/// milliseconds, so no test ever read what was transcribed.
+///
+/// The fault is that file and not quantisation in general — a q8 encoder of
+/// another build transcribed correctly through the same `parakeet-rs` and the
+/// same runtime on the same day. Putting the `decoder_joint` back to fp32
+/// beside it changed nothing, which is what pins it on the encoder.
+///
+/// So the light build is **fp16** now: 1.5 GB instead of 2.5, and
+/// **no loss at all** — 5.08 % against the full build's 5.08 %, the same 194
+/// errors over the same 3 817 words. It is slower, 12× real time against 17×,
+/// which is the price of the memory saved.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Variant {
     /// fp32, from `altunenes/parakeet-rs`.
     #[default]
     Full,
-    /// int8, from `istupakov/parakeet-tdt-0.6b-v3-onnx` (CC-BY-4.0), whose file
-    /// names `parakeet-rs` already looks for.
-    Int8,
+    /// fp16, from `istupakov/parakeet-tdt-0.6b-v3-onnx` (CC-BY-4.0).
+    ///
+    /// `alias` because this choice was called `int8` in every config written
+    /// before 2026-12-22. Someone who ticked « light » asked for a smaller
+    /// model, not for that file, so their setting is kept and now points at a
+    /// build that works. The broken folder is left where it is rather than
+    /// deleted: it is 677 MB of derived data, and nothing reads it any more.
+    #[serde(alias = "int8")]
+    Light,
 }
 
 impl Variant {
@@ -33,7 +59,7 @@ impl Variant {
     pub fn folder(self) -> &'static str {
         match self {
             Variant::Full => "parakeet-tdt-0.6b-v3",
-            Variant::Int8 => "parakeet-tdt-0.6b-v3-int8",
+            Variant::Light => "parakeet-tdt-0.6b-v3-fp16",
         }
     }
 
@@ -41,7 +67,7 @@ impl Variant {
     pub fn encoder(self) -> &'static str {
         match self {
             Variant::Full => "encoder-model.onnx",
-            Variant::Int8 => "encoder-model.int8.onnx",
+            Variant::Light => "encoder-model.fp16.onnx",
         }
     }
 }
@@ -56,7 +82,7 @@ pub fn set_variant(variant: Variant) {
 
 pub fn variant() -> Variant {
     match VARIANT.load(Ordering::Relaxed) {
-        1 => Variant::Int8,
+        1 => Variant::Light,
         _ => Variant::Full,
     }
 }
@@ -73,7 +99,7 @@ pub fn default_model_dir() -> PathBuf {
 /// Loads the TDT model, with the message that says what to download when it is
 /// not there — the failure a newcomer hits first.
 pub fn load(dir: &Path) -> Result<ParakeetTDT> {
-    if !dir.join("encoder-model.onnx").is_file() && !dir.join("encoder-model.int8.onnx").is_file() {
+    if !dir.join("encoder-model.onnx").is_file() && !dir.join("encoder-model.fp16.onnx").is_file() {
         bail!(
             "no model in {}\n\
              Expected: encoder-model.onnx, encoder-model.onnx.data, \

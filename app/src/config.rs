@@ -177,7 +177,7 @@ impl HooksInlet {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Listen {
-    /// The full Parakeet (2.5 GB) or its int8 build (670 MB), for a machine
+    /// The full Parakeet (2.5 GB) or its fp16 build (1.5 GB), for a machine
     /// short of memory. The voice thread reloads it, downloading it once.
     pub asr: aria_voice::asr::Variant,
     /// How long a voice must last before it cuts ARIA off. See
@@ -735,9 +735,24 @@ mod tests {
         assert_eq!(config.listen.interruption, crate::voice::Sensitivity::Normal);
         assert!(config.memory.deep_search);
         let light: Config =
-            toml::from_str("[listen]\nasr = \"int8\"\ninterruption = \"low\"").unwrap();
-        assert_eq!(light.listen.asr, aria_voice::asr::Variant::Int8);
+            toml::from_str("[listen]\nasr = \"light\"\ninterruption = \"low\"").unwrap();
+        assert_eq!(light.listen.asr, aria_voice::asr::Variant::Light);
         assert_eq!(light.listen.interruption, crate::voice::Sensitivity::Low);
+    }
+
+    /// `int8` was what the light ear was called until 2026-12-22, when it
+    /// turned out that build transcribed nothing and was replaced by fp16.
+    ///
+    /// The old spelling has to keep parsing, and this is not pedantry about
+    /// file formats: someone who ticked « light » asked for a smaller model,
+    /// not for a particular quantisation. Drop the alias and their config
+    /// fails to read that field, serde falls back to the default, and the
+    /// machine that was chosen for having little memory silently loads the
+    /// 2.5 GB build.
+    #[test]
+    fn the_old_name_of_the_light_ear_still_reads() {
+        let config: Config = toml::from_str("[listen]\nasr = \"int8\"").unwrap();
+        assert_eq!(config.listen.asr, aria_voice::asr::Variant::Light);
     }
 
     /// A file from before the API post reads as the first preset, with no key
