@@ -177,8 +177,10 @@ impl HooksInlet {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Listen {
-    /// The full Parakeet (2.5 GB) or its fp16 build (1.5 GB), for a machine
-    /// short of memory. The voice thread reloads it, downloading it once.
+    /// The full Parakeet (2.5 GB), its fp16 build (1.5 GB) for a machine short
+    /// of memory, or Nemotron (2.6 GB), which transcribes as the person speaks
+    /// instead of reading the turn back at each pause. The voice thread
+    /// reloads it, downloading it once.
     pub asr: aria_voice::asr::Variant,
     /// How long a voice must last before it cuts ARIA off. See
     /// `crate::voice::Sensitivity`.
@@ -667,6 +669,20 @@ impl Config {
         std::fs::write(&temporary, text)?;
         std::fs::rename(&temporary, path)?;
         Ok(())
+    }
+}
+
+/// The locale the streaming ear is told to listen for.
+///
+/// A locale rather than [`aria_core::lang::Lang::tag`]'s bare code, because
+/// these are the two spellings the model's own documentation names. The build
+/// that cares is Nemotron, which otherwise decides the language for itself and
+/// is measurably less accurate for it; Parakeet has no language prompt and
+/// ignores this entirely.
+pub fn asr_locale(lang: aria_core::lang::Lang) -> &'static str {
+    match lang {
+        aria_core::lang::Lang::Fr => "fr-FR",
+        aria_core::lang::Lang::En => "en-US",
     }
 }
 

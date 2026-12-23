@@ -326,8 +326,11 @@ export interface Introduction {
   about: string;
 }
 
-/** `aria_voice::asr::Variant`: the full Parakeet, or its fp16 build. */
-export type AsrVariant = "full" | "light";
+/**
+ * `aria_voice::asr::Variant`: the full Parakeet, its fp16 build, or Nemotron,
+ * which hears as you speak instead of reading the turn back at each pause.
+ */
+export type AsrVariant = "full" | "light" | "nemotron";
 
 /** `crate::voice::Sensitivity`: how readily ARIA lets herself be cut off. */
 export type Sensitivity = "low" | "normal" | "high";

@@ -5,7 +5,7 @@
 //! execution provider is chosen.
 
 use anyhow::{Result, anyhow, bail};
-use parakeet_rs::{ExecutionConfig, ExecutionProvider, ParakeetTDT};
+use parakeet_rs::{ExecutionConfig, ExecutionProvider, Nemotron, ParakeetTDT, Transcriber};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -51,6 +51,20 @@ pub enum Variant {
     /// deleted: it is 677 MB of derived data, and nothing reads it any more.
     #[serde(alias = "int8")]
     Light,
+    /// Nemotron 3.5 streaming, 2.6 GB, from `altunenes/parakeet-rs`.
+    ///
+    /// The one build that is **told the turn as it happens** instead of being
+    /// asked a whole question at each pause, and the only reason to offer it:
+    /// what is paid after the talking stops stops depending on how long the
+    /// turn was. Measured 2026-12-22 — a flat 177 ms, where Parakeet pays
+    /// 251 ms on a short sentence and 3 077 ms on forty seconds.
+    ///
+    /// It is **not the default and never should be**: 10.98 % word error
+    /// against Parakeet's 5.08 % on the same 150 clips. Twice the mistakes, in
+    /// exchange for an answer that never makes you wait. That is a trade only
+    /// the person using it can make, which is why it is a setting and not a
+    /// judgement.
+    Nemotron,
 }
 
 impl Variant {
@@ -60,6 +74,7 @@ impl Variant {
         match self {
             Variant::Full => "parakeet-tdt-0.6b-v3",
             Variant::Light => "parakeet-tdt-0.6b-v3-fp16",
+            Variant::Nemotron => "nemotron-3.5-asr-streaming-0.6b",
         }
     }
 
@@ -68,7 +83,17 @@ impl Variant {
         match self {
             Variant::Full => "encoder-model.onnx",
             Variant::Light => "encoder-model.fp16.onnx",
+            Variant::Nemotron => "encoder.onnx",
         }
+    }
+
+    /// Whether this build is told the turn as it happens.
+    ///
+    /// The whole shape of the ear hangs off this: a build that hears
+    /// continuously has already done its work when the pause arrives, and one
+    /// that does not is handed the turn and asked to read it.
+    pub fn streams(self) -> bool {
+        matches!(self, Variant::Nemotron)
     }
 }
 
@@ -83,8 +108,31 @@ pub fn set_variant(variant: Variant) {
 pub fn variant() -> Variant {
     match VARIANT.load(Ordering::Relaxed) {
         1 => Variant::Light,
+        2 => Variant::Nemotron,
         _ => Variant::Full,
     }
+}
+
+/// The locale the streaming build is told to expect, `fr-FR` or `en-US`.
+///
+/// Process-wide like [`set_gpu`] and [`set_variant`], and for the same reason:
+/// the setting belongs to the application and the load happens deep in the
+/// voice thread. Parakeet ignores it — it is multilingual with no prompt — but
+/// Nemotron defaults to `auto`, and its own documentation says naming the
+/// language is strictly more accurate. ARIA always knows it, so leaving it on
+/// `auto` would be giving away accuracy for nothing.
+static LANGUAGE: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_language(locale: &str) {
+    *LANGUAGE.lock().expect("the locale is only ever written") = Some(locale.to_string());
+}
+
+fn language() -> String {
+    LANGUAGE
+        .lock()
+        .expect("the locale is only ever read")
+        .clone()
+        .unwrap_or_else(|| "fr-FR".to_string())
 }
 
 /// Where the model lives — outside the repository, because it is 2.4 GB and it
@@ -151,6 +199,174 @@ pub fn load(dir: &Path) -> Result<ParakeetTDT> {
     Ok(model)
 }
 
+/// What the chain listens with, whichever build was chosen.
+///
+/// # Why an enum and not a trait
+///
+/// The two builds are not two implementations of one idea; they are two
+/// **shapes of conversation**. Parakeet is handed a stretch of audio and asked
+/// what it says, and knows nothing between calls. Nemotron is told the turn as
+/// it happens, keeps an encoder cache across the whole of it, and at the pause
+/// is only asked to finish. A trait with one `transcribe(audio)` would make
+/// the second lie: it would have to throw its cache away and re-read what it
+/// had already heard, which is the entire cost this build exists to avoid.
+///
+/// So the seam is drawn where the difference actually is — [`Self::feed`] for
+/// what is heard as it happens, [`Self::read`] for what it adds up to — and
+/// `Engine` asks which shape it holds rather than pretending it does not know.
+pub enum Ear {
+    /// Asked a whole question at each pause.
+    Parakeet(Box<ParakeetTDT>),
+    /// Told the turn as it happens; asked only to finish it.
+    Streaming(Box<Nemotron>),
+}
+
+impl Ear {
+    /// Whether this ear is hearing continuously.
+    pub fn streams(&self) -> bool {
+        matches!(self, Ear::Streaming(_))
+    }
+
+    /// Audio as it is captured. Nothing to do for a build that is asked
+    /// questions instead; the stream is kept by `Engine` either way, because
+    /// the gate, the wake word and the turn detector all read it.
+    pub fn feed(&mut self, audio: &[f32]) -> Result<()> {
+        match self {
+            Ear::Parakeet(_) => Ok(()),
+            // Buffers internally and runs the encoder only when a whole chunk
+            // is ready, so any frame size is fine to hand it.
+            Ear::Streaming(model) => model
+                .transcribe_chunk(audio)
+                .map(|_| ())
+                .map_err(|e| anyhow!("the stream refused a frame: {e}")),
+        }
+    }
+
+    /// What the turn says, at a pause.
+    ///
+    /// `audio` is the turn so far, and only the asked-a-question build reads
+    /// it — the streaming one has already heard every sample of it through
+    /// [`Self::feed`] and would be re-reading its own past.
+    ///
+    /// # The flush, and what it costs
+    ///
+    /// A cache-aware encoder holds its right context until audio arrives to
+    /// fill it, so at a pause the last word is still inside it: « ou le ta »
+    /// for « ou le tabac », measured. It is handed one chunk of the room's own
+    /// noise floor — the same move [`crate::engine`]'s `padded` already makes
+    /// for Parakeet, and the one Kyutai's `unmute` makes — which costs 177 ms
+    /// and brings the words out.
+    ///
+    /// The price is that the cache then holds half a second that was never
+    /// said, and on a turn with many pauses that accumulates. It is accepted
+    /// rather than hidden: the alternative is losing the end of every
+    /// sentence, and at a pause the invented audio is a copy of real silence,
+    /// which is what was about to be there anyway.
+    pub fn read(&mut self, audio: &[f32]) -> Result<String> {
+        match self {
+            Ear::Parakeet(model) => Ok(model
+                .transcribe_samples(audio.to_vec(), crate::wav::SAMPLE_RATE, 1, None)
+                .map_err(|e| anyhow!("transcription failed: {e}"))?
+                .text
+                .trim()
+                .to_string()),
+            Ear::Streaming(model) => {
+                let chunk = model.chunk_samples().max(1);
+                let tail = &audio[audio.len().saturating_sub(FLUSH_FRAME)..];
+                if !tail.is_empty() {
+                    let mut silence = Vec::with_capacity(chunk);
+                    while silence.len() < chunk {
+                        silence.extend_from_slice(tail);
+                    }
+                    silence.truncate(chunk);
+                    model
+                        .transcribe_chunk(&silence)
+                        .map_err(|e| anyhow!("the flush failed: {e}"))?;
+                }
+                Ok(model.get_transcript().trim().to_string())
+            }
+        }
+    }
+
+    /// A new turn. The streaming build drops its cache; the other never had
+    /// one.
+    pub fn restart(&mut self) {
+        if let Ear::Streaming(model) = self {
+            model.reset();
+        }
+    }
+
+    /// One question nobody is waiting for, to pay the runtime's first-run cost
+    /// somewhere other than the user's first sentence. See `Engine::warm_up`.
+    pub fn warm(&mut self, quiet: Vec<f32>) -> Result<()> {
+        self.read(&quiet)?;
+        self.restart();
+        Ok(())
+    }
+}
+
+/// 20 ms at 16 kHz — the slice repeated to build a flush, and the frame the
+/// gate judges on.
+const FLUSH_FRAME: usize = 320;
+
+/// Loads the build the settings chose, ready to listen.
+pub fn load_ear(dir: &Path) -> Result<Ear> {
+    if !variant().streams() {
+        return Ok(Ear::Parakeet(Box::new(load(dir)?)));
+    }
+    if !dir.join("encoder.onnx").is_file() {
+        bail!(
+            "no model in {}\n\
+             Expected: encoder.onnx, encoder.onnx.data, decoder_joint.onnx, tokenizer.model\n\
+             From: https://huggingface.co/altunenes/parakeet-rs, folder \
+             nemotron-3.5-asr-streaming-0.6b-onnx",
+            dir.display()
+        );
+    }
+    let gpu = gpu();
+    let stack = crate::runtime::stack();
+    let on_card = gpu && crate::runtime::ready();
+    let config = ExecutionConfig::new()
+        .with_environment(environment()?)
+        .with_execution_provider(ExecutionProvider::Cpu)
+        .with_custom_configure(move |builder| {
+            let builder = builder.with_intra_op_spinning(false)?;
+            if on_card { crate::runtime::register(builder, stack) } else { Ok(builder) }
+        });
+    let mut device = "the processor".to_string();
+    if on_card {
+        device = format!("the graphics card ({stack:?})");
+    }
+    let started = std::time::Instant::now();
+    // Same fallback as Parakeet's, for the same reason: a card's provider may
+    // refuse the whole model rather than leave what it cannot run to the CPU,
+    // and slower beats deaf.
+    let mut model = match Nemotron::from_pretrained(dir, Some(config)) {
+        Ok(model) => model,
+        Err(e) if on_card => {
+            tracing::warn!("{device} refuses Nemotron, it is loaded on the processor: {e}");
+            device = "the processor, the card having refused it".to_string();
+            let cpu = ExecutionConfig::new()
+                .with_environment(environment()?)
+                .with_execution_provider(ExecutionProvider::Cpu)
+                .with_custom_configure(|builder| Ok(builder.with_intra_op_spinning(false)?));
+            Nemotron::from_pretrained(dir, Some(cpu))
+                .map_err(|e| anyhow!("loading the model failed: {e}"))?
+        }
+        Err(e) => return Err(anyhow!("loading the model failed: {e}")),
+    };
+    let locale = language();
+    // Not fatal: a locale this build does not know leaves it on `auto`, which
+    // is less accurate and still works. Being deaf over a language tag would
+    // be the wrong trade.
+    match model.set_target_lang(&locale) {
+        Ok(()) => tracing::info!("Nemotron is listening for {locale}"),
+        Err(e) => tracing::warn!("Nemotron stays on `auto`, {locale} was refused: {e}"),
+    }
+    tracing::info!(gpu, ms = started.elapsed().as_millis(), "Nemotron loaded on {device}");
+    Ok(Ear::Streaming(Box::new(model)))
+}
+
 /// Whether the next [`load`] puts Parakeet on the graphics card.
 ///
 /// Process-wide rather than a parameter, because the setting belongs to the
@@ -199,7 +415,46 @@ pub fn environment() -> Result<parakeet_rs::ort::environment::Environment> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parakeet_rs::Transcriber;
+
+    /// The streaming ear, through the calls `Engine` actually makes.
+    ///
+    /// `#[ignore]` because it reads 2.6 GB. What it proves is the seam, not the
+    /// model: that audio handed in frame by frame through [`Ear::feed`] comes
+    /// back as words from [`Ear::read`] without the whole turn being handed
+    /// over again, and that [`Ear::restart`] really forgets — a streaming ear
+    /// that did not would grow one transcript across every turn of a session.
+    ///
+    /// ```powershell
+    /// $env:ARIA_BENCH_WAV = "C:\...\phrase.wav"
+    /// cargo test -p aria-voice --lib the_streaming_ear -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "charge Nemotron, 2,6 Go"]
+    fn the_streaming_ear_hears_as_it_goes_and_forgets_between_turns() {
+        let wav = std::env::var("ARIA_BENCH_WAV").expect("ARIA_BENCH_WAV");
+        let audio = crate::wav::read(Path::new(&wav)).expect("lu");
+        set_variant(Variant::Nemotron);
+        let dir = default_model_dir();
+        let mut ear = load_ear(&dir).expect("chargé");
+        assert!(ear.streams(), "cette variante doit entendre en continu");
+
+        // Frame by frame, as the capture thread hands them over — not one
+        // block, which would prove nothing about the buffering.
+        let frame = crate::wav::SAMPLE_RATE as usize / 50;
+        for piece in audio.chunks(frame) {
+            ear.feed(piece).expect("nourri");
+        }
+        let heard = ear.read(&audio).expect("lu");
+        println!("entendu   « {heard} »");
+        assert!(!heard.is_empty(), "rien n'est ressorti du flux");
+
+        // A new turn starts empty. Asked again with nothing fed, the ear must
+        // have nothing to say.
+        ear.restart();
+        let after = ear.read(&vec![0.0; frame]).expect("lu");
+        println!("après restart « {after} »");
+        assert!(after.is_empty(), "le tour précédent est resté dans le cache : « {after} »");
+    }
 
     /// The same utterance on the processor, then on the graphics card.
     ///

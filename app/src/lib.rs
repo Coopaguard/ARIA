@@ -199,6 +199,7 @@ pub fn run() {
                 // the build chosen.
                 aria_voice::asr::set_gpu(aria_voice::gpu::wanted(settings.gpu));
                 aria_voice::asr::set_variant(settings.listen.asr);
+                aria_voice::asr::set_language(crate::config::asr_locale(settings.lang()));
                 voice::set_sensitivity(settings.listen.interruption);
                 let retuner = if settings.voice.enabled {
                     voice::speaking::spawn(

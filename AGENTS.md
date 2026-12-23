@@ -190,11 +190,28 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   fault is that encoder alone: an fp32 decoder beside it changes nothing, while another build's q8 encoder works
   through the same runtime. **Parakeet Ultra is refused**: 6.84 %, a third more errors, and its two independent
   exports agree to the error, so the weights are faithful and it is simply worse on short French — its gains are
-  long-form, which a turn of speech is not. **Nemotron 3.5 streaming is kept on the shelf, not shipped**: it is the
-  only build that holds a microphone in real time (0 chunks over budget, a flat 177 ms after the talking stops,
-  whatever the turn's length) but it costs 10.98 %. The unified model reaches 7.49 % streaming and does not hold
-  real time on a processor — 124 chunks over budget, 880 ms of tail — and its offline mode, 5.37 %, beats nothing;
-  it also needs `parakeet-rs` 0.5 and is under OpenMDW 1.1 rather than CC BY 4.0.
+  long-form, which a turn of speech is not. The unified model reaches 7.49 % streaming and does not hold real time
+  on a processor — 124 chunks over budget, 880 ms of tail — and its offline mode, 5.37 %, beats nothing; it also
+  needs `parakeet-rs` 0.5 and is under OpenMDW 1.1 rather than CC BY 4.0.
+- **Nemotron 3.5 streaming is a third choice, never a default** (2026-12-23). It is the only build that holds a
+  microphone in real time — 0 chunks over budget, and a flat 177 ms after the talking stops whatever the turn's
+  length, where Parakeet pays 251 ms on a short sentence and 3 077 ms on forty seconds — and it costs 10.98 %
+  against 5.08 %. Twice the mistakes for an answer that never makes you wait: a trade only the person listening can
+  make, so it is offered and not judged. Also OpenMDW 1.1 rather than CC BY 4.0, downloaded and never redistributed
+  like every other model.
+- **The ear is an enum, not a trait** (`asr::Ear`). The two builds are not two implementations of one idea but two
+  shapes of conversation: Parakeet is handed a stretch of audio and knows nothing between calls, Nemotron is told
+  the turn as it happens and keeps an encoder cache across the whole of it. One `transcribe(audio)` would force the
+  second to throw that cache away and re-read its own past, which is the entire cost it exists to avoid — so the
+  seam is `feed` for what is heard and `read` for what it adds up to, and `Engine` asks which shape it holds.
+  A streaming ear **never speculates**: it has been transcribing all along, and guessing would pay the flush twice.
+  It is not fed at all when `skips_asr` — in hybrid mode, with the name unheard, feeding it would be transcribing
+  every sentence said in the room.
+- **A cache-aware encoder must be flushed, and the flush is not free of consequence.** It holds its right context
+  until audio arrives to fill it, so at a pause the last word is still inside — « ou le ta » for « ou le tabac ».
+  It is handed one chunk of the room's own noise floor, the move `padded` already makes for Parakeet. The cache
+  then holds half a second nobody said, and on a turn with many pauses that accumulates: accepted, because the
+  alternative is losing the end of every sentence, and at a pause the invented audio copies real silence.
 
 **Tiles**
 

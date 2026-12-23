@@ -143,6 +143,25 @@ fn ear_for(variant: crate::asr::Variant) -> Vec<Weight> {
             local: asr.join(name),
         })
         .collect(),
+        // In a folder of the repository, flat in ours, like the full
+        // Parakeet — hence a remote path and a local name that differ.
+        //
+        // `config.json` is one of the five: unlike Parakeet, this build reads
+        // its cache dimensions from it, and without it nothing loads.
+        crate::asr::Variant::Nemotron => [
+            ("config.json", "nemotron-3.5-asr-streaming-0.6b-onnx/config.json"),
+            ("encoder.onnx", "nemotron-3.5-asr-streaming-0.6b-onnx/encoder.onnx"),
+            ("encoder.onnx.data", "nemotron-3.5-asr-streaming-0.6b-onnx/encoder.onnx.data"),
+            ("decoder_joint.onnx", "nemotron-3.5-asr-streaming-0.6b-onnx/decoder_joint.onnx"),
+            ("tokenizer.model", "nemotron-3.5-asr-streaming-0.6b-onnx/tokenizer.model"),
+        ]
+        .into_iter()
+        .map(|(name, remote)| Weight {
+            repo: "altunenes/parakeet-rs",
+            remote,
+            local: asr.join(name),
+        })
+        .collect(),
     };
     all.push(Weight {
         repo: "pipecat-ai/smart-turn-v3",
@@ -627,7 +646,42 @@ mod tests {
         assert_eq!(all[4].local, crate::turn::Detector::default_model_path());
     }
 
-    /// The int8 build has its own folder, three files, and its encoder is the
+    /// The streaming build names five files, flat in a folder of its own, and
+    /// the one whose presence is checked is the one it downloads.
+    ///
+    /// `config.json` is the file this guards. Parakeet needs none and Nemotron
+    /// reads its encoder-cache dimensions from it, so forgetting it would leave
+    /// a folder that looks complete — four big files, all present — and
+    /// refuses to load, after a 2.6 GB download.
+    #[test]
+    fn the_streaming_ear_brings_its_config() {
+        if std::env::var("ARIA_ASR_MODEL").is_ok() {
+            return;
+        }
+        let all = ear_for(crate::asr::Variant::Nemotron);
+        assert_eq!(all.len(), 6);
+        let folder = crate::models_root().join(crate::asr::Variant::Nemotron.folder());
+        for weight in all.iter().take(5) {
+            assert_eq!(weight.local.parent(), Some(folder.as_path()));
+            assert_eq!(weight.repo, "altunenes/parakeet-rs");
+            // In a folder of the repository, flat in ours.
+            assert!(
+                weight.remote.starts_with("nemotron-3.5-asr-streaming-0.6b-onnx/"),
+                "{}",
+                weight.remote
+            );
+        }
+        assert!(all.iter().any(|w| w.local.ends_with("config.json")));
+        assert!(
+            all.iter()
+                .any(|w| w.local.ends_with(crate::asr::Variant::Nemotron.encoder()))
+        );
+        assert!(crate::asr::Variant::Nemotron.streams());
+        assert!(!crate::asr::Variant::Full.streams());
+        assert!(!crate::asr::Variant::Light.streams());
+    }
+
+    /// The light build has its own folder, three files, and its encoder is the
     /// one `parakeet-rs` looks for under that name.
     #[test]
     fn the_light_ear_lands_in_its_own_folder() {
