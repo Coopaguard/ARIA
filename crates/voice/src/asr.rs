@@ -309,6 +309,169 @@ impl Ear {
 /// gate judges on.
 const FLUSH_FRAME: usize = 320;
 
+/// What the ear is asked for, from the voice thread.
+enum Ask {
+    /// Audio as it was captured. Only a streaming ear does anything with it.
+    Feed(Vec<f32>),
+    /// Write what the turn says. The only ask that is answered, and the `tag`
+    /// comes back with the answer so a caller can tell whose pause it was.
+    Read { tag: u64, audio: Vec<f32> },
+    /// A new turn: drop whatever cache the last one left.
+    Restart,
+    /// Pay the runtime's first-run cost. Answered, so the caller can wait.
+    Warm(Vec<f32>),
+}
+
+/// What the ear wrote, and for which ask.
+pub struct Written {
+    pub tag: u64,
+    pub text: Result<String>,
+}
+
+/// The ear, on a thread of its own.
+///
+/// # Why it is not simply called inline
+///
+/// It used to be, and the cost was measured on 2026-12-23. An offline ear
+/// re-reads the whole turn at every pause — 30 ms on a sentence, **3 077 ms at
+/// forty seconds** — and it did that on the voice thread, the one that also
+/// runs the energy gate, the echo gate and the barge-in cut. For the length of
+/// that read the gate saw nothing: captured frames piled up in the channel,
+/// none lost but all late, so on a long turn an interruption was noticed
+/// **seconds** after the person spoke over ARIA. The code knew and said so —
+/// "a barge-in starting inside that window is noticed up to 250 ms late" — but
+/// 250 ms was the figure for a sentence, not for a turn, and the window is as
+/// long as the turn is.
+///
+/// What crosses the boundary is audio and text, never a model. The turn
+/// detector stays on the voice thread deliberately: it reads a **fixed** 8 s
+/// window and costs 18 ms whatever the turn's length, so moving it would buy
+/// nothing and cost a second queue.
+///
+/// # Dropping it blocks, and that is the point
+///
+/// The shell frees the old ear **before** reading a new one — 2.4 GB, and the
+/// user asked for unload-then-load. A worker thread that was merely told to
+/// stop would still be holding those bytes while the next model was read, so
+/// [`Drop`] joins the thread. The wait is the guarantee.
+pub struct Hearing {
+    ask: std::sync::mpsc::Sender<Ask>,
+    written: std::sync::mpsc::Receiver<Written>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    streams: bool,
+    next_tag: u64,
+}
+
+impl Hearing {
+    /// Hands the ear to a thread of its own and returns the way to reach it.
+    pub fn start(mut ear: Ear) -> Self {
+        let streams = ear.streams();
+        let (ask, asked) = std::sync::mpsc::channel::<Ask>();
+        let (writes, written) = std::sync::mpsc::channel::<Written>();
+        let thread = std::thread::Builder::new()
+            .name("aria-ear".into())
+            .spawn(move || {
+                // Ends when the sender is dropped, which is `Hearing`'s own
+                // drop — so the ear is released here, on this thread, before
+                // the join returns.
+                while let Ok(ask) = asked.recv() {
+                    match ask {
+                        Ask::Feed(audio) => {
+                            if let Err(e) = ear.feed(&audio) {
+                                tracing::warn!("the streaming ear refused a frame: {e:#}");
+                            }
+                        }
+                        Ask::Restart => ear.restart(),
+                        Ask::Read { tag, audio } => {
+                            let text = ear.read(&audio);
+                            // A closed receiver means the engine is gone. There
+                            // is nobody to tell, and nothing to clean up.
+                            if writes.send(Written { tag, text }).is_err() {
+                                return;
+                            }
+                        }
+                        Ask::Warm(quiet) => {
+                            let text = ear.warm(quiet).map(|()| String::new());
+                            if writes.send(Written { tag: 0, text }).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            })
+            .expect("the ear thread can be named");
+        Self {
+            ask,
+            written,
+            thread: Some(thread),
+            streams,
+            next_tag: 1,
+        }
+    }
+
+    /// Whether this ear is hearing continuously.
+    pub fn streams(&self) -> bool {
+        self.streams
+    }
+
+    /// Audio as it is captured, for a streaming ear. A no-op for the other,
+    /// and not even sent.
+    pub fn feed(&self, audio: &[f32]) {
+        if self.streams {
+            let _ = self.ask.send(Ask::Feed(audio.to_vec()));
+        }
+    }
+
+    /// Ask for the words of a pause. Returns the tag the answer will carry.
+    ///
+    /// Does not wait. The answer is collected by [`Self::written`], which is
+    /// what keeps the gate running while a long turn is being read.
+    pub fn read(&mut self, audio: Vec<f32>) -> u64 {
+        let tag = self.next_tag;
+        self.next_tag += 1;
+        let _ = self.ask.send(Ask::Read { tag, audio });
+        tag
+    }
+
+    /// A new turn. Queued behind whatever is still being read, so a cache is
+    /// never dropped out from under an answer still owed.
+    pub fn restart(&self) {
+        let _ = self.ask.send(Ask::Restart);
+    }
+
+    /// Whatever the ear has finished writing, if anything. Never blocks.
+    pub fn written(&self) -> Option<Written> {
+        self.written.try_recv().ok()
+    }
+
+    /// One question nobody is waiting for — except here, where the caller is
+    /// the loading bar and waiting is the whole idea. See `Engine::warm_up`.
+    pub fn warm(&self, quiet: Vec<f32>) -> Result<()> {
+        self.ask
+            .send(Ask::Warm(quiet))
+            .map_err(|_| anyhow!("the ear thread is gone"))?;
+        self.written
+            .recv()
+            .map_err(|_| anyhow!("the ear thread stopped without answering"))?
+            .text
+            .map(|_| ())
+    }
+}
+
+impl Drop for Hearing {
+    fn drop(&mut self) {
+        // The sender first: it is what ends the loop. Then the join, so the
+        // 2.4 GB are gone by the time this returns — see the type's own doc.
+        let (ask, _) = std::sync::mpsc::channel();
+        drop(std::mem::replace(&mut self.ask, ask));
+        if let Some(thread) = self.thread.take()
+            && thread.join().is_err()
+        {
+            tracing::warn!("the ear thread panicked on its way out");
+        }
+    }
+}
+
 /// Loads the build the settings chose, ready to listen.
 pub fn load_ear(dir: &Path) -> Result<Ear> {
     if !variant().streams() {
