@@ -212,6 +212,17 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   It is handed one chunk of the room's own noise floor, the move `padded` already makes for Parakeet. The cache
   then holds half a second nobody said, and on a turn with many pauses that accumulates: accepted, because the
   alternative is losing the end of every sentence, and at a pause the invented audio copies real silence.
+- **An offline ear re-reads the whole turn at every pause, and that cost is not removable.** The obvious saving —
+  freeze the text already written and transcribe only what is new — was measured on 2026-12-23 and **refused**. The
+  cuts were the product's own (`gate::segments`, shipped calibration), so no word straddled one, and every piece got
+  the same fifth of a second of lead-in the turn gets. On 150 FLEURS clips it scored 19.07 % against 5.08 % read
+  whole; on 38 turns of forty seconds, glued from the same corpus, **21.64 % against 9.37 %**. The mechanism guessed
+  from the first run — short pieces read without left context — is wrong too: raising the shortest piece worth
+  freezing to ten seconds made it **worse**, 24.96 %. A transducer's accuracy comes from the whole utterance, so
+  anything frozen early is paid for in words. The flags that measured it are kept in `bench-asr`
+  (`--pieces`, `--settle`, `--join`), since the next person to have the idea should be able to re-run it in a minute.
+  The answer to a long turn's latency is therefore not a cleverer offline path but a streaming ear — which is what
+  Nemotron is here for, flat at 177 ms where Parakeet pays 3 077 ms at forty seconds.
 
 **Tiles**
 
