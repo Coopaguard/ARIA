@@ -177,8 +177,10 @@ impl HooksInlet {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Listen {
-    /// The full Parakeet (2.5 GB) or its int8 build (670 MB), for a machine
-    /// short of memory. The voice thread reloads it, downloading it once.
+    /// The full Parakeet (2.5 GB), its fp16 build (1.5 GB) for a machine short
+    /// of memory, or Nemotron (2.6 GB), which transcribes as the person speaks
+    /// instead of reading the turn back at each pause. The voice thread
+    /// reloads it, downloading it once.
     pub asr: aria_voice::asr::Variant,
     /// How long a voice must last before it cuts ARIA off. See
     /// `crate::voice::Sensitivity`.
@@ -670,6 +672,20 @@ impl Config {
     }
 }
 
+/// The locale the streaming ear is told to listen for.
+///
+/// A locale rather than [`aria_core::lang::Lang::tag`]'s bare code, because
+/// these are the two spellings the model's own documentation names. The build
+/// that cares is Nemotron, which otherwise decides the language for itself and
+/// is measurably less accurate for it; Parakeet has no language prompt and
+/// ignores this entirely.
+pub fn asr_locale(lang: aria_core::lang::Lang) -> &'static str {
+    match lang {
+        aria_core::lang::Lang::Fr => "fr-FR",
+        aria_core::lang::Lang::En => "en-US",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -735,9 +751,24 @@ mod tests {
         assert_eq!(config.listen.interruption, crate::voice::Sensitivity::Normal);
         assert!(config.memory.deep_search);
         let light: Config =
-            toml::from_str("[listen]\nasr = \"int8\"\ninterruption = \"low\"").unwrap();
-        assert_eq!(light.listen.asr, aria_voice::asr::Variant::Int8);
+            toml::from_str("[listen]\nasr = \"light\"\ninterruption = \"low\"").unwrap();
+        assert_eq!(light.listen.asr, aria_voice::asr::Variant::Light);
         assert_eq!(light.listen.interruption, crate::voice::Sensitivity::Low);
+    }
+
+    /// `int8` was what the light ear was called until 2026-12-22, when it
+    /// turned out that build transcribed nothing and was replaced by fp16.
+    ///
+    /// The old spelling has to keep parsing, and this is not pedantry about
+    /// file formats: someone who ticked « light » asked for a smaller model,
+    /// not for a particular quantisation. Drop the alias and their config
+    /// fails to read that field, serde falls back to the default, and the
+    /// machine that was chosen for having little memory silently loads the
+    /// 2.5 GB build.
+    #[test]
+    fn the_old_name_of_the_light_ear_still_reads() {
+        let config: Config = toml::from_str("[listen]\nasr = \"int8\"").unwrap();
+        assert_eq!(config.listen.asr, aria_voice::asr::Variant::Light);
     }
 
     /// A file from before the API post reads as the first preset, with no key

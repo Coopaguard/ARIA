@@ -284,6 +284,7 @@ pub fn set_config(
     // The same way for the build of Parakeet; the interruption is read at
     // each frame.
     aria_voice::asr::set_variant(config.listen.asr);
+    aria_voice::asr::set_language(crate::config::asr_locale(config.lang()));
     crate::voice::set_sensitivity(config.listen.interruption);
     if config.memory.deep_search != previous.memory.deep_search {
         crate::memory::set_deep_search(&app, &ipc.core, config.memory.deep_search);

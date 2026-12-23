@@ -393,7 +393,8 @@ const ANSWER_CHOICES = computed<{ value: Answers; label: string }[]>(() =>
 );
 const ASR_VARIANTS = computed<{ value: AsrVariant; label: string }[]>(() => [
   { value: "full", label: tr({ fr: "complet", en: "full" }) },
-  { value: "int8", label: tr({ fr: "léger", en: "light" }) },
+  { value: "light", label: tr({ fr: "léger", en: "light" }) },
+  { value: "nemotron", label: tr({ fr: "au fil de l'eau", en: "as you speak" }) },
 ]);
 function agentChoices(kind: AgentKind): EngineChoice[] {
   return (engineList.value?.voice.choices ?? []).filter((c) => kindOf(c.kind) === kind);
@@ -1549,9 +1550,12 @@ async function save() {
             <div class="n">{{ tr({ fr: "Modèle de transcription", en: "Transcription model" }) }}</div>
             <div class="d">
               <b>{{ tr({ fr: "Complet", en: "Full" }) }}</b>
-              {{ tr({ fr: ": le plus précis, 2,5 Go de mémoire.", en: ": the most accurate, 2.5 GB of memory." }) }}
+              {{ tr({ fr: ": 2,5 Go de mémoire, le plus rapide.", en: ": 2.5 GB of memory, the fastest." }) }}
               <b>{{ tr({ fr: "Léger", en: "Light" }) }}</b>
-              {{ tr({ fr: ": 670 Mo, pour un ordinateur modeste, un peu moins précis. Téléchargé une fois, puis chargé aussitôt.", en: ": 670 MB, for a modest computer, a little less accurate. Downloaded once, then loaded at once." }) }}
+              {{ tr({ fr: ": 1,5 Go, pour un ordinateur modeste. Aussi précis que le complet, un peu plus lent.", en: ": 1.5 GB, for a modest computer. As accurate as the full one, a little slower." }) }}
+              <b>{{ tr({ fr: "Au fil de l'eau", en: "As you speak" }) }}</b>
+              {{ tr({ fr: ": un autre modèle, 2,6 Go, qui transcrit pendant que tu parles au lieu de relire ton tour à chaque pause. L'attente après que tu te tais ne dépend plus de la longueur de ce que tu viens de dire — un cinquième de seconde, que tu dises trois mots ou que tu parles une minute. En échange il fait environ deux fois plus de fautes. À essayer si ARIA te paraît lente sur les longues demandes.", en: ": a different model, 2.6 GB, that transcribes while you speak instead of re-reading your turn at every pause. The wait after you stop no longer depends on how long you spoke — a fifth of a second, whether you say three words or talk for a minute. In exchange it makes about twice as many mistakes. Worth trying if ARIA feels slow on long requests." }) }}
+              {{ tr({ fr: "Chaque modèle est téléchargé une fois, puis chargé aussitôt.", en: "Each model is downloaded once, then loaded at once." }) }}
             </div>
           </div>
           <div class="seg" role="radiogroup" :aria-label="tr({ fr: 'Modèle de transcription', en: 'Transcription model' })">

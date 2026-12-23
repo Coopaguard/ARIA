@@ -38,8 +38,8 @@
 use crate::calibration::{Calibration, FRAME};
 use crate::name::{self, Name};
 use crate::{gate, turn};
-use anyhow::{Result, anyhow};
-use parakeet_rs::{ParakeetTDT, Transcriber};
+use anyhow::Result;
+use crate::asr::Ear;
 
 /// How much audio one turn may accumulate before the front is dropped.
 ///
@@ -134,7 +134,7 @@ pub struct Engine {
     detector: turn::Detector,
     /// `None` for a listener: a local model that hears takes the audio itself
     /// (epic 10), and Parakeet's 2.4 GB stay on disk.
-    asr: Option<ParakeetTDT>,
+    asr: Option<Ear>,
     /// Audio since the turn started.
     stream: Vec<f32>,
     /// Samples that do not yet make a whole frame.
@@ -190,7 +190,7 @@ impl Engine {
             );
         })?;
         let detector = turn::Detector::load(&turn::Detector::default_model_path())?;
-        let asr = crate::asr::load(&crate::asr::default_model_dir())?;
+        let asr = crate::asr::load_ear(&crate::asr::default_model_dir())?;
         fetch_the_cards_runtime();
         Ok(Self::assemble(cal, name, detector, Some(asr)))
     }
@@ -219,7 +219,7 @@ impl Engine {
         cal: Calibration,
         name: Name,
         detector: turn::Detector,
-        asr: Option<ParakeetTDT>,
+        asr: Option<Ear>,
     ) -> Self {
         let mut engine = Self {
             segmenter: gate::Segmenter::new(cal),
@@ -343,9 +343,9 @@ impl Engine {
             tracing::warn!("the turn detector could not be warmed up: {e:#}");
         }
         if let Some(asr) = self.asr.as_mut()
-            && let Err(e) = asr.transcribe_samples(quiet, crate::wav::SAMPLE_RATE, 1, None)
+            && let Err(e) = asr.warm(quiet)
         {
-            tracing::warn!("the ASR could not be warmed up: {e}");
+            tracing::warn!("the ASR could not be warmed up: {e:#}");
         }
         tracing::info!(
             ms = started.elapsed().as_millis(),
@@ -363,6 +363,19 @@ impl Engine {
         while self.pending.len() >= FRAME {
             let frame: Vec<f32> = self.pending.drain(..FRAME).collect();
             self.stream.extend_from_slice(&frame);
+            // A streaming ear is told the turn as it happens, so the encoder
+            // has already run by the time a pause arrives. Nothing to skip for
+            // a turn the caller will not transcribe: `skips_asr` covers the
+            // hybrid case, where the name was not heard and no transcript is
+            // wanted, and feeding the model then would be transcribing every
+            // sentence said in the room.
+            if !self.skips_asr()
+                && let Some(asr) = self.asr.as_mut()
+                && asr.streams()
+                && let Err(e) = asr.feed(&frame)
+            {
+                tracing::warn!("the streaming ear refused a frame: {e:#}");
+            }
             // Before the segmenter, so a wake at the very end of a segment is
             // known when that segment is judged.
             if let Some(wake) = self.wake.as_mut()
@@ -390,6 +403,11 @@ impl Engine {
 
     /// The turn was handed off. Start a fresh one.
     pub fn end_turn(&mut self) {
+        // The streaming ear's cache is the turn: a new one must not continue
+        // inside the last, or the transcript grows across turns for ever.
+        if let Some(asr) = self.asr.as_mut() {
+            asr.restart();
+        }
         self.stream.clear();
         self.pending.clear();
         self.speculated = None;
@@ -480,6 +498,14 @@ impl Engine {
             // Nothing to write early when nothing is written at all.
             return Ok(());
         }
+        // A streaming ear has nothing to guess: it has been transcribing all
+        // along, and what is left to do at the pause is the 177 ms flush.
+        // Guessing would pay that flush twice and push half a second of
+        // invented room tone into the encoder cache for a pause that may not
+        // happen — the one thing `Ear::read` warns about, done needlessly.
+        if self.asr.as_ref().is_some_and(Ear::streams) {
+            return Ok(());
+        }
         match self.segmenter.quiet_run() {
             // Speech, or no turn in progress. Either way whatever was guessed
             // belongs to a pause that is not going to happen.
@@ -544,12 +570,7 @@ impl Engine {
         let Some(asr) = self.asr.as_mut() else {
             return Ok(String::new());
         };
-        Ok(asr
-            .transcribe_samples(audio, crate::wav::SAMPLE_RATE, 1, None)
-            .map_err(|e| anyhow!("transcription failed: {e}"))?
-            .text
-            .trim()
-            .to_string())
+        asr.read(&audio)
     }
 
     fn judge(&mut self, segment: gate::Segment) -> Result<Heard> {
@@ -770,7 +791,7 @@ mod tests {
     fn the_first_inference_costs_more_than_the_next_ones() {
         let mut detector =
             turn::Detector::load(&turn::Detector::default_model_path()).expect("the turn detector");
-        let mut asr = crate::asr::load(&crate::asr::default_model_dir()).expect("the ASR model");
+        let mut asr = crate::asr::load_ear(&crate::asr::default_model_dir()).expect("the ASR model");
 
         // A second of quiet, which is what the warm-up itself uses. What is
         // timed is the runtime's first run, not the answer.
@@ -784,8 +805,7 @@ mod tests {
             turn_ms.push(at.elapsed().as_millis());
 
             let at = Instant::now();
-            asr.transcribe_samples(quiet.clone(), crate::wav::SAMPLE_RATE, 1, None)
-                .expect("transcription");
+            asr.read(&quiet).expect("transcription");
             asr_ms.push(at.elapsed().as_millis());
         }
 
@@ -825,7 +845,7 @@ mod tests {
     #[ignore = "loads the 2.4 GB ASR model and reads the calibration samples"]
     fn speculating_early_writes_the_same_sentence() {
         let cal = Calibration::default();
-        let mut asr = crate::asr::load(&crate::asr::default_model_dir()).expect("the ASR model");
+        let mut asr = crate::asr::load_ear(&crate::asr::default_model_dir()).expect("the ASR model");
         let quiet_needed = gate::Segmenter::new(cal).quiet_needed();
         let rank = (Engine::SPECULATE_AFTER_MS / 20)
             .min(quiet_needed.saturating_sub(1))
@@ -915,7 +935,7 @@ mod tests {
     fn cutting_the_leading_silence_keeps_the_words() {
         let dir = std::env::var("ARIA_TRIM_WAVS").expect("ARIA_TRIM_WAVS");
         let cal = Calibration::default();
-        let mut asr = crate::asr::load(&crate::asr::default_model_dir()).expect("the ASR model");
+        let mut asr = crate::asr::load_ear(&crate::asr::default_model_dir()).expect("the ASR model");
         let mut files: Vec<_> = std::fs::read_dir(&dir)
             .expect("the folder")
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -982,11 +1002,13 @@ mod tests {
         assert!(cut_empty <= whole_empty, "couper a fait perdre des mots");
     }
 
-    fn say(asr: &mut parakeet_rs::ParakeetTDT, audio: Vec<f32>) -> String {
-        asr.transcribe_samples(audio, crate::wav::SAMPLE_RATE, 1, None)
-            .expect("transcription")
-            .text
-            .trim()
-            .to_string()
+    /// One question to whichever ear the settings chose, through the very
+    /// call the product makes — so a bench cannot pass on a path nobody runs.
+    fn say(asr: &mut Ear, audio: Vec<f32>) -> String {
+        let text = asr.read(&audio).expect("transcription");
+        // A streaming ear would otherwise answer the next question with this
+        // one still in its cache, and every line of the bench would grow.
+        asr.restart();
+        text
     }
 }

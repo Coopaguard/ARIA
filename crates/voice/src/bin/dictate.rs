@@ -117,7 +117,10 @@ fn prompt(line: &str) -> Result<String> {
 /// Loads the model, timed: this is the cost of waking the voice chain, and the
 /// standby policy will be argued from this number.
 fn load(dir: &Path) -> Result<ParakeetTDT> {
-    if !dir.join("encoder-model.onnx").is_file() {
+    // Both builds, not just the full one: the light ear is fp16 and lives in
+    // a folder of its own, and a bench that refused it could not have caught
+    // what the int8 build did — see `aria_voice::asr::Variant`.
+    if !dir.join("encoder-model.onnx").is_file() && !dir.join("encoder-model.fp16.onnx").is_file() {
         bail!(
             "no model in {}\n\
              Expected: encoder-model.onnx, encoder-model.onnx.data, \
