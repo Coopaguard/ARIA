@@ -39,7 +39,7 @@ use crate::calibration::{Calibration, FRAME};
 use crate::name::{self, Name};
 use crate::{gate, turn};
 use anyhow::Result;
-use crate::asr::Ear;
+use crate::asr::{self, Hearing};
 
 /// How much audio one turn may accumulate before the front is dropped.
 ///
@@ -95,7 +95,7 @@ pub struct Heard {
     pub audio: Option<Vec<f32>>,
 }
 
-/// A transcript written before the pause that justified it was confirmed.
+/// A transcription asked for before the pause that justified it was confirmed.
 ///
 /// See [`Engine::speculate`] for why it exists and [`Engine::judge`] for how it
 /// is spent.
@@ -104,8 +104,37 @@ struct Guess {
     /// the log: "which pause was this for" is the only question worth asking
     /// of a guess that turned out wrong.
     voiced_to: usize,
-    text: String,
+    /// What the answer will be labelled with, since it arrives later.
+    tag: u64,
 }
+
+/// A pause whose prosody is known and whose **words are still being written**.
+///
+/// Everything [`Engine::settle`] needs is taken at the pause, not when the
+/// answer comes back: by then the stream has grown and the segmenter has moved
+/// on, and a verdict assembled from a mixture of the two would belong to no
+/// moment at all.
+struct Awaiting {
+    /// The answer that completes this one.
+    tag: u64,
+    prosody: f32,
+    /// Where the pause fell.
+    end: usize,
+    /// Where the first speech of the turn was.
+    spoke_from: usize,
+    /// The detector had fired during this turn.
+    woke: bool,
+}
+
+/// How many pauses may be waiting on the ear at once.
+///
+/// Two: the one being read, and the newest. A pause arriving while both are
+/// taken replaces the newest, never the one in flight — and that is the rule
+/// the engine already lived by, since **a pause followed by more speech was
+/// not the end of the turn**, which is why a held turn is dropped the moment
+/// someone speaks again. The read in flight is left alone because its answer
+/// is already paid for and still true of the turn at its own offset.
+const AWAITING: usize = 2;
 
 /// A finished turn, waiting out the extra silence [`crate::turn::patience`]
 /// gave it.
@@ -134,7 +163,10 @@ pub struct Engine {
     detector: turn::Detector,
     /// `None` for a listener: a local model that hears takes the audio itself
     /// (epic 10), and Parakeet's 2.4 GB stay on disk.
-    asr: Option<Ear>,
+    ///
+    /// On a thread of its own since 2026-12-23, because a read is as long as
+    /// the turn is and this thread also runs the gate — see [`asr::Hearing`].
+    asr: Option<Hearing>,
     /// Audio since the turn started.
     stream: Vec<f32>,
     /// Samples that do not yet make a whole frame.
@@ -162,6 +194,9 @@ pub struct Engine {
     /// A turn judged over, given more silence before it is handed on — see
     /// [`crate::turn::patience`]. Dropped the moment speech resumes.
     held: Option<Held>,
+    /// Pauses whose words have been asked for and not yet written, oldest
+    /// first. At most [`AWAITING`].
+    awaiting: std::collections::VecDeque<Awaiting>,
     /// The caller only acts on a named turn (hybrid): without a wake, the ASR
     /// is not even asked.
     needs_name: bool,
@@ -219,14 +254,14 @@ impl Engine {
         cal: Calibration,
         name: Name,
         detector: turn::Detector,
-        asr: Option<Ear>,
+        asr: Option<asr::Ear>,
     ) -> Self {
         let mut engine = Self {
             segmenter: gate::Segmenter::new(cal),
             cal,
             name,
             detector,
-            asr,
+            asr: asr.map(Hearing::start),
             stream: Vec::with_capacity(MAX_TURN_SECONDS * crate::wav::SAMPLE_RATE as usize),
             pending: Vec::with_capacity(FRAME * 2),
             speculated: None,
@@ -241,6 +276,7 @@ impl Engine {
             wakes: Vec::new(),
             needs_name: false,
             held: None,
+            awaiting: std::collections::VecDeque::with_capacity(AWAITING),
         };
         engine.warm_up();
         engine
@@ -342,7 +378,10 @@ impl Engine {
         if let Err(e) = self.detector.prosody(&quiet) {
             tracing::warn!("the turn detector could not be warmed up: {e:#}");
         }
-        if let Some(asr) = self.asr.as_mut()
+        // Waited on, unlike every other ask: this runs behind the loading bar,
+        // where there is already something on screen and the whole point is
+        // that the user's first sentence does not pay the runtime's first run.
+        if let Some(asr) = self.asr.as_ref()
             && let Err(e) = asr.warm(quiet)
         {
             tracing::warn!("the ASR could not be warmed up: {e:#}");
@@ -355,11 +394,24 @@ impl Engine {
 
     /// Feed captured samples. 16 kHz mono, any length.
     ///
-    /// Returns once per pause the gate finds. Costs nothing between pauses: the
-    /// models are only asked a question where there is one to answer.
+    /// Returns once per pause the gate finds — but **not necessarily on the
+    /// call that found it**. A pause with words is answered by the ear on its
+    /// own thread, so its verdict surfaces from a later call, whichever one
+    /// comes after the words are written. A pause with no words to write (a
+    /// listener, an unnamed turn in hybrid) is still answered on the spot.
+    ///
+    /// This call is therefore **bounded**: the gate, the wake word and the
+    /// 8 s turn detector, and nothing whose cost grows with the turn. That is
+    /// the point — see [`asr::Hearing`] for what it used to cost.
+    ///
+    /// Costs nothing between pauses: the models are only asked a question where
+    /// there is one to answer.
     pub fn push(&mut self, samples: &[f32]) -> Result<Option<Heard>> {
         self.pending.extend_from_slice(samples);
-        let mut heard = None;
+        // Whatever the ear finished while this thread was doing something
+        // useful. First, so a verdict owed from an earlier call is not held
+        // back behind this call's frames.
+        let mut heard = self.collect();
         while self.pending.len() >= FRAME {
             let frame: Vec<f32> = self.pending.drain(..FRAME).collect();
             self.stream.extend_from_slice(&frame);
@@ -370,11 +422,9 @@ impl Engine {
             // wanted, and feeding the model then would be transcribing every
             // sentence said in the room.
             if !self.skips_asr()
-                && let Some(asr) = self.asr.as_mut()
-                && asr.streams()
-                && let Err(e) = asr.feed(&frame)
+                && let Some(asr) = self.asr.as_ref()
             {
-                tracing::warn!("the streaming ear refused a frame: {e:#}");
+                asr.feed(&frame);
             }
             // Before the segmenter, so a wake at the very end of a segment is
             // known when that segment is judged.
@@ -385,12 +435,20 @@ impl Engine {
                 self.wakes.push(self.stream.len());
             }
             match self.segmenter.push(&frame) {
-                Some(segment) => heard = Some(self.judge(segment)?),
+                // A pause with words is only **started** here: its prosody is
+                // taken now and its transcription asked for, and the verdict
+                // surfaces from `collect` once the ear answers. A pause with no
+                // words to write is finished on the spot.
+                Some(segment) => {
+                    if let Some(now) = self.judge(segment)? {
+                        heard = Some(now);
+                    }
+                }
                 // No segment closed. If this is the frame where the speaker
                 // went quiet, the transcription starts now rather than in
                 // 300 ms. See `speculate`.
                 None => {
-                    self.speculate()?;
+                    self.speculate();
                     if let Some(over) = self.wait_out() {
                         heard = Some(over);
                     }
@@ -405,9 +463,13 @@ impl Engine {
     pub fn end_turn(&mut self) {
         // The streaming ear's cache is the turn: a new one must not continue
         // inside the last, or the transcript grows across turns for ever.
-        if let Some(asr) = self.asr.as_mut() {
+        if let Some(asr) = self.asr.as_ref() {
             asr.restart();
         }
+        // Anything still being read belongs to the turn that just ended. Its
+        // answer will arrive with a tag nobody is waiting for, and `collect`
+        // drops it.
+        self.awaiting.clear();
         self.stream.clear();
         self.pending.clear();
         self.speculated = None;
@@ -432,6 +494,12 @@ impl Engine {
         // spending it under the new one would be one calibration answering a
         // question asked by another.
         self.speculated = None;
+        // The same rule, and it only became reachable when reads stopped
+        // finishing inside the call that started them: a pause whose prosody
+        // was taken under the old threshold must not be decided under the new
+        // one. Dropping it loses a partial; keeping it would publish a verdict
+        // nobody's settings ever asked for.
+        self.awaiting.clear();
     }
 
     /// Write the transcript at the **first** quiet frame instead of waiting for
@@ -459,12 +527,21 @@ impl Engine {
     ///
     /// # What it costs the loop
     ///
-    /// The transcription runs here, on the voice thread, synchronously. For
-    /// those 250 ms captured frames pile up in the channel rather than being
-    /// consumed — none are lost, the sink never blocks — so the energy gate
-    /// sees them late and a barge-in starting inside that window is noticed up
-    /// to 250 ms late. That is the same 250 ms being saved at the other end,
-    /// and it buys the simplicity of not sharing the model across threads.
+    /// Nothing, since 2026-12-23. It used to run here, on the voice thread,
+    /// synchronously, and the comment that stood in this place accepted
+    /// 250 ms of a blind gate for it — "a barge-in starting inside that window
+    /// is noticed up to 250 ms late… it buys the simplicity of not sharing the
+    /// model across threads". The simplicity was real and the figure was not:
+    /// a read is as long as the turn, so at forty seconds the gate went blind
+    /// for three. The ear now has a thread ([`asr::Hearing`]) and this only
+    /// *asks*, which is a channel send.
+    ///
+    /// So what the speculation still buys is the two frames between the rank
+    /// below and the confirmed pause — 40 ms of the answer arriving sooner,
+    /// not 250 ms of the gate standing still. It is kept because those 40 ms
+    /// are free and because the rank below is where the words stop changing,
+    /// which is a fact about speech and not about threads.
+    ///
     /// The quiet frame at which the guess is taken, and **why it is not the
     /// first one**.
     ///
@@ -493,38 +570,73 @@ impl Engine {
         frames.min(self.segmenter.quiet_needed().saturating_sub(1)).max(1)
     }
 
-    fn speculate(&mut self) -> Result<()> {
+    fn speculate(&mut self) {
         if self.asr.is_none() || self.skips_asr() {
             // Nothing to write early when nothing is written at all.
-            return Ok(());
+            return;
         }
         // A streaming ear has nothing to guess: it has been transcribing all
         // along, and what is left to do at the pause is the 177 ms flush.
         // Guessing would pay that flush twice and push half a second of
         // invented room tone into the encoder cache for a pause that may not
         // happen — the one thing `Ear::read` warns about, done needlessly.
-        if self.asr.as_ref().is_some_and(Ear::streams) {
-            return Ok(());
+        if self.asr.as_ref().is_some_and(Hearing::streams) {
+            return;
         }
         match self.segmenter.quiet_run() {
             // Speech, or no turn in progress. Either way whatever was guessed
-            // belongs to a pause that is not going to happen.
-            Some(0) | None => {
-                self.speculated = None;
-                Ok(())
-            }
+            // belongs to a pause that is not going to happen. A read already
+            // sent is left to finish — there is nothing to cancel, and
+            // `collect` drops an answer no pause is waiting for.
+            Some(0) | None => self.speculated = None,
             // Late enough that the word is really over -- see
             // [`Engine::speculate_after`]. One quiet frame meant nothing.
             Some(k) if k == self.speculate_after() => {
                 let voiced_to = self.segmenter.position();
-                let text = self.transcribe(self.padded(voiced_to))?;
-                self.speculated = Some(Guess { voiced_to, text });
-                Ok(())
+                let audio = self.padded(voiced_to);
+                if let Some(asr) = self.asr.as_mut() {
+                    let tag = asr.read(audio);
+                    self.speculated = Some(Guess { voiced_to, tag });
+                }
             }
             // Still quiet, already guessed. A second call would transcribe the
             // same audio for the same answer.
-            Some(_) => Ok(()),
+            Some(_) => {}
         }
+    }
+
+    /// The words the ear has finished writing, turned into a verdict.
+    ///
+    /// Answers arrive in the order they were asked for — one ear, one queue —
+    /// so an answer that does not match the oldest pause still waiting belongs
+    /// to a pause that was superseded or to a turn that has ended. It is
+    /// dropped, which is the whole mechanism by which a stale read costs
+    /// nothing but the core it already spent.
+    fn collect(&mut self) -> Option<Heard> {
+        let mut heard = None;
+        while let Some(written) = self.asr.as_ref()?.written() {
+            let Some(front) = self.awaiting.front() else {
+                tracing::trace!(tag = written.tag, "words for a pause nobody is waiting for");
+                continue;
+            };
+            if front.tag != written.tag {
+                tracing::trace!(
+                    tag = written.tag,
+                    waiting = front.tag,
+                    "words for a superseded pause"
+                );
+                continue;
+            }
+            let awaiting = self.awaiting.pop_front()?;
+            match written.text {
+                Ok(text) => heard = self.settle(awaiting, text),
+                // A read that failed is not a turn that ended: the pause is
+                // dropped and the next one asks again over the same audio,
+                // which is what the whole turn being re-read makes possible.
+                Err(e) => tracing::warn!("the ear could not write this pause: {e:#}"),
+            }
+        }
+        heard
     }
 
     /// `stream[..to]`, followed by the silence that is about to be there.
@@ -565,15 +677,13 @@ impl Engine {
             .saturating_sub(crate::wav::SAMPLE_RATE as usize / 5)
     }
 
-    /// One call to the ASR, in one place.
-    fn transcribe(&mut self, audio: Vec<f32>) -> Result<String> {
-        let Some(asr) = self.asr.as_mut() else {
-            return Ok(String::new());
-        };
-        asr.read(&audio)
-    }
-
-    fn judge(&mut self, segment: gate::Segment) -> Result<Heard> {
+    /// Start judging a pause: take its prosody, and ask for its words.
+    ///
+    /// Returns a verdict **only** for a pause that needs no words — a listener,
+    /// or a hybrid turn the name was never heard in. Everything else is
+    /// finished by [`Engine::settle`] when the ear answers, which is what keeps
+    /// this thread free to run the gate through a read as long as the turn.
+    fn judge(&mut self, segment: gate::Segment) -> Result<Option<Heard>> {
         // A new pause supersedes a held one: it judges the whole turn again.
         self.held = None;
         let end = segment.to.min(self.stream.len());
@@ -613,7 +723,7 @@ impl Engine {
                 turn::Turn::Continuing
             };
             let listener = self.asr.is_none();
-            return Ok(Heard {
+            return Ok(Some(Heard {
                 transcript: String::new(),
                 turn: decided,
                 prosody,
@@ -625,17 +735,59 @@ impl Engine {
                 at_seconds: end as f32 / crate::wav::SAMPLE_RATE as f32,
                 audio: (listener && decided == turn::Turn::Over)
                     .then(|| self.stream[from.min(end)..end].to_vec()),
-            });
+            }));
         }
 
-        let transcript = match self.speculated.take() {
+        // Usually already asked for, at the first quiet frame of this very
+        // pause — see `speculate`. Adopting it rather than asking again is what
+        // makes the gate's 300 ms of silence cost nothing. `take` because a
+        // guess is good for exactly one pause.
+        let tag = match self.speculated.take() {
             Some(guess) => {
-                tracing::trace!(voiced_to = guess.voiced_to, "transcription already written");
-                guess.text
+                tracing::trace!(voiced_to = guess.voiced_to, "transcription already asked for");
+                guess.tag
             }
-            None => self.transcribe(self.stream[self.heard_from().min(end)..end].to_vec())?,
+            None => {
+                let audio = self.stream[self.heard_from().min(end)..end].to_vec();
+                match self.asr.as_mut() {
+                    Some(asr) => asr.read(audio),
+                    None => return Ok(None),
+                }
+            }
         };
+        // The newest pause wins the second slot; the one being read keeps the
+        // first. See [`AWAITING`].
+        if self.awaiting.len() >= AWAITING {
+            let dropped = self.awaiting.pop_back();
+            tracing::debug!(
+                tag = dropped.map(|a| a.tag),
+                "a pause superseded while the ear was still reading an older one"
+            );
+        }
+        self.awaiting.push_back(Awaiting {
+            tag,
+            prosody,
+            end,
+            spoke_from,
+            woke,
+        });
+        Ok(None)
+    }
 
+    /// Finish a pause whose words have arrived: decide, and hold if the turn
+    /// looks over but has earned a little more silence.
+    ///
+    /// Split out of [`Engine::judge`] at exactly the model's edge — everything
+    /// above needs the stream as it was at the pause, everything here needs
+    /// only what was written down then.
+    fn settle(&mut self, awaiting: Awaiting, transcript: String) -> Option<Heard> {
+        let Awaiting {
+            prosody,
+            end,
+            spoke_from,
+            woke,
+            ..
+        } = awaiting;
         let decided = turn::decide(prosody, self.cal.turn_threshold, &transcript);
         let spoken_ms = (end.saturating_sub(spoke_from) * 1000 / crate::wav::SAMPLE_RATE as usize) as u64;
         // What the turn becomes once its silence is spent: an unfinished one
@@ -668,7 +820,7 @@ impl Engine {
             transcript,
         };
         if patience.is_zero() {
-            return Ok(heard);
+            return Some(heard);
         }
         // Over, but not yet: shown as a partial now, handed on as over once the
         // extra silence has passed — or dropped if the person speaks again,
@@ -689,7 +841,7 @@ impl Engine {
             heard,
             frames_left: Calibration::frames(patience.as_millis() as u64).max(1),
         });
-        Ok(partial)
+        Some(partial)
     }
 
     /// Count down a held turn's extra silence; hand it on when it is spent.
@@ -731,7 +883,11 @@ impl Engine {
             || self.held.is_some()
             || self.segmenter.quiet_run().is_some()
             || !self.wakes.is_empty()
-            || self.speculated.is_some();
+            || self.speculated.is_some()
+            // A pause being read is a turn in flight by any definition, and
+            // restarting under it would clear the stream its offsets point
+            // into.
+            || !self.awaiting.is_empty();
         if idle_overflow(self.stream.len(), in_flight) {
             self.end_turn();
             return;
@@ -775,6 +931,86 @@ mod tests {
         assert!(!idle_overflow(IDLE_SECONDS * second, false));
         assert!(idle_overflow(IDLE_SECONDS * second + 1, false));
         assert!(!idle_overflow(50 * second, true), "a turn in progress keeps its audio");
+    }
+
+    /// The defect [`asr::Hearing`] exists to fix, written as the test that
+    /// would have caught it: **no single `push` may take as long as the turn**.
+    ///
+    /// The gate, the echo gate and the barge-in cut all run on the thread that
+    /// calls `push`. While a read was inline, a forty-second turn spent three
+    /// seconds of every pause inside the ASR, and for those three seconds
+    /// nothing could notice someone talking over ARIA. The audio here is a
+    /// plain tone with gaps in it, which transcribes to nothing — the words are
+    /// not the point, the clock is, and a tone costs the encoder what speech of
+    /// the same length costs it.
+    ///
+    /// The feed is **not** paced to real time, deliberately: pacing would make
+    /// the test forty seconds long to prove a claim about one call. The cost is
+    /// that pauses arrive about ten times faster than a microphone delivers
+    /// them, so far more of them are superseded here than could ever be in a
+    /// room — which is why the verdict count during the turn is printed and not
+    /// asserted, and why the assertion is about the **last** pause instead.
+    ///
+    /// `#[ignore]` for the same reason as its neighbours: 2.4 GB from disk.
+    ///
+    /// ```sh
+    /// cargo test -p aria-voice --lib engine::tests::no_single_push -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "loads the 2.4 GB ASR model and the turn detector from disk"]
+    fn no_single_push_waits_for_the_whole_turn() {
+        let rate = crate::wav::SAMPLE_RATE as usize;
+        let cal = Calibration::default();
+        let mut engine = Engine::load(cal, Name::default()).expect("the voice chain");
+
+        // Forty seconds: two of tone, then a pause long enough for the gate to
+        // close a segment, over and over. Every one of those pauses asks the
+        // ear for the turn so far, and the last asks for forty seconds of it.
+        let loud = cal.speech_rms * 8.0;
+        let mut turn: Vec<f32> = Vec::new();
+        while turn.len() < 40 * rate {
+            turn.extend(
+                (0..2 * rate)
+                    .map(|i| loud * (i as f32 * 0.05).sin()),
+            );
+            turn.extend(std::iter::repeat_n(0f32, rate / 2));
+        }
+
+        // Fed the way the shell feeds it: one capture chunk at a time.
+        let chunk = rate / 50;
+        let mut worst = std::time::Duration::ZERO;
+        let mut pauses = 0usize;
+        for piece in turn.chunks(chunk) {
+            let at = Instant::now();
+            let heard = engine.push(piece).expect("the chain survives a tone");
+            worst = worst.max(at.elapsed());
+            pauses += usize::from(heard.is_some());
+        }
+        // Then the person stops. The last pause has no successor, so it can
+        // never be superseded, and its verdict must arrive — this is the
+        // liveness half, and the one that matters: an intermediate partial may
+        // be dropped on a congested turn (see `AWAITING`), the end of a turn
+        // may not.
+        let quiet = vec![0f32; chunk];
+        let mut answered = false;
+        for _ in 0..(10 * rate / chunk) {
+            if engine.push(&quiet).expect("the chain survives silence").is_some() {
+                answered = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        println!("pires {worst:?} pour un push, {pauses} verdicts pendant le tour");
+        assert!(answered, "la dernière pause n'a jamais reçu son verdict");
+
+        // The ear is on its own thread, so what is left here is the gate, the
+        // wake word and a detector on a fixed 8 s window. Half a second is far
+        // above all of it and far below the three seconds a read of this turn
+        // costs — it fails loudly if a read ever comes back inline.
+        assert!(
+            worst < std::time::Duration::from_millis(500),
+            "un push a attendu la lecture du tour : {worst:?}"
+        );
     }
 
     /// The measurement [`Engine::warm_up`] rests on: how much of the first
@@ -1004,7 +1240,7 @@ mod tests {
 
     /// One question to whichever ear the settings chose, through the very
     /// call the product makes — so a bench cannot pass on a path nobody runs.
-    fn say(asr: &mut Ear, audio: Vec<f32>) -> String {
+    fn say(asr: &mut crate::asr::Ear, audio: Vec<f32>) -> String {
         let text = asr.read(&audio).expect("transcription");
         // A streaming ear would otherwise answer the next question with this
         // one still in its cache, and every line of the bench would grow.

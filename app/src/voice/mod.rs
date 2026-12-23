@@ -698,10 +698,15 @@ fn listen(
                 // A copy for a measurement, when one is waiting. Cheap when
                 // none is, which is almost always: one uncontended lock.
                 pending.feed(&samples);
-                // The fast half of barge-in, and it goes **before** anything
-                // that can block. `engine.push` may spend a quarter of a
-                // second in the ASR writing a transcript early, and a cut read
-                // on the far side of that is a cut a quarter of a second late.
+                // The fast half of barge-in, and it still goes **before**
+                // `engine.push` — but no longer because that call can block.
+                // Since 2026-12-23 the ear has a thread of its own
+                // (`aria_voice::asr::Hearing`) and `push` is bounded by the
+                // gate, the wake word and an 8 s detector; it used to spend as
+                // long as the turn in the ASR, three seconds at forty, and a
+                // cut read on the far side of that was a cut three seconds
+                // late. The order is kept because the cut belongs first
+                // anyway.
                 //
                 // The meter is fed from the same pass, **after** the gate has
                 // judged each frame (2026-11-17): what reaches the orb is the

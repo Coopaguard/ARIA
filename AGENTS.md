@@ -212,6 +212,23 @@ least. `RUSTFLAGS` overrides it and rebuilds everything, so do not set it in CI.
   It is handed one chunk of the room's own noise floor, the move `padded` already makes for Parakeet. The cache
   then holds half a second nobody said, and on a turn with many pauses that accumulates: accepted, because the
   alternative is losing the end of every sentence, and at a pause the invented audio copies real silence.
+- **The ear has a thread of its own, and the turn detector does not.** A read is as long as the turn — 30 ms on a
+  sentence, 3 077 ms at forty seconds — and it ran on the thread that also carries the energy gate, the echo gate and
+  the barge-in cut. For the length of a read that thread saw nothing: frames piled up in the channel, none lost but
+  all late, so on a long turn an interruption was noticed **seconds** after it was spoken. The old comment accepted
+  250 ms for it, which was the figure for a sentence and not for a turn. `asr::Hearing` now owns the ear; audio and
+  text cross the channel, never a model; `Drop` **joins**, because the shell frees 2.4 GB before reading the next
+  model and a worker merely told to stop would still be holding them. The detector stays put, measured: a fixed 8 s
+  window, 18 ms whatever the turn's length. `Engine::push` is therefore bounded, which is what the ignored test
+  `no_single_push_waits_for_the_whole_turn` asserts.
+- **A pause is started on the voice thread and finished when the words arrive.** `judge` takes the prosody and asks;
+  `settle` decides. Everything `settle` needs is copied at the pause, since by the time the answer comes the stream
+  has grown. Two pauses may wait at once: the one being read, and the newest. A third **replaces the newest, never
+  the one in flight** — because a pause followed by more speech was not the end of the turn, which is the rule the
+  engine already lived by when it dropped a held turn the moment someone spoke again. The last pause of a turn has
+  no successor, so it can never be superseded: that is the liveness the test asserts. Changing the calibration
+  clears those pauses for the same reason it clears a guess — a verdict must not be decided under a threshold its
+  prosody was never taken under.
 - **An offline ear re-reads the whole turn at every pause, and that cost is not removable.** The obvious saving —
   freeze the text already written and transcribe only what is new — was measured on 2026-12-23 and **refused**. The
   cuts were the product's own (`gate::segments`, shipped calibration), so no word straddled one, and every piece got
